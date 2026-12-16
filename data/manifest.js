@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "634003ce2a84",
+ "contentHash": "efc10bb04bc5",
  "research": [
   {
    "id": "00-method",
@@ -94,7 +94,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/chatgpt/api-workflow.py",
    "platform": "chatgpt",
-   "bytes": 6887
+   "bytes": 7047
   },
   {
    "path": "skills/chatgpt/custom-gpt-instructions.md",
@@ -179,7 +179,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "claude",
-   "bytes": 103669
+   "bytes": 104785
   },
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py",
@@ -194,7 +194,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/deepseek/api-workflow.py",
    "platform": "deepseek",
-   "bytes": 6839
+   "bytes": 6965
   },
   {
    "path": "skills/deepseek/preemptive-exposure-analysis/SKILL.md",
@@ -244,7 +244,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/api-workflow.py",
    "platform": "gemini",
-   "bytes": 16582
+   "bytes": 16952
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/SKILL.md",
@@ -279,7 +279,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "gemini",
-   "bytes": 103669
+   "bytes": 104785
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/validate_inputs.py",
@@ -299,7 +299,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/glm/api-workflow.py",
    "platform": "glm",
-   "bytes": 8702
+   "bytes": 8904
   },
   {
    "path": "skills/glm/claude-code-settings.example.json",
@@ -354,7 +354,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/grok/api-workflow.py",
    "platform": "grok",
-   "bytes": 8199
+   "bytes": 8574
   },
   {
    "path": "skills/grok/requirements.txt",
@@ -379,7 +379,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/analysis_workflow.py",
    "platform": "shared",
-   "bytes": 103538
+   "bytes": 104654
   },
   {
    "path": "skills/shared/core-prompt.md",
@@ -420,6 +420,11 @@ window.BUILD_MANIFEST = {
    "path": "skills/shared/task-spec.md",
    "platform": "shared",
    "bytes": 14049
+  },
+  {
+   "path": "skills/shared/usage_ledger.py",
+   "platform": "shared",
+   "bytes": 6456
   },
   {
    "path": "skills/shared/validate_inputs.py",

@@ -21,6 +21,7 @@ const SKILLS = [
   ['skills/shared/acceptance.md', '# 驗收清單\n'],
   ['skills/shared/data-policy.json', '{}\n'],
   ['skills/shared/data_protection.py', '"""外傳政策。"""\n'],
+  ['skills/shared/usage_ledger.py', '"""用量帳本。"""\n'],
   ['skills/shared/analysis_workflow.py', '"""分析工作流程核心。"""\n'],
   ['skills/shared/input-schema.json', '{ "properties": { "scope": { "type": "object", "required": ["organization"], "properties": { "organization": { "type": "string", "minLength": 1 } } } } }\n'],
   ['skills/shared/output-schema.json', '{}\n'],

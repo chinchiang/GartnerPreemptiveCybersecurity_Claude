@@ -56,6 +56,7 @@ const repo = [
   'skills/shared/input-schema.json',
   'skills/shared/output-schema.json',
   'skills/shared/scoring-rules.json',
+  'skills/shared/usage_ledger.py',
   'skills/shared/task-spec.md',
   'skills/shared/validate_inputs.py'
 ].map(path => ({ path, content: `內容：${path}` }));
@@ -73,7 +74,8 @@ test('平臺技能包含自己的檔案、腳本依賴的母本與合成資料�
     'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
-    'skills/shared/scoring-rules.json'
+    'skills/shared/scoring-rules.json',
+    'skills/shared/usage_ledger.py'
   ]);
   assert.equal(packageFiles('grok', repo).find(f => f.path === 'skills/shared/core-prompt.md').content, '內容：skills/shared/core-prompt.md');
 });
@@ -101,7 +103,8 @@ test('Gemini 技能包：技能資料夾（單獨安裝用）加上 api-workflow
     'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
-    'skills/shared/scoring-rules.json'
+    'skills/shared/scoring-rules.json',
+    'skills/shared/usage_ledger.py'
   ]);
 });
 
@@ -121,6 +124,7 @@ test('Claude 技能包不帶母本但附合成資料；shared 只放母本本身
     'skills/shared/output-schema.json',
     'skills/shared/scoring-rules.json',
     'skills/shared/task-spec.md',
+    'skills/shared/usage_ledger.py',
     'skills/shared/validate_inputs.py'
   ]);
 });

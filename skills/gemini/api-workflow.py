@@ -122,7 +122,8 @@ class GeminiAdapter:
             kwargs = dict(model=args.model, messages=messages, max_tokens=args.max_tokens)
             if json_mode:
                 kwargs["response_format"] = {"type": "json_object"}   # 相容端點是否支援 json_object，官方文件沒寫（待驗證）
-            reply = _create_with_json_fallback(self._openai_client().chat.completions.create, kwargs, json_mode)
+            reply = _create_with_json_fallback(analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create, kwargs, json_mode and not hasattr(args, "ledger"))
+            analysis_workflow.record_usage(args, stage, reply)
             analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
             return reply.choices[0].message.content or ""
         # 第 1 段送報告的提示詞；第 2 段只送最後一則 user 訊息，以 previous_interaction_id 延續第 1 段。
@@ -138,20 +139,21 @@ class GeminiAdapter:
             kwargs["previous_interaction_id"] = self._previous_id
         if json_mode:
             kwargs["response_format"] = {**JSON_MIME, "schema": response_schema()}
-        interaction = _create_with_schema_fallback(self._genai_client().interactions.create, kwargs, json_mode)
+        interaction = _create_with_schema_fallback(self._genai_client(hasattr(args, "ledger")).interactions.create, kwargs, json_mode and not hasattr(args, "ledger"))
         _print_usage(interaction, stage, args)   # 先印用量再檢查是否完整：被截斷的那一段最需要知道思考用掉多少
+        analysis_workflow.record_usage(args, stage, interaction)
         analysis_workflow.require_complete("interactions", getattr(interaction, "status", None), stage, args)
         if stage == "report":
             self._previous_id = interaction.id
         return interaction.output_text or ""
 
-    def _genai_client(self):
+    def _genai_client(self, protected=False):
         if "genai" not in self._clients:
             try:
                 from google import genai  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
                 raise analysis_workflow.Abort("[錯誤] 未安裝 google-genai SDK。請執行：pip install -r skills/gemini/requirements.txt") from exc
-            self._clients["genai"] = genai.Client(api_key=_api_key())
+            self._clients["genai"] = genai.Client(api_key=_api_key(), **({"http_options": {"retry_options": {"attempts": 1}, "timeout": 600000}} if protected else {}))
         return self._clients["genai"]
 
     def _openai_client(self):

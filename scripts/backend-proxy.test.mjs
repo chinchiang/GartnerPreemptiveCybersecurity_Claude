@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import worker from '../backend/worker.js';
+import { controls, approval, policy, store } from '../tests/ledger.mjs';
 
 const gate = createRequire(import.meta.url)('../assets/scope-gate.js');
 const DEMO = createRequire(import.meta.url)('../assets/demo.js');
@@ -257,19 +258,63 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     assert.equal(upstream.length, 0);
   });
 
+  test('正式代理缺帳本、無費率或輸入超限時不得外傳，跨服務額度拒絕回傳重試秒數', async () => {
+    const bundle = structuredClone(SYNTHETIC);
+    bundle.scope.authorized_scope.expires_on = '9999-12-31';
+    const req = (preview = true) => request(JSON.stringify({ bundle, preview }));
+    const env = { ...ENV, ...controls(), PRODUCTION: 'true', TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
+    for (const bad of [{ USAGE_LEDGER: undefined }, { USAGE_POLICY: '{}' }, { MODEL: 'unknown' },
+      { USAGE_LEDGER: { idFromName: () => 'x', get: () => ({ fetch: async () => Response.json({}) }) } }])
+      assert.equal((await worker.fetch(req(), { ...env, ...bad })).status, 503);
+    assert.equal((await worker.fetch(req(), { ...env, USAGE_POLICY: JSON.stringify({ ...policy, input_limit: 5 }) })).status, 413);
+    env.USAGE_POLICY = JSON.stringify({ ...policy, service_minute: 1 });
+    const preview = await (await worker.fetch(req(), env)).json();
+    assert.equal(preview.reserve_nano_usd, 124000);
+    env.TRANSFER_APPROVAL = JSON.stringify(approval(preview.sha256));
+    const denied = await worker.fetch(req(false), env);
+    assert.equal(denied.status, 429);
+    assert.ok(Number(denied.headers.get('retry-after')) > 0);
+    assert.equal((await worker.fetch(req(false), { ...env, USAGE_LEDGER: null })).status, 503);
+    assert.equal(upstream.length, 0);
+  });
+
+  test('兩個代理爭同一核准只呼叫一次。上游逾時保留全額、釋放名額，成功時核銷實際用量', async () => {
+    const { binding, db } = store();
+    const bundle = structuredClone(SYNTHETIC);
+    bundle.scope.authorized_scope.expires_on = '9999-12-31';
+    const req = (preview = false) => request(JSON.stringify({ bundle, preview }));
+    const env = { ...ENV, ...controls(), PRODUCTION: 'true', UPSTREAM_TIMEOUT_MS: '50', USAGE_LEDGER: binding,
+      TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
+    const { sha256 } = await (await worker.fetch(req(true), env)).json();
+    const first = approval(sha256);
+    env.TRANSFER_APPROVAL = JSON.stringify([first, approval(sha256)]);
+    assert.equal((await worker.fetch(req(), env)).status, 403);
+    const one = () => request(JSON.stringify({ bundle, approval_id: first.approval_id }));
+    reply = hang;
+    const results = await Promise.all([worker.fetch(one(), env), worker.fetch(one(), { ...env })]);
+    assert.deepEqual(results.map(r => r.status).sort(), [403, 504]);
+    assert.equal(upstream.length, 1);
+    assert.equal((await worker.fetch(one(), env)).status, 403);
+    assert.equal(db.prepare('SELECT cost FROM usage_log WHERE lease=0').get().cost, 124000);
+    env.TRANSFER_APPROVAL = JSON.stringify(approval(sha256));
+    reply = () => Response.json({ usage: { prompt_tokens: 11, completion_tokens: 5 } });
+    assert.equal((await worker.fetch(req(), env)).status, 502);
+    assert.equal(db.prepare('SELECT sum(cost) total FROM usage_log WHERE lease=0').get().total, 124026);
+  });
+
   test('未核准、外傳目標更換及原始資料異動都不送出，兩種超限回覆皆拒絕', async () => {
     const bundle = structuredClone(SYNTHETIC);
     bundle.scope.authorized_scope.expires_on = '9999-12-31';
     bundle.scope.organization = 'PRIVATE-MARKER';
     const req = (preview = false) => request(JSON.stringify({ bundle, preview }));
     assert.equal((await worker.fetch(req(true), { ...ENV, SYNTHETIC_SHA256: demoHash(bundle) })).status, 400);
-    const env = { ...ENV, PRODUCTION: 'true', TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
+    const env = { ...ENV, ...controls(), PRODUCTION: 'true', TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
     for (const bad of [ENV, { ...env, TRANSFER_POLICY: '{}' }, { ...env, PROVIDER: 'anthropic' }, { ...env, BASE_URL: 'https://example.org' }])
       assert.equal((await worker.fetch(req(), bad)).status, 403);
     const { sha256, user } = await (await worker.fetch(req(true), env)).json();
     assert.match(user, /Host-A1/);
     assert.doesNotMatch(user, /PRIVATE-MARKER|vpn-gw-01|old-test\.northwind/);
-    env.APPROVED_TRANSFER_SHA256 = sha256;
+    env.TRANSFER_APPROVAL = JSON.stringify(approval(sha256));
     const narrowed = (permissions, references = grant.references) => ({
       ...env, ACCESS_GRANTS: JSON.stringify([{ ...grant, permissions, references }])
     });
@@ -287,6 +332,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     bundle.scope.organization = 'PRIVATE-MARKER';
     assert.equal(upstream.length, 0);
     for (const raw of ['x'.repeat(1048577), 'api_key=PRIVATE-MARKER']) {
+      env.TRANSFER_APPROVAL = JSON.stringify(approval(sha256));
       reply = () => new Response(raw);
       const res = await worker.fetch(req(), env);
       assert.equal(res.status, 502);
@@ -303,11 +349,14 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     const envelope = JSON.parse(openaiReply(report(output)));
     envelope.extra = '不可回傳的欄位';
     reply = () => Response.json(envelope);
+    env.TRANSFER_APPROVAL = JSON.stringify(approval(sha256));
     const success = await worker.fetch(req(), narrowed(['analyze']));
     assert.equal(success.status, 200);
     assert.deepEqual(await success.json(), { output });
     assert.equal(success.headers.get('x-content-type-options'), 'nosniff');
     assert.ok(!upstream.at(-1)[1].headers.authorization.includes(authorization));
+    assert.equal((await worker.fetch(req(), env)).status, 403);
+    env.TRANSFER_APPROVAL = JSON.stringify(approval(sha256));
     envelope.choices[0].message.tool_calls = [{ name: 'TEST_ONLY' }];
     assert.deepEqual(await rejected(await worker.fetch(req(), env)), { error: 'output_unsafe' });
   });
@@ -315,7 +364,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
   test('正式模式有憑據，仍拒絕模型自行宣告已授權', async () => {
     const bundle = structuredClone(SYNTHETIC);
     bundle.scope.authorized_scope.expires_on = '9999-12-31';
-    const env = { ...ENV, PRODUCTION: 'true', TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
+    const env = { ...ENV, ...controls(), PRODUCTION: 'true', TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
     const preview = await send(request(JSON.stringify({ bundle, preview: true })), env);
     const { sha256 } = await preview.json();
     assert.equal(upstream.length, 0);
@@ -323,11 +372,11 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     output.exposure_priorities.items = [];
     output.validation_plan.items = [{ ...FIXTURE.validation_plan.items[0], authorization_status: '已授權', scope_exclusions: ['R1'] }];
     delete bundle.vulnerabilities;
-    const changed = await send(request(JSON.stringify({ bundle })), { ...env, APPROVED_TRANSFER_SHA256: sha256 });
+    const changed = await send(request(JSON.stringify({ bundle })), { ...env, TRANSFER_APPROVAL: JSON.stringify(approval(sha256)) });
     assert.equal(changed.status, 403);
     const current = await send(request(JSON.stringify({ bundle, preview: true })), env);
     reply = () => new Response(openaiReply(report(output)));
-    const res = await send(request(JSON.stringify({ bundle })), { ...env, APPROVED_TRANSFER_SHA256: (await current.json()).sha256 });
+    const res = await send(request(JSON.stringify({ bundle })), { ...env, TRANSFER_APPROVAL: JSON.stringify(approval((await current.json()).sha256)) });
     assert.deepEqual(await rejected(res), { error: 'output_inconsistent' });
     assert.equal(upstream.length, 1);
   });

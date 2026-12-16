@@ -141,6 +141,19 @@ def check_path(platform, adapter_name, extra, build):
     expected = [f"{platform}-output.json", f"{platform}-report.md"]
     if (code, calls, saved) != (0, 2, expected):
         problems.append(f"正常：結束碼 {code}、呼叫 {calls} 次、輸出檔 {saved or '無'}（預期 0、2 次、{expected}）；{errors(err)}")
+    # 正式執行的 SDK 選項也用真型別驗證。僅測 adapter，不連線或建立核准。
+    module = load_platform_script(platform)
+    adapter = getattr(module, adapter_name)()
+    args = module.analysis_workflow.build_parser(adapter).parse_args(["--production", *extra])
+    args.ledger = {"cap": getattr(args, "max_tokens", 8000), "policy": {"input_limit": 100000}}
+    args.stage_costs = {}
+    args.stage_usage = {}
+    target, attr, _, normal = build()
+    with mock.patch.dict(os.environ, {k: "test-key" for k in API_KEYS}), mock.patch.object(
+            target, attr, side_effect=[normal("# 報告"), normal("{}")]) as calls:
+        module.analysis_workflow.run_conversation(adapter, args, "合成", "合成", "json")
+        if calls.call_count != 2:
+            problems.append("正式模式應只呼叫兩次")
     return problems
 
 

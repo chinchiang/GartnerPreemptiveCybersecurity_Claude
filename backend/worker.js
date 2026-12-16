@@ -18,6 +18,8 @@ import { outputVerdict } from '../scripts/output-verdict.mjs';
 import OUTPUT_SCHEMA from '../skills/shared/output-schema.json' with { type: 'json' };
 // 速率限制（每 IP 每分鐘 5 次，#158）：紀錄只在這個實例的記憶體裡，過期的會清掉；dist/worker.js 由 build-worker.mjs 內嵌這一行
 import { createRateLimiter } from './rate-limit.js';
+import { UsageLedger, usageConfig, ledgerCall, measuredUsage } from './usage.js';
+export { UsageLedger };
 import { authenticate, permits } from './access.js';
 import { approved, digest, inspectData, project } from './data-protection.js';
 
@@ -168,7 +170,7 @@ export default {
     // 速率限制在讀內容之前計數，回 413 或 400 的請求也算一次，避免繞過限制去消耗解析與檢查的成本
     const ip = request.headers.get('cf-connecting-ip');
     if (!ip) return new Response('缺少 cf-connecting-ip（用戶端 IP），無法套用速率限制', { status: 400, headers: cors });
-    if (!limiter.hit(ip, Date.now())) return new Response('Rate limited', { status: 429, headers: cors });
+    if (!limiter.hit(ip, Date.now())) return new Response('Rate limited', { status: 429, headers: { ...cors, 'retry-after': '60' } });
     const auth = await authenticate(request, env.ACCESS_GRANTS);
     if (auth.status === 503) return new Response('存取設定不合格', { status: 503, headers: cors });
     if (!auth.grant) return new Response('需要有效的存取權杖', {
@@ -218,18 +220,41 @@ export default {
       : '請依系統指令進行先制型曝險分析。';
     const user = `${instructions}輸入：\n\`\`\`json\n${JSON.stringify(scoped)}\n\`\`\`` + (table ? `\n\n${DEMO.scoreTableSection(table)}` : '');
     if (new TextEncoder().encode(user).length > MAX_BODY) return tooLarge();
-    if (production) {
-      const sha256 = await digest([config.provider, config.base, env.MODEL, config.maxOutput, policy, system, user, await digest(body.bundle)]);
-      if (body.preview === true) return Response.json({ provider: config.provider, model: env.MODEL, user, sha256 },
-        { headers: { ...cors, 'cache-control': 'no-store' } });
-      if (env.APPROVED_TRANSFER_SHA256 !== sha256) return blocked();
-      console.info('外傳核准', auth.grant.subject, config.provider, sha256);
-    }
     const { provider, base, outputParam, maxOutput, timeoutMs } = config;
     const [url, init] = provider === 'anthropic'
       ? [`${base}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.PROVIDER_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: env.MODEL, max_tokens: maxOutput, system, messages: [{ role: 'user', content: user }] }) }]
       : [`${base}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.PROVIDER_API_KEY}` }, body: JSON.stringify({ model: env.MODEL, [outputParam]: maxOutput, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }) }];
-    // Cloudflare 對子請求沒有時間上限，UPSTREAM_TIMEOUT_MS 是唯一的界線；逾時看自己的 signal，不比對錯誤名稱（各執行環境不一定相同）
+    let reservation;
+    if (production) {
+      try {
+        const pricing = usageConfig(env.USAGE_POLICY, provider, env.MODEL, maxOutput);
+        const estimate = new TextEncoder().encode(init.body).length + 256;
+        if (estimate > pricing.p.input_limit) return tooLarge();
+        const hash = await digest([provider, base, env.MODEL, maxOutput, policy, pricing.p, system, user, await digest(body.bundle)]);
+        const preview = body.preview === true;
+        const records = preview ? null : JSON.parse(env.TRANSFER_APPROVAL || 'null');
+        const selected = (Array.isArray(records) ? records : [records]).filter(a => a &&
+          (body.approval_id === undefined || body.approval_id === a.approval_id));
+        if (!preview && selected.length !== 1) return blocked();
+        const approval = selected[0];
+        const result = await ledgerCall(env, { ...pricing, action: preview ? 'preview' : 'reserve',
+          subject: auth.grant.subject, ip: await digest(ip), hash, approval, timeout: timeoutMs, id: crypto.randomUUID() });
+        if (result.status === 429) return new Response('請求或預算超限', {
+          status: 429, headers: { ...cors, 'retry-after': String(result.retry) }
+        });
+        if (result.status !== 200) return blocked();
+        if (preview) return Response.json({ provider, model: env.MODEL, user, sha256: hash,
+          policy_version: pricing.p.version, estimated_input_tokens: estimate, reserve_nano_usd: pricing.hold }, { headers: cors });
+        reservation = result.id;
+        if (result.warning) {
+          cors['x-budget-warning'] = 'true';
+          console.warn('用量預算達告警門檻', pricing.p.version);
+        }
+        console.info('外傳核准', auth.grant.subject, provider, hash, reservation);
+      } catch {
+        return new Response('用量政策或帳本無法使用', { status: 503, headers: cors });
+      }
+    }
     const signal = AbortSignal.timeout(timeoutMs);
     // 上游的錯誤內容與例外訊息可能含帳號或金鑰的資訊，不轉發給用戶端；非 2xx 只附狀態碼數字方便除錯
     let status, content;
@@ -242,6 +267,12 @@ export default {
       inspectData(content);
     } catch {
       return signal.aborted ? new Response('Upstream timeout', { status: 504, headers: cors }) : new Response('Upstream error', { status: 502, headers: cors });
+    } finally {
+      if (reservation) {
+        try {
+          await ledgerCall(env, { action: 'settle', id: reservation, usage: measuredUsage(content, provider) });
+        } catch { console.error('核銷未確認，保留預算', reservation); }
+      }
     }
     // 所有模式皆不回傳原始錯誤回覆或含有模型輸入的診斷訊息。
     // 檢查本身丟出例外就算無法檢查，不讓 Worker 回執行錯誤。#281 之後判定的遞迴深度只受 schema 限制，模型輸出巢狀再深也不會超過呼叫堆疊，
