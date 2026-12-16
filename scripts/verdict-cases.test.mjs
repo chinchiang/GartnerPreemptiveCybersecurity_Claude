@@ -1,6 +1,6 @@
 // verdict-cases.test.mjs — 輸出判定的共用案例：scripts/output-verdict.mjs 的 outputVerdict 這一份（#275）
 // Python 分析工作流程核心的 output_verdict 讀同一份 tests/fixtures/verdict-cases.json（tests/python/test_output_verdict.py），
-// 後端代理與 API 腳本因此用同一個判定順序；兩份實作只改一份時，其中一邊會失敗。
+// JavaScript 與 Python因此用同一個判定順序；兩份實作只改一份時，其中一邊會失敗。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

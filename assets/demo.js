@@ -97,7 +97,7 @@
     return new Set(edges.filter(e => e.from === 'internet' && reached.has(e.to)).map(e => e.to));
   }
 
-  /** S1 範圍確認與 S3 曝險評分：analyze() 與 scoreTable 共用（#248，代理算分數表時不跑 S4 的路徑窮舉）。
+  /** S1 範圍確認與 S3 曝險評分：analyze() 與 scoreTable 共用（#248，計算分數表時不跑 S4 的路徑窮舉）。
    *  沒有授權範圍時回傳 { refused: true, problems, P, th, findings: [] }；否則回傳 findings 與 S4 之後要用的資料。 */
   function scoring(data, params = DEFAULTS) {
     const P = { ...DEFAULTS, ...params, inputs: { ...DEFAULTS.inputs, ...(params.inputs || {}) }, weights: { ...DEFAULTS.weights, ...(params.weights || {}) } };
@@ -228,7 +228,7 @@
 
     // S4 攻擊路徑：從 internet 出發，沿 S3 用的同一組邊到 crown jewels（簡單 DFS，跳數上限見 F.maxHops）。
     // 這裡逐條窮舉，路徑數約隨節點數的 4 次方成長；網站目前只用合成資料，所以不設上限。
-    // 日後網站接受使用者資料時，S4 要另外加上限（#248）；評分與代理的分數表不經過這裡。
+    // 日後網站接受使用者資料時，S4 要另外加上限（#248）；評分與分數表不經過這裡。
     const paths = [];
     const byFrom = {};
     for (const e of edges) (byFrom[e.from] ||= []).push(e);
@@ -416,7 +416,7 @@
     ];
   }
 
-  // 分數表（ADR 0010、#230）：後端代理把它附在送往模型的訊息裡，跟 API 腳本的「腳本預先計算的曝險分數」相同。
+  // 分數表（ADR 0010、#230）：跟 API 腳本的「腳本預先計算的曝險分數」相同。
   // bundle 是授權範圍篩選後、以 input-schema 的鍵為鍵的資料（scopedBundle 的結果）。缺資產清冊或弱點時沒有分數可算，回傳 null；
   // 分數不是有限數字或 finding_id 重複、缺少時，表格不可信，丟出例外。Python 核心的 score_table 是同一條規則，
   // 由共用案例 tests/fixtures/score-table-cases.json 守住。開關用預設值（全部開著）：輸入不存在時評分讀到的是空清單，

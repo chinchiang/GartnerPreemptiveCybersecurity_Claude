@@ -11,7 +11,6 @@
 | JS 單元測試 | `node --test scripts/*.test.mjs` |
 | Python 測試 | `python3 -m unittest discover -s tests/python` |
 | 建置 | `node scripts/build-data.mjs` |
-| 選用後端代理 | `node scripts/build-worker.mjs && node --check backend/dist/worker.js` |
 | 靜態驗證 | `node scripts/verify.mjs --static`（只印結果，不寫檔） |
 | 全套檢查 | `node scripts/full-check.mjs --out scratch/<n>/full-1 [--browser] [--node22 <路徑>] [--timeout <秒>]`（在 WSL 的 bash 執行） |
 

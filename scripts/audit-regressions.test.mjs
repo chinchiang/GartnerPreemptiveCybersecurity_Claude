@@ -62,7 +62,7 @@ test('共用輸出案例在 JS 與 Python 使用同一份規格', () => {
     if (c.problems) assert.deepEqual(outputProblems(output, context.outputSchema), c.problems, c.name);
   }
 });
-test('後端的資料篩選排除範圍外資產、身分、控制與路徑，且不改動原始資料', () => {
+test('授權範圍篩選排除範圍外資產、身分、控制與路徑，且不改動原始資料', () => {
   const gate = createRequire(import.meta.url)('../assets/scope-gate.js');
   const bundle = { scope: { authorized_scope: { in_scope_assets: ['A01'] } }, assets: [{ asset_id: 'A01' }, { asset_id: 'A02', name: '排除主機' }], vulnerabilities: [{ asset_id: 'A02' }], identities: [{ linked_assets: 'A01;A02' }, { linked_assets: 'A02' }], controls: { controls: [{ coverage_assets: ['A02'], gaps: [] }] }, exposures: { exposures: [{ asset_id: null }, { asset_id: 'A02' }] }, topology: { crown_jewels: ['A02'], edges: [{ from: 'internet', to: 'A01' }, { from: 'A01', to: 'A02' }] } };
   const result = gate.scopedBundle(bundle);

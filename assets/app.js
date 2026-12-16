@@ -494,7 +494,6 @@
     el.innerHTML = `${heading('/deploy', '部署與維護')}<article class="doc card">${g ? md(g.body, { shift: 0 }) : '<p>尚無部署文件。</p>'}</article>
       ${subheading('APPENDIX', '附錄')}
       ${D.extra.verifyReport ? docDetails('最近一次驗證報告（verify-report.md）', D.extra.verifyReport, { shift: 2 }) : ''}
-      ${D.extra.backendReadme ? docDetails('選用後端：模型 API 代理（backend/README.md）', D.extra.backendReadme, { shift: 2 }) : ''}
       ${D.extra.readme ? docDetails('儲存庫 README', D.extra.readme, { shift: 2 }) : ''}`;
   }
   function viewNotFound(el) { el.innerHTML = '<h1>找不到頁面</h1><p><a href="#/">回首頁</a></p>'; }

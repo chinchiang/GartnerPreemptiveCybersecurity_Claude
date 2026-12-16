@@ -1,7 +1,7 @@
 /* 授權範圍守門的 JS schema 解讀（見 GLOSSARY.md「授權範圍守門」、docs/adr/0004）。
    規則只來自 skills/shared/input-schema.json 的 scope 定義：建置把它以嵌入區塊寫在下面，這個檔案本身就帶著規則，
-   瀏覽器（file://）、Node 的 require／vm 與選用後端代理都不用另外供應 schema。
-   示範引擎（assets/demo.js）與選用後端代理（backend/worker.js）共用；Python 分析工作流程核心是另一份對等的解讀。 */
+   瀏覽器（file://）與 Node 的 require／vm 都不用另外供應 schema。
+   示範引擎（assets/demo.js）使用；Python 分析工作流程核心是另一份對等的解讀。 */
 (function () {
   // 以下區塊由 scripts/build-data.mjs 從 skills/shared/input-schema.json 的 properties.scope 產生，請改母本後執行 npm run build，勿手動編輯
   const SCOPE_SCHEMA = {

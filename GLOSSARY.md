@@ -62,7 +62,7 @@ _Avoid_: 資料預檢、輸入驗證
 _Avoid_: 預檢警告、finding
 
 **輸出判定**：
-英文：Output verdict。模型輸出解析後，依序對照 output schema、內容一致性、分數表與送出前保留的資料，得出的第一個失敗或通過；API 腳本（Python 核心的 `output_verdict`）與選用後端代理（`scripts/output-verdict.mjs` 的 `outputVerdict`）用同一個判定，由共用案例 `tests/fixtures/verdict-cases.json` 守住（ADR 0011）。失敗種類是 `output_schema_invalid`、`output_inconsistent`、`score_table_mismatch`。從模型回應抽出 JSON、檢查回覆完不完整都在判定之前，不屬於此詞條；驗收（`scripts/acceptance.mjs`）逐層列出所有問題，也不是輸出判定。
+英文：Output verdict。模型輸出解析後，依序對照 output schema、內容一致性、分數表與送出前保留的資料，得出的第一個失敗或通過；API 腳本（Python 核心的 `output_verdict`）與 JavaScript 對等實作（`scripts/output-verdict.mjs` 的 `outputVerdict`）用同一個判定，由共用案例 `tests/fixtures/verdict-cases.json` 守住（ADR 0011）。失敗種類是 `output_schema_invalid`、`output_inconsistent`、`score_table_mismatch`。從模型回應抽出 JSON、檢查回覆完不完整都在判定之前，不屬於此詞條；驗收（`scripts/acceptance.mjs`）逐層列出所有問題，也不是輸出判定。
 _Avoid_: 輸出驗證、輸出檢查
 
 **模型側守門**：
@@ -92,7 +92,7 @@ _Avoid_: demo engine、模擬器、評分引擎
 _Avoid_: Gartner 評分公式
 
 **分數表**：
-英文：Precomputed score table。腳本依示範評分規則，從授權範圍內的輸入預先算好的每項發現分數（likelihood、impact、score、priority、factors），附在送給模型的訊息裡；模型照用、不重新計算（ADR 0010）。API 腳本與後端代理都會附上；在提示詞裡的區塊標題是「腳本預先計算的曝險分數」。
+英文：Precomputed score table。腳本依示範評分規則，從授權範圍內的輸入預先算好的每項發現分數（likelihood、impact、score、priority、factors），附在送給模型的訊息裡；模型照用、不重新計算（ADR 0010）。API 腳本會附上；在提示詞裡的區塊標題是「腳本預先計算的曝險分數」。
 
 **資料齊備程度**：
 英文：Data completeness（JSON 欄位 `confidence`，值為 高／中／低）。依缺少幾類建議輸入、資產清冊完整度判定的等級，是示範評分規則的一部分；只反映輸入是否齊全，**不代表**內容已經驗證、資料是新的或來源可信，「高」不等於已獲證實。舊稱「信心」（#152 改名）。資料新鮮度、來源可信度、實證驗證狀態另成面向，目前不納入。威脅情資裡行為者的 `confidence` 是情資來源的可信度，不是這個詞。

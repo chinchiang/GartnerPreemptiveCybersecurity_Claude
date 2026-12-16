@@ -1,6 +1,6 @@
 // score-table-cases.test.mjs — 分數表的共用案例：示範引擎 scoreTable／scoreTableSection 這一份（#230、ADR 0010）
 // Python 分析工作流程核心的 score_table／score_table_section 讀同一份 tests/fixtures/score-table-cases.json（tests/python/test_score_table.py），
-// 後端代理與 API 腳本送給模型的分數表因此格式相同；兩份實作只改一份時，其中一邊會失敗。
+// 示範引擎與 API 腳本的分數表因此格式相同；兩份實作只改一份時，其中一邊會失敗。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';

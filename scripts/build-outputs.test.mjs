@@ -51,7 +51,6 @@ const BASE = [
   ['docs/evidence/e.md', '# 證據\n'],
   ['scripts/a.mjs', '// a.mjs — 甲\n'],
   ['README.md', '# README\n'],
-  ['backend/README.md', '# 後端\n'],
   ['verify-report.md', '# 驗證報告\n'],
   ['link-check.md', '# 連結檢查\n'],
   ...SKILLS,
@@ -74,6 +73,13 @@ const data = (outputs, path, name) => {
 };
 
 // ---------- 兩個順序限制 ----------
+
+test('靜態網站只收錄公開文件，忽略舊部署目錄內的檔案', () => {
+  const outputs = buildOutputs(inputs({ 'backend/README.md': 'PRIVATE_SENTINEL', 'backend/.env': 'PRIVATE_SENTINEL' }));
+  const extra = data(outputs, 'data/extra.js', 'EXTRA_DOCS');
+  assert.deepEqual(Object.keys(extra).sort(), ['evidence', 'linkCheck', 'readme', 'syntheticReadme', 'verifyReport']);
+  for (const file of outputs) assert.ok(!file.content.includes('PRIVATE_SENTINEL'), file.path);
+});
 
 test('部署指南第 1 節的 scripts/ 那一行過期時，data/guides.js 收的是改寫後的部署指南', () => {
   const guides = data(buildOutputs(inputs()), 'data/guides.js', 'GUIDE_DOCS');
@@ -152,7 +158,7 @@ const withTree = (tree, fn) => {
 const SOURCE_TREE = {
   'docs/research/r.md': '研究\r\n', 'docs/guides/deployment.md': '指南\n', 'docs/evidence/e.md': '證據\n',
   'examples/synthetic-org/assets.csv': 'id\n', 'examples/expected-output.md': '預期輸出\n',
-  'README.md': 'README\n', 'backend/README.md': '後端\n', 'verify-report.md': '報告\n', 'link-check.md': '連結\n',
+  'README.md': 'README\n', 'verify-report.md': '報告\n', 'link-check.md': '連結\n',
   'skills/shared/core-prompt.md': '核心\n', 'assets/scope-gate.js': '// 守門\n', 'scripts/a.mjs': '// a.mjs — 甲\n',
   'assets/demo.js': '// 示範引擎\n'
 };
@@ -164,7 +170,7 @@ test('inputFilesFrom 只讀建置的來源：data/、downloads/、scratch/ 與�
   };
   const files = withTree({ ...SOURCE_TREE, ...noise }, inputFilesFrom);
   assert.deepEqual(files.map(f => f.path).sort(), [
-    'README.md', 'assets/demo.js', 'assets/scope-gate.js', 'backend/README.md', 'docs/evidence/e.md', 'docs/guides/deployment.md', 'docs/research/r.md',
+    'README.md', 'assets/demo.js', 'assets/scope-gate.js', 'docs/evidence/e.md', 'docs/guides/deployment.md', 'docs/research/r.md',
     'examples/expected-output.md', 'examples/synthetic-org/assets.csv', 'link-check.md', 'scripts/a.mjs', 'skills/shared/core-prompt.md',
     'verify-report.md'
   ]);

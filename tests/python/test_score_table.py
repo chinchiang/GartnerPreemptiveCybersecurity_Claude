@@ -1,7 +1,7 @@
 """分數表的共用案例（#230、ADR 0010）：Python 分析工作流程核心的 score_table／score_table_section 這一份。
 
 示範引擎的 scoreTable／scoreTableSection 讀同一份 tests/fixtures/score-table-cases.json（scripts/score-table-cases.test.mjs），
-後端代理與 API 腳本送給模型的分數表因此格式相同；兩份實作只改一份時，其中一邊會失敗。
+示範引擎與 API 腳本的分數表因此格式相同；兩份實作只改一份時，其中一邊會失敗。
 
 執行：python3 -m unittest discover -s tests/python
 """

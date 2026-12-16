@@ -18,7 +18,7 @@ import { buildZip } from './zip-util.mjs';
 // 建置的來源裡由 inputFilesFrom 自己讀的部分：結尾是 / 的是目錄（底下全部），其餘是單檔。
 // skills/ 與 assets/scope-gate.js 由 sourceFilesFrom 讀、scripts/ 的 .mjs 由 scriptFilesFrom 讀，不在這裡；沒列的一律不讀
 export const INPUTS = ['docs/research/', 'docs/guides/', 'docs/evidence/', 'examples/synthetic-org/',
-  'examples/expected-output.md', 'README.md', 'backend/README.md', 'verify-report.md', 'link-check.md'];
+  'examples/expected-output.md', 'README.md', 'verify-report.md', 'link-check.md'];
 
 const DEPLOYMENT_GUIDE = 'docs/guides/deployment.md';
 const SCRIPT_FILE = /^scripts\/[^/]+\.mjs$/;
@@ -128,7 +128,6 @@ export function buildOutputs(files) {
     evidence,
     readme: required('README.md'),
     syntheticReadme: required('examples/synthetic-org/README.md'),
-    backendReadme: required('backend/README.md'),
     verifyReport: required('verify-report.md'),
     linkCheck: required('link-check.md')
   };
