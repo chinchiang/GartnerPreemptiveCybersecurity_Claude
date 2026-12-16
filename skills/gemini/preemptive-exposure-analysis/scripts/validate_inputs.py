@@ -113,6 +113,11 @@ def main(folder: str) -> int:
     warnings = sum(1 for s in severities.values() if analysis_workflow.WARNING in s and analysis_workflow.PROBLEM not in s)
     if warnings:
         print(f"警告：{warnings} 項建議檔問題（不阻擋分析，但資料齊備程度下修）")
+    try:
+        analysis_workflow.enforce_authorization(inputs, input_schema)
+    except analysis_workflow.Abort as exc:
+        print(exc)
+        return 3
     print("結果：" + ("可以進行分析" if problems == 0 else f"有 {problems} 個必要問題，請先修正"))
     return 0 if problems == 0 else 1
 

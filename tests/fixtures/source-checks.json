@@ -1,0 +1,42 @@
+{
+  "note": "full-report.json 是修正前 e6b6d2f 的 run-demo.mjs --json 輸出。下列預期錯誤依授權政策、合成清冊與原始拓樸手寫，兩套判定皆須通過。",
+  "gate": [
+    ["文字限制須為字串陣列", {"excluded":"限制"}, false, false],
+    ["期限含當日", {"expires_on":"2026-09-09"}, true, true],
+    ["正式缺期限", {}, true, false],
+    ["正式缺授權人", {"expires_on":"2026-09-09","authorizer":" "}, true, false],
+    ["正式缺文件", {"expires_on":"2026-09-09","authorization_reference":null}, true, false],
+    ["到期日早於今天", {"expires_on":"2026-09-08"}, false, false],
+    ["無效日期", {"expires_on":"2027-02-29"}, false, false],
+    ["排除格式錯誤", {"excluded_assets":"A01"}, false, false],
+    ["排除後為空", {"in_scope_assets":["A01"],"excluded_assets":["A01"]}, false, false],
+    ["排除部分重疊", {"excluded_assets":["A01"]}, false, true],
+    ["正式清冊無交集", {"expires_on":"2026-09-09","in_scope_assets":["A999"]}, true, false],
+    ["正式清單重複", {"expires_on":"2026-09-09","in_scope_assets":["A01","A01"]}, true, false],
+    ["識別碼多餘空白", {"excluded_assets":[" A01"]}, false, false],
+    ["識別碼含分隔符號", {"in_scope_assets":["A01;A02"]}, false, false],
+    ["雙授權缺憑據", {"active_testing_authorized":true,"external_scanning_authorized":true,"authorizer":""}, false, false]
+  ],
+  "output": [
+    ["不可省略文字限制", "validation_plan.items.0.scope_exclusions", [], "authorization_mismatch"],
+    ["授權狀態", "validation_plan.items.0.authorization_status", "已授權", "authorization_mismatch"],
+    ["摘要授權", "executive_summary.text", "已授權主動測試", "authorization_mismatch"],
+    ["資產", "exposure_priorities.items.0.asset_id", "A02", "asset_mismatch"],
+    ["資產名稱", "exposure_priorities.items.0.asset_name", "錯誤名稱", "asset_mismatch"],
+    ["弱點", "exposure_priorities.items.0.vuln_id", "錯誤編號", "vulnerability_mismatch"],
+    ["影響", "exposure_priorities.items.0.impact", 1, "score_detail_mismatch"],
+    ["可能性", "exposure_priorities.items.0.likelihood", 1, "score_detail_mismatch"],
+    ["門檻", "exposure_priorities.thresholds.P1", 61, "threshold_mismatch"],
+    ["遺漏", "exposure_priorities.items", "pop", "missing_finding"],
+    ["重複", "exposure_priorities.items", "repeat", "duplicate_finding"],
+    ["建議分級", "remediation.items.0.priority", "P4", "remediation_mismatch"],
+    ["統計", "metrics.items.1.value", "5 / 8", "metric_mismatch"],
+    ["摘要筆數", "executive_summary.text", "100 項發現", "summary_mismatch"],
+    ["不存在的節點", "attack_path_hypotheses.items.0.nodes.1", "不存在", "topology_mismatch"],
+    ["入口", "attack_path_hypotheses.items.0.entry", "A07", "topology_mismatch"],
+    ["終點", "attack_path_hypotheses.items.0.target", "A01", "topology_mismatch"],
+    ["反向連線", "attack_path_hypotheses.items.0.edges.0", "A01 → internet", "topology_mismatch"],
+    ["關聯缺漏", "attack_path_hypotheses.items.0.edges", "pop", "topology_mismatch"],
+    ["節點識別碼", "attack_path_hypotheses.items.0.node_ids.1", "A07", "topology_mismatch"]
+  ]
+}

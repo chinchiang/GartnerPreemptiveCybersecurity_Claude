@@ -86,7 +86,7 @@ class ValidateInputsTest(unittest.TestCase):
                 findings = aw.load_inputs(self.dir, frozenset(), INPUT_SCHEMA).findings
                 self.assertTrue([f for f in findings if f.kind != "unlisted_host"], "案例沒有觸發任何資料完整性問題")
                 code, out, err = self.run_script()
-                self.assertEqual(code, 0, out + err)  # 資料完整性問題只警告、不阻擋分析
+                self.assertEqual(code, 3 if any(f.kind == "duplicate_asset_id" for f in findings) else 0, out + err)
                 for f in findings:
                     if f.file.endswith(".csv"):
                         self.assertIn(f.message, self.line(out, f.file))
@@ -185,7 +185,7 @@ class ValidateInputsTest(unittest.TestCase):
     def test_every_preflight_finding_is_rendered_and_counted_per_file(self):
         folder = make_problem_inputs(Path(self.tmp.name) / "problems")
         code, out, err = self.run_script(folder)
-        self.assertEqual(code, 1, out + err)
+        self.assertEqual(code, 3, out + err)
         self.assertEqual(out.splitlines()[1:], [
             "[assets.csv] 筆數=12 缺欄位=無 異常=['重複 asset_id ×1']",
             "[vulnerabilities.csv] 缺少（必要）",
@@ -199,7 +199,7 @@ class ValidateInputsTest(unittest.TestCase):
             "'edges 有 1 筆缺少必填欄位（from, to, via, trust）', \"edges 裡有不是物件的項目（'not-an-edge'）\"]",
             "[exposures.json] 結構不是物件 → 視同缺少（建議）",
             "警告：5 項建議檔問題（不阻擋分析，但資料齊備程度下修）",
-            "結果：有 1 個必要問題，請先修正",
+            "[中止] 授權資料不合格：assets.asset_id",
         ])
 
     def test_scope_with_bom_is_accepted(self):

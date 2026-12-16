@@ -1,6 +1,6 @@
 # 驗證報告
 
-執行時間：2026-11-11T06:05:01.964Z
+執行時間：2026-12-16T12:36:27.860Z
 模式：full
 結果：99/99 通過
 
@@ -17,7 +17,7 @@
 | 載入 data/sources.js | ✅ |  |
 | 載入 data/extra.js | ✅ |  |
 | 研究文件 ≥ 7 章 | ✅ | 8 章 |
-| 六個平臺教學 + 部署文件 | ✅ | chatgpt,claude,grok,glm,deepseek,gemini,deployment |
+| 六個平臺教學 + 部署文件 | ✅ | chatgpt,claude,grok,glm,deepseek,gemini,deployment,data-protection |
 | Skills 涵蓋六平臺 + shared | ✅ | chatgpt,claude,deepseek,gemini,glm,grok,shared |
 | 每個平臺都有 SKILL.md 或 system-prompt.md | ✅ |  |
 | references/ 的 .md 複本標題與母本一致 | ✅ | 13 份 |
@@ -71,7 +71,7 @@
 | 搜尋片段含 mark | ✅ |  |
 | I/O 必要性篩選 | ✅ | 16 → 7 |
 | I/O 階段篩選 | ✅ |  |
-| Skills 一鍵複製（剪貼簿） | ✅ | 5203 字元 |
+| Skills 一鍵複製（剪貼簿） | ✅ | 5728 字元 |
 | Skills 檔案下載 | ✅ | SKILL.md |
 | Skills 原始碼檢視、複製、下載保留 frontmatter | ✅ | 三者皆與原文（含 frontmatter）相同 |
 | Skills ZIP 下載 | ✅ |  |

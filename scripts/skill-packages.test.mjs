@@ -51,6 +51,8 @@ const repo = [
   'skills/grok/api-workflow.py',
   'skills/shared/analysis_workflow.py',
   'skills/shared/core-prompt.md',
+  'skills/shared/data-policy.json',
+  'skills/shared/data_protection.py',
   'skills/shared/input-schema.json',
   'skills/shared/output-schema.json',
   'skills/shared/scoring-rules.json',
@@ -67,6 +69,8 @@ test('平臺技能包含自己的檔案、腳本依賴的母本與合成資料�
     'skills/grok/api-workflow.py',
     'skills/shared/analysis_workflow.py',
     'skills/shared/core-prompt.md',
+    'skills/shared/data-policy.json',
+    'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
     'skills/shared/scoring-rules.json'
@@ -93,6 +97,8 @@ test('Gemini 技能包：技能資料夾（單獨安裝用）加上 api-workflow
     'skills/gemini/preemptive-exposure-analysis/scripts/validate_inputs.py',
     'skills/shared/analysis_workflow.py',
     'skills/shared/core-prompt.md',
+    'skills/shared/data-policy.json',
+    'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
     'skills/shared/scoring-rules.json'
@@ -109,6 +115,8 @@ test('Claude 技能包不帶母本但附合成資料；shared 只放母本本身
   assert.deepEqual(paths(packageFiles('shared', repo)), [
     'skills/shared/analysis_workflow.py',
     'skills/shared/core-prompt.md',
+    'skills/shared/data-policy.json',
+    'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
     'skills/shared/scoring-rules.json',

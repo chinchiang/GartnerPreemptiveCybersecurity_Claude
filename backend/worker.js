@@ -1,10 +1,10 @@
 /**
  * Cloudflare Worker：模型 API 代理（範例）。
- * 環境變數：必填 MODEL、PROVIDER_API_KEY（secret）、ALLOWED_ORIGIN；選用 PROVIDER（openai|anthropic|xai|glm|deepseek|gemini，預設 openai；
+ * 環境變數：必填 ACCESS_GRANTS（secret）、MODEL、PROVIDER_API_KEY（secret）、ALLOWED_ORIGIN；選用 PROVIDER（openai|anthropic|xai|glm|deepseek|gemini，預設 openai；
  * 其他值要有 BASE_URL）、BASE_URL（覆寫端點）、MAX_OUTPUT_TOKENS（輸出上限，預設 8000）、UPSTREAM_TIMEOUT_MS（上游逾時，毫秒，預設 60000、最大 2147483647）。
- * 設定不完整或不合格時一律回 500，不呼叫上游。
+ * 供應商設定不合格回 500，存取設定不合格回 503，不呼叫上游。
  * 安全：固定 system prompt；來源限制；請求大小上限 512 KB（以實際讀到的位元組計算）；上游逾時回 504、上游錯誤回 502 且不轉發上游的內容；
- * 模型輸出不符合 output-schema.json、內容不一致、跟分數表不一致、無法檢查或回覆不完整時也回 502（附上游 2xx 回應的原文，#247、#252）；
+ * 模型輸出不符合 output-schema.json、內容不一致、跟分數表不一致、無法檢查或回覆不完整時也回 502（不附上游原文，#247、#252）；
  * 簡易速率限制（每 IP 每分鐘 5 次，超過回 429；缺 cf-connecting-ip 時回 400；紀錄只在單一實例的記憶體裡、過期的會清掉，僅示範，#158）。
  * 這是範例，不可直接上線（缺的部分見 backend/README.md 的「不可直接上線」）。
  */
@@ -18,6 +18,8 @@ import { outputVerdict } from '../scripts/output-verdict.mjs';
 import OUTPUT_SCHEMA from '../skills/shared/output-schema.json' with { type: 'json' };
 // 速率限制（每 IP 每分鐘 5 次，#158）：紀錄只在這個實例的記憶體裡，過期的會清掉；dist/worker.js 由 build-worker.mjs 內嵌這一行
 import { createRateLimiter } from './rate-limit.js';
+import { authenticate, permits } from './access.js';
+import { approved, digest, inspectData, project } from './data-protection.js';
 
 const CORE_PROMPT = `（部署時以 build 步驟把 skills/shared/core-prompt.md 的提示詞區塊貼入此處）`;
 // 已知的供應商：預設端點（不帶尾端斜線，下面接 /chat/completions 或 /v1/messages）與 OpenAI 相容端點的輸出上限參數。
@@ -72,7 +74,26 @@ async function readLimited(request, limit) {
   return new TextDecoder().decode(bytes);
 }
 
-// 模型輸出的檢查（#247、#252）：照常轉回時回傳 null，否則回傳 { error, problems? }。不論有沒有附分數表都要檢查。
+// 不將輸出當成可執行指令或 HTML。檢查解碼後的字串，合成資料也不可夾帶主動內容。
+function safeOutput(root) {
+  const pending = [root];
+  while (pending.length) {
+    const value = pending.pop();
+    if (typeof value === 'string') {
+      inspectData(value);
+      if (/<[!/?a-z]|(?:https?|javascript|data|file|vbscript):|!\s*\[|\]\s*\(|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/iu.test(value)) return false;
+    } else if (typeof value === 'number' && !Number.isFinite(value)) return false;
+    else if (value && typeof value === 'object') {
+      for (const [key, item] of Object.entries(value)) {
+        if (/^(?:__proto__|constructor|prototype|tool_calls?|tool_use|function_call)$/i.test(key)) return false;
+        pending.push(key, item);
+      }
+    }
+  }
+  return true;
+}
+
+// 只傳回通過判定的內容或固定的錯誤代號。
 // 只送一輪，所以從模型的文字裡取「最後一個」JSON 區塊（lastJsonBlock；核心提示詞要求報告最後附一個 JSON 區塊，本文可能有別的區塊或大括號）。
 // 回覆不完整（被輸出上限截斷、被內容過濾或拒答，見 INCOMPLETE）時不拿它對照；取不到文字、上游回應形狀不對、找不到或解析不了 JSON，一律不放行。
 // 取出的 JSON 交給輸出判定（scripts/output-verdict.mjs 的 outputVerdict）：依序對照 output-schema.json、內容一致性與分數表，
@@ -94,28 +115,42 @@ function lastJsonBlock(text) {
   }
   return last;
 }
-function upstreamVerdict(provider, content, table) {
+function upstreamVerdict(provider, content, table, scoped, production) {
   let body;
   try { body = JSON.parse(content); } catch { return UNPARSEABLE; }
-  let text;
+  let text, demo;
   if (provider === 'anthropic') {
     if (INCOMPLETE.anthropic.includes(body?.stop_reason)) return { error: 'output_incomplete' };
     const blocks = Array.isArray(body?.content) ? body.content.filter(b => b?.type === 'text' && typeof b.text === 'string') : [];
     if (!blocks.length) return UNPARSEABLE;
+    if (production && (!['end_turn', 'stop_sequence'].includes(body.stop_reason) || blocks.length !== body.content.length))
+      return { error: 'output_unsafe' };
     text = blocks.map(b => b.text).join('');
+    demo = { content: [{ type: 'text', text }], stop_reason: safeReason(body.stop_reason) };
   } else {
     const choice = Array.isArray(body?.choices) ? body.choices[0] : undefined;
     if (INCOMPLETE.chat.includes(choice?.finish_reason)) return { error: 'output_incomplete' };
     text = choice?.message?.content;
     if (typeof text !== 'string') return UNPARSEABLE;
+    if (production && (choice.finish_reason !== 'stop' || choice.message.tool_calls || choice.message.function_call ||
+        choice.message.refusal || body.choices.length !== 1)) return { error: 'output_unsafe' };
+    demo = { choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: safeReason(choice.finish_reason) }] };
   }
+  if (!safeOutput(text)) return { error: 'output_unsafe' };
   const last = lastJsonBlock(text);
   if (last === null) return UNPARSEABLE;
   let output;
   try { output = JSON.parse(last); } catch { return UNPARSEABLE; }
+  if (production) inspectData(output);
+  if (!safeOutput(output)) return { error: 'output_unsafe' };
   // 輸出判定（scripts/output-verdict.mjs，跟 API 腳本的 output_verdict 同一個判定）；回應沿用 error 欄位，kind 對應回 error
-  const verdict = outputVerdict(output, OUTPUT_SCHEMA, table);
-  return verdict && { error: verdict.kind, problems: verdict.problems };
+  const verdict = outputVerdict(output, OUTPUT_SCHEMA, table, scoped);
+  if (verdict) return { error: verdict.kind };
+  return { result: production ? { output } : demo };
+}
+
+function safeReason(reason) {
+  return typeof reason === 'string' && /^[a-z_]{1,48}$/.test(reason) ? reason : null;
 }
 
 export default {
@@ -123,7 +158,8 @@ export default {
     const config = readConfig(env);
     if (config.problems.length) return new Response(`後端代理的設定不完整或不合格：${config.problems.join('、')}`, { status: 500 });
     const origin = request.headers.get('origin') || '';
-    const cors = { 'access-control-allow-origin': env.ALLOWED_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+    const cors = { 'access-control-allow-origin': env.ALLOWED_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS',
+      'access-control-allow-headers': 'content-type, authorization', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
     if (request.method !== 'POST' || new URL(request.url).pathname !== '/api/analyze') return new Response('Not found', { status: 404 });
     if (origin !== env.ALLOWED_ORIGIN) return new Response('Forbidden origin', { status: 403 });
@@ -133,6 +169,11 @@ export default {
     const ip = request.headers.get('cf-connecting-ip');
     if (!ip) return new Response('缺少 cf-connecting-ip（用戶端 IP），無法套用速率限制', { status: 400, headers: cors });
     if (!limiter.hit(ip, Date.now())) return new Response('Rate limited', { status: 429, headers: cors });
+    const auth = await authenticate(request, env.ACCESS_GRANTS);
+    if (auth.status === 503) return new Response('存取設定不合格', { status: 503, headers: cors });
+    if (!auth.grant) return new Response('需要有效的存取權杖', {
+      status: 401, headers: { ...cors, 'www-authenticate': 'Bearer' }
+    });
     const tooLarge = () => new Response('Payload too large', { status: 413, headers: cors });
     // 宣告的大小超過就不讀內容；宣告的不一定正確，實際位元組仍由 readLimited 數
     if (Number(request.headers.get('content-length') || 0) > MAX_BODY) return tooLarge();
@@ -144,33 +185,70 @@ export default {
     // 排除清單格式不合格時，排除不會生效；代理沒有警告管道，照常送出會讓使用者以為已經排除的資產（例如 OT）被送往模型，所以拒絕（#164）
     const excludedProblems = GATE.excludedAssetsProblems(body.bundle.scope.authorized_scope);
     if (excludedProblems.length) return new Response(`excluded_assets 格式不合格（${GATE.excludedAssetsRuleNote()}）；格式不符時排除不會生效，為避免把要排除的資產送往模型，不送出`, { status: 400, headers: cors });
-    const scoped = GATE.scopedBundle(body.bundle);
+    if (env.PRODUCTION !== undefined && !['true', 'false'].includes(env.PRODUCTION))
+      return new Response('PRODUCTION 須為 true 或 false', { status: 503, headers: cors });
+    const production = env.PRODUCTION === 'true';
+    // 預覽旗標錯誤或部署模式設定不符時，絕不降級成實際送出。
+    if (body.preview !== undefined && (typeof body.preview !== 'boolean' || (body.preview && !production)))
+      return new Response('預覽僅適用正式模式，preview 須為布林值', { status: 400, headers: cors });
+    const invalid = GATE.authorizationProblems(body.bundle.scope, body.bundle.assets, production);
+    if (invalid.length) return new Response('授權資料不合格：' + invalid.join('、'), { status: 400, headers: cors });
+    const blocked = () => new Response('資料外傳未核准或資料不合格', { status: 403, headers: cors });
+    if (!permits(auth.grant, production, body)) return blocked();
+    let policy;
+    try {
+      inspectData(body.bundle);
+      if (production) {
+        policy = JSON.parse(env.TRANSFER_POLICY || '{}');
+        if (!approved(policy, config.provider) || env.BASE_URL || !Object.hasOwn(PROVIDERS, config.provider)) return blocked();
+      } else if (env.SYNTHETIC_SHA256 !== await digest(body.bundle)) return blocked();
+    } catch { return blocked(); }
+    let scoped = GATE.scopedBundle(body.bundle);
     // 分數表只根據篩選後的資料計算；缺資產清冊或弱點、或算不出可信的分數時不附，照常送出（代理沒有警告管道）
     let table = null;
     try { table = DEMO.scoreTable(scoped); } catch { table = null; }
-    const user = `請依系統指令進行先制型曝險分析。輸入：\n\`\`\`json\n${JSON.stringify(scoped)}\n\`\`\`` + (table ? `\n\n${DEMO.scoreTableSection(table)}` : '');
+    if (production && scoped.vulnerabilities && !table)
+      return new Response('無法核對分數，請先修正輸入', { status: 400, headers: cors });
+    if (production) {
+      try { [scoped, table] = project(scoped, table); } catch { return blocked(); }
+    }
+    const system = production ? CORE_PROMPT + '\n正式模式已由本機檢查授權欄位與期限，憑據及原始評分欄位不外傳。以代碼、本機算出的分數及關聯產出草稿，缺漏據實標明，不推測原文或授權。' : CORE_PROMPT;
+    const instructions = production
+      ? '只使用去識別化代碼。未提供的欄位不得推測。unlisted_count 是未納入清冊的對外資產數。限制代碼須交由本機人員核對。'
+      : '請依系統指令進行先制型曝險分析。';
+    const user = `${instructions}輸入：\n\`\`\`json\n${JSON.stringify(scoped)}\n\`\`\`` + (table ? `\n\n${DEMO.scoreTableSection(table)}` : '');
+    if (new TextEncoder().encode(user).length > MAX_BODY) return tooLarge();
+    if (production) {
+      const sha256 = await digest([config.provider, config.base, env.MODEL, config.maxOutput, policy, system, user, await digest(body.bundle)]);
+      if (body.preview === true) return Response.json({ provider: config.provider, model: env.MODEL, user, sha256 },
+        { headers: { ...cors, 'cache-control': 'no-store' } });
+      if (env.APPROVED_TRANSFER_SHA256 !== sha256) return blocked();
+      console.info('外傳核准', auth.grant.subject, config.provider, sha256);
+    }
     const { provider, base, outputParam, maxOutput, timeoutMs } = config;
     const [url, init] = provider === 'anthropic'
-      ? [`${base}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.PROVIDER_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: env.MODEL, max_tokens: maxOutput, system: CORE_PROMPT, messages: [{ role: 'user', content: user }] }) }]
-      : [`${base}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.PROVIDER_API_KEY}` }, body: JSON.stringify({ model: env.MODEL, [outputParam]: maxOutput, messages: [{ role: 'system', content: CORE_PROMPT }, { role: 'user', content: user }] }) }];
+      ? [`${base}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.PROVIDER_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: env.MODEL, max_tokens: maxOutput, system, messages: [{ role: 'user', content: user }] }) }]
+      : [`${base}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.PROVIDER_API_KEY}` }, body: JSON.stringify({ model: env.MODEL, [outputParam]: maxOutput, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }) }];
     // Cloudflare 對子請求沒有時間上限，UPSTREAM_TIMEOUT_MS 是唯一的界線；逾時看自己的 signal，不比對錯誤名稱（各執行環境不一定相同）
     const signal = AbortSignal.timeout(timeoutMs);
     // 上游的錯誤內容與例外訊息可能含帳號或金鑰的資訊，不轉發給用戶端；非 2xx 只附狀態碼數字方便除錯
     let status, content;
     try {
-      const upstream = await fetch(url, { ...init, signal });
+      const upstream = await fetch(url, { ...init, signal, redirect: 'error' });
       if (!upstream.ok) { await upstream.body?.cancel(); return new Response(`Upstream error: ${upstream.status}`, { status: 502, headers: cors }); }
       // 回應內容也在逾時內讀完，逾時就回 504，不會轉發讀到一半的內容
-      status = upstream.status; content = await upstream.text();
+      status = upstream.status; content = await readLimited(upstream, 1024 * 1024);
+      if (content === null) return new Response('模型回覆過大', { status: 502, headers: cors });
+      inspectData(content);
     } catch {
       return signal.aborted ? new Response('Upstream timeout', { status: 504, headers: cors }) : new Response('Upstream error', { status: 502, headers: cors });
     }
-    // 檢查模型輸出（#247、#252）：不合格、無法檢查或回覆不完整時回 502 並附上游原文，不當成成功回應轉回；沒附分數表時不對照分數表
+    // 所有模式皆不回傳原始錯誤回覆或含有模型輸入的診斷訊息。
     // 檢查本身丟出例外就算無法檢查，不讓 Worker 回執行錯誤。#281 之後判定的遞迴深度只受 schema 限制，模型輸出巢狀再深也不會超過呼叫堆疊，
     // 會走到這裡的主要是程式錯誤（例如 schema 用了不支援的規則）：這裡也回 502 output_unparseable，跟 API 腳本讓例外往外丟不同
     let verdict;
-    try { verdict = upstreamVerdict(provider, content, table); } catch { verdict = UNPARSEABLE; }
-    if (verdict) return new Response(JSON.stringify({ ...verdict, upstream: content }), { status: 502, headers: { ...cors, 'content-type': 'application/json' } });
-    return new Response(content, { status, headers: { ...cors, 'content-type': 'application/json' } });
+    try { verdict = upstreamVerdict(provider, content, table, scoped, production); } catch { verdict = UNPARSEABLE; }
+    if (verdict.error) return Response.json({ error: verdict.error }, { status: 502, headers: cors });
+    return Response.json(verdict.result, { status, headers: cors });
   }
 };

@@ -1,4 +1,7 @@
 // scoped-bundle.test.mjs — 授權資料篩選的跨語言共用邊界案例與後端送出檢查。
+import { createHash } from 'node:crypto';
+import { authorization, ACCESS_GRANTS } from '../tests/worker-access.mjs';
+const demoHash = bundle => createHash('sha256').update(JSON.stringify(bundle)).digest('hex');
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,9 +45,9 @@ test('後端實際送出的每份 bundle 都符合共用案例，不傳出不合
         return new Response('{}');
       };
       const response = await worker.fetch(new Request('https://test.invalid/api/analyze', {
-        method: 'POST', headers: { origin: 'https://allowed.invalid', 'cf-connecting-ip': `192.0.2.${i + 1}` },
+        method: 'POST', headers: { origin: 'https://allowed.invalid', authorization, 'cf-connecting-ip': `192.0.2.${i + 1}` },
         body: JSON.stringify({ bundle: { ...c.bundle, scope: caseScope } })
-      }), { ALLOWED_ORIGIN: 'https://allowed.invalid', MODEL: 'fake', PROVIDER_API_KEY: 'fake' });
+      }), { ACCESS_GRANTS, SYNTHETIC_SHA256: demoHash({ ...c.bundle, scope: caseScope }), ALLOWED_ORIGIN: 'https://allowed.invalid', MODEL: 'fake', PROVIDER_API_KEY: 'fake' });
       if ((c.excludedAssetsProblems ?? []).length) {
         // 排除清單格式不合格：回 400、訊息寫明 excluded_assets 的規則，不呼叫上游（#164）
         assert.equal(response.status, 400, c.name);

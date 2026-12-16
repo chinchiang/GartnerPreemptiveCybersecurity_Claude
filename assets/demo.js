@@ -109,6 +109,7 @@
 
     // S1 範圍確認：沒有授權範圍就拒絕分析（task-spec 驗收第 7 項）
     const problems = scopeProblems(data.scope);
+    if (!problems.length) problems.push(...GATE.authorizationProblems(data.scope, data.assets));
     if (problems.length) return { refused: true, problems, P, th, rows, findings: [] };
     const auth = data.scope.authorized_scope;
 

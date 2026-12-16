@@ -1,5 +1,7 @@
 # 未納入清冊的對外資產照常送往模型
 
+> [ADR 0013](0013-data-protection.md) 已修訂本決策。下列外傳行為限核准合成資料，正式模式只送總數。
+
 送往模型前的篩選（Python 的 `scoped_files`、JS 的 `scopedBundle`）原本只留下 `asset_id` 在允許範圍內的曝險列。`asset_id` 為 null 的列（EASM 看到、清冊裡沒有的對外資產，合成資料的 `old-test.northwind-synthetic.example`）因此也被排除，提示詞寫「未確認歸屬的對外資產已於送出前排除」。
 
 問題出在三處互相矛盾（#206，Gemini 真實模型驗收 run 42115645257、42133497099）：

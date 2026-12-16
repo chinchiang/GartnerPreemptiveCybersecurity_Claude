@@ -160,7 +160,7 @@ def fake_google_genai(replies, reject_response_format=False, reject_schema=False
     return {"google": types.SimpleNamespace(genai=genai), "google.genai": genai}, record
 
 
-VALID_JSON = (ROOT / "examples" / "acceptance-fixture.json").read_text(encoding="utf-8")
+VALID_JSON = (ROOT / "tests" / "fixtures" / "full-report.json").read_text(encoding="utf-8")
 
 
 def as_modules(name, fake):

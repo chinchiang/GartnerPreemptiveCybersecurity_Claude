@@ -51,7 +51,8 @@ class ReportPromptDataBlockTest(unittest.TestCase):
     def set_a01_notes(self, text: str) -> None:
         """把 assets.csv 裡 A01 的 notes 欄改成 text（csv 模組負責加引號，欄位裡可以有換行）。"""
         path = self.dir / "assets.csv"
-        rows = list(csv.reader(path.open(encoding="utf-8", newline="")))
+        with path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.reader(stream))
         notes = rows[0].index("notes")
         next(row for row in rows[1:] if row[0] == "A01")[notes] = text
         with path.open("w", encoding="utf-8", newline="") as f:

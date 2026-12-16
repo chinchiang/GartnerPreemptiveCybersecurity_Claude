@@ -1,0 +1,11 @@
+{
+  "mode": "enterprise",
+  "approved_providers": [
+    "fake",
+    "openai"
+  ],
+  "external_processing_allowed": true,
+  "anonymization_required": true,
+  "include_unlisted_assets": false,
+  "require_transfer_confirmation": true
+}

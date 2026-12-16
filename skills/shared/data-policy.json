@@ -1,0 +1,39 @@
+{
+  "mode": "restricted",
+  "external_processing_allowed": false,
+  "approved_providers": [],
+  "anonymization_required": true,
+  "include_unlisted_assets": false,
+  "require_transfer_confirmation": true,
+  "synthetic_sha256": {
+    "assets.csv": [
+      "4fe019d3d9b42c1d40b58143a17b768c9210f4bb1040d9626d00ce40d5216cf8",
+      "ef0cb5b4e7394c423f7213d516cb165ce5c12544fc7a6a28070a11482f22d0a4"
+    ],
+    "controls.json": [
+      "57ffd61ee677a5491a590628588a07fc5ae308617ccd786ea28501fef0682b5e"
+    ],
+    "exposures.json": [
+      "14de084fb1a57f317c955e07034b81552d472130d44ee94d1071c867922029eb"
+    ],
+    "identities.csv": [
+      "b9eb4ecef5b0e3513f97c0dacc52d17943c47ba3ef6ebecdb3e6b3044190955c"
+    ],
+    "misconfigurations.csv": [
+      "0f2045db459de2c326a94fc5fc402f08d01723aac8d8c47f7bb6cb3784b035f1"
+    ],
+    "scope.json": [
+      "0e1c1411c216b525554ca683547465e89a79420e9de1c9d23c01e8fd267b83f6"
+    ],
+    "threat-intel.json": [
+      "111fe2a3d091dfc9c791a13996bce1a834daaf694e26e5603a3e3631dee8569c",
+      "1f92e672602afd4ae335038293bb09d8251bc271459d2a4b07978e19b078a5cd"
+    ],
+    "topology.json": [
+      "64edbbfb57d51565cc470648b685d7c1c7bc9e33a2c14fce9c2c91d209eeff70"
+    ],
+    "vulnerabilities.csv": [
+      "8c81c18f1e395e5598333a66f90002840f22d6b43121fe1f55bb7a24d8b5d477"
+    ]
+  }
+}
