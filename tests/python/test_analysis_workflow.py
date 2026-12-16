@@ -767,7 +767,7 @@ class WorkflowRunTest(unittest.TestCase):
 
         self.assertEqual(self.run_main(adapter, *flags)[0], 1)
         self.assertFalse(adapter.calls)
-        for bad in ["x" * 1048577, '{"password":"PRIVATE-MARKER"}', "api_key=PRIVATE-MARKER"]:
+        for bad in ["x" * 1048577, '{"password":"PRIVATE-MARKER"}', "api_key=PRIVATE-MARKER", "user@example.org", "A123456789"]:
             adapter = FakeAdapter([bad])
             code, out, err = approved_run(adapter)
             self.assertEqual((code, len(adapter.calls)), (1, 1))

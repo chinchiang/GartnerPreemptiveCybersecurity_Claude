@@ -361,6 +361,91 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     assert.deepEqual(await rejected(await worker.fetch(req(), env)), { error: 'output_unsafe' });
   });
 
+  test('企業登入、職責分離、撤銷、報告發布、稽核與保存期限', async () => {
+    const { binding, db, ledger } = store();
+    const bundle = structuredClone(SYNTHETIC);
+    bundle.scope.authorized_scope.expires_on = '9999-12-31';
+    bundle.scope.organization = 'PRIVATE-MARKER';
+    const { privateKey, publicKey } = await crypto.subtle.generateKey({
+      name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1,0,1]), hash: 'SHA-256'
+    }, true, ['sign', 'verify']);
+    const reference = grant.references[0];
+    const identity = { issuer: 'https://issuer.example', audience: 'proxy', revoked: ['old'],
+      keys: [{ ...await crypto.subtle.exportKey('jwk', publicKey), kid: 'current' }],
+      members: ['analyst', 'approver', 'viewer', 'auditor', 'admin'].map(role => ({
+        sub: role + '-PRIVATE', role, references: [reference]
+      })) };
+    const env = { ...ENV, ...controls(), USAGE_LEDGER: binding, PRODUCTION: 'true',
+      TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
+    const encode = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const call = async (role, body, overrides = {}, corrupt = false) => {
+      const now = Math.floor(Date.now() / 1000);
+      const value = encode({ alg: 'RS256', kid: 'current', typ: 'at+jwt' }) + '.' + encode({
+        sub: role + '-PRIVATE', iss: identity.issuer, aud: identity.audience, iat: now, exp: now + 60,
+        jti: 'new', amr: ['mfa'], scope: 'analysis', ...overrides
+      });
+      const signature = await crypto.subtle.sign(privateKey.algorithm.name, privateKey, Buffer.from(value));
+      const token = value + '.' + Buffer.from(signature).toString('base64url') + (corrupt ? 'x' : '');
+      return worker.fetch(request(JSON.stringify(body), { authorization: 'Bearer ' + token }),
+        { ...env, IDENTITY_POLICY: JSON.stringify(identity) });
+    };
+    const preview = { bundle, preview: true };
+    assert.equal((await worker.fetch(request(JSON.stringify(preview)), { ...env, IDENTITY_POLICY: '{}' })).status, 503);
+    for (const claims of [{ amr: [] }, { jti: 'old' }, { exp: 1 }, { aud: 'other' }, { iss: 'other' }, { scope: '' }])
+      assert.equal((await call('analyst', preview, claims)).status, 401);
+    assert.equal((await call('analyst', preview, {}, true)).status, 401);
+    assert.equal((await call('viewer', preview)).status, 403);
+    const { approval_id, sha256 } = await (await call('analyst', preview)).json();
+    const approve = { bundle, action: 'approve', approval_id, sha256 };
+    assert.equal((await call('analyst', approve)).status, 403);
+    identity.members[0].role = 'approver';
+    assert.equal((await call('analyst', approve)).status, 403);
+    identity.members[0].role = 'analyst';
+    assert.equal((await call('approver', { ...approve, sha256: 'wrong' })).status, 403);
+    assert.equal((await call('approver', approve)).status, 200);
+    assert.equal((await call('approver', { ...approve, action: 'revoke' })).status, 200);
+    assert.equal((await call('analyst', { bundle, approval_id })).status, 403);
+    assert.equal(upstream.length, 0);
+    const next = await (await call('analyst', preview)).json();
+    assert.equal((await call('approver', { ...approve, approval_id: next.approval_id })).status, 200);
+    reply = (url, init) => {
+      const output = limitedOutput();
+      output.executive_summary.text = '依本機計分，待人工核對';
+      output.exposure_priorities.items = sentTable([url, init]).findings.map(row =>
+        ({ ...row, asset_name: 'Host-' + row.asset_id, confidence: '低' }));
+      return new Response(openaiReply(report(output)));
+    };
+    const run = { bundle, approval_id: next.approval_id };
+    const result = await (await call('analyst', run)).json();
+    assert.ok(result.report_id);
+    assert.equal((await call('analyst', run)).status, 403);
+    assert.equal(upstream.length, 1);
+    const view = { action: 'report', reference, id: result.report_id };
+    assert.equal((await call('viewer', view)).status, 403);
+    assert.equal((await call('approver', { ...view, action: 'review' })).status, 200);
+    assert.equal((await call('approver', { ...view, action: 'publish' })).status, 200);
+    assert.equal((await call('viewer', { ...view, reference: 'other' })).status, 403);
+    assert.deepEqual((await (await call('viewer', view)).json()).output, result.output);
+    assert.equal((await call('admin', view)).status, 403);
+    assert.equal((await call('admin', { action: 'settings' })).status, 200);
+    assert.equal((await call('analyst', { action: 'audit' })).status, 403);
+    const { events } = await (await call('auditor', { action: 'audit' })).json();
+    assert.doesNotMatch(JSON.stringify(events), /PRIVATE|Host-A1|Bearer|授權範圍/);
+    for (const name of ['authenticated', 'policy_change', 'revoke', 'settle', 'publish'])
+      assert.ok(events.some(row => row.event === name));
+    const count = table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n;
+    ledger.retention.hold = true;
+    ledger.clean(Date.now() + 181 * 86400000);
+    assert.equal(count('reports'), 1);
+    assert.equal(count('submissions'), 0);
+    ledger.retention.hold = false;
+    ledger.clean(Date.now() + 31 * 86400000);
+    assert.equal(count('reports'), 0);
+    assert.ok(count('audit') > 10);
+    ledger.clean(Date.now() + 212 * 86400000);
+    assert.equal(count('audit'), 1);
+  });
+
   test('正式模式有憑據，仍拒絕模型自行宣告已授權', async () => {
     const bundle = structuredClone(SYNTHETIC);
     bundle.scope.authorized_scope.expires_on = '9999-12-31';

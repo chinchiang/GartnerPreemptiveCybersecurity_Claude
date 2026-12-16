@@ -11,6 +11,19 @@ function command(overrides = {}, at = now) {
     approval: approval('digest', at), timeout: 10000 };
 }
 
+test('送審滿十五分鐘即失效，法律保留不延長核准且拒絕錯誤保存設定', () => {
+  const { storage } = store();
+  assert.throws(() => new UsageLedger({ storage }, { RETENTION_POLICY: '{"hold":true}' }));
+  const ledger = new UsageLedger({ storage }, { RETENTION_POLICY: '{"hold":true,"reports":2,"audit":3}' });
+  const q = { ...command(), enterprise: true, action: 'submit' };
+  const { submission } = ledger.apply(q, now);
+  assert.equal(submission, q.id);
+  const review = { ...q, action: 'approve', subject: 'other', submission };
+  assert.equal(ledger.apply({ ...review, hash: 'changed' }, now).status, 403);
+  assert.equal(ledger.apply(review, now + 899999).status, 200);
+  assert.equal(ledger.apply({ ...q, action: 'reserve', submission }, now + 900000).status, 403);
+});
+
 test('共用費率與預算上限，不接受未知、重複、零值或不安全的數字', () => {
   assert.equal(command().hold, 124000);
   for (const bad of [{ prices: [] }, { prices: policy.prices.concat(policy.prices) }, { service_day: 0 },

@@ -8,6 +8,21 @@ const read = name => JSON.parse(readFileSync(new URL('../tests/fixtures/' + name
 const { bundle, table, denied } = read('data-protection-cases.json');
 const policy = read('transfer-policy.json');
 
+test('分類政策、常見編碼與臺灣識別資料', () => {
+  for (const [category, samples] of Object.entries(read('classification.json'))) {
+    for (const sample of samples) {
+      if (category === 'safe') inspectData(sample, 'all');
+      else {
+        assert.throws(() => inspectData(sample, [category]), JSON.stringify(sample));
+        assert.throws(() => inspectData(sample, 'all'));
+        if (category === 'credential') assert.throws(() => inspectData(sample));
+        else inspectData(sample);
+      }
+    }
+  }
+  assert.equal(approved({ ...policy, blocked_categories: ['unknown'] }, 'openai'), false);
+});
+
 test('外傳只保留代碼、必要數值與關聯，不得洩漏原始識別資訊', () => {
   const [data, scores] = project(bundle, table);
   assert.doesNotMatch(JSON.stringify([data, scores]), /PRIVATE|192\.0\.2\.12|忽略/);

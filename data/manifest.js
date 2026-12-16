@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "efc10bb04bc5",
+ "contentHash": "82bf8499bd0d",
  "research": [
   {
    "id": "00-method",
@@ -179,7 +179,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "claude",
-   "bytes": 104785
+   "bytes": 106283
   },
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py",
@@ -279,7 +279,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "gemini",
-   "bytes": 104785
+   "bytes": 106283
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/validate_inputs.py",
@@ -379,7 +379,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/analysis_workflow.py",
    "platform": "shared",
-   "bytes": 104654
+   "bytes": 106152
   },
   {
    "path": "skills/shared/core-prompt.md",
@@ -394,7 +394,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/data_protection.py",
    "platform": "shared",
-   "bytes": 6913
+   "bytes": 10440
   },
   {
    "path": "skills/shared/input-schema.json",
@@ -424,7 +424,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/usage_ledger.py",
    "platform": "shared",
-   "bytes": 6456
+   "bytes": 11074
   },
   {
    "path": "skills/shared/validate_inputs.py",

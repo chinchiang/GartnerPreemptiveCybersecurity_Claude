@@ -30,6 +30,55 @@ class LedgerTest(unittest.TestCase):
         self.plan = ledger.load_policy("fake", self.args)
         self.approve()
 
+    def test_policy_events(self):
+        os.environ["SERVICE_SUBJECT"] = "PRIVATE-SUBJECT"
+        ledger.maintain()
+        for value in ["PRIVATE-ONE", "PRIVATE-ONE", "PRIVATE-TWO"]:
+            ledger.policy_event({"value": value})
+        with sqlite3.connect(self.path) as db:
+            entries = db.execute("SELECT entry FROM audit").fetchall()
+        db.close()
+        self.assertEqual([json.loads(s)["event"] for s, in entries], ["policy_change"] * 2)
+        self.assertNotIn("PRIVATE", str(entries))
+
+    def test_retention(self):
+        root = Path(self.path).parent / "reports"
+        root.mkdir()
+        os.environ["MANAGED_REPORT_DIR"] = str(root)
+        self.assertRaises(ValueError, ledger.maintain, root.parent)
+        ledger.maintain()
+        original = root.parent / "original.json"
+        original.write_bytes(b"data")
+        untouched = root / ("a" * 32 + ".json")
+        untouched.write_bytes(b"data")
+        report = ledger.publish_managed(b"data")
+        edited = ledger.publish_managed(b"data")
+        edited.write_bytes(b"edited")
+        linked = ledger.publish_managed(b"data")
+        linked.unlink()
+        if os.name != "nt":
+            linked.symlink_to(original)
+        ledger.audit("preview")
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE managed SET at=0")
+            db.execute("UPDATE audit SET at=0")
+        db.close()
+        with patch.dict(os.environ, RETENTION_POLICY='{"reports":1,"audit":1,"hold":true}'):
+            ledger.maintain()
+            self.assertTrue(report.exists())
+        ledger.maintain()
+        self.assertFalse(report.exists())
+        self.assertEqual(edited.read_bytes(), b"edited")
+        self.assertEqual(original.read_bytes(), b"data")
+        self.assertEqual(untouched.read_bytes(), b"data")
+        if os.name != "nt":
+            self.assertTrue(linked.is_symlink())
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM audit WHERE at=0").fetchone()[0], 0)
+        db.close()
+        os.environ["RETENTION_POLICY"] = '{"reports":0,"audit":1,"hold":false}'
+        self.assertRaises(ValueError, ledger.maintain)
+
     def approve(self, **fields):
         now = time.time_ns() // 1000000
         record = dict(approval_id=uuid.uuid4().hex, subject="test", approved_by="review",

@@ -5,6 +5,10 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import hashlib
+import sys
+import tempfile
+import uuid
 import time
 
 
@@ -45,6 +49,109 @@ def _connect():
     return sqlite3.connect(path, timeout=5, isolation_level=None)
 
 
+def retention():
+    r = json.loads(os.environ.get("RETENTION_POLICY", '{"reports":30,"audit":180,"hold":false}'))
+    if (not isinstance(r, dict) or set(r) != {"reports", "audit", "hold"} or type(r["hold"]) is not bool
+            or not all(_positive(r[k]) and r[k] <= 3650 for k in ("reports", "audit"))):
+        raise ValueError("保存政策不合格")
+    return r
+
+
+def audit(event, amount=None):
+    actor = hashlib.sha256(os.environ.get("SERVICE_SUBJECT", "").encode()).hexdigest()
+    now = time.time_ns() // 1000000
+    line = json.dumps(dict(event=event, actor=actor, at=now, amount=amount))
+    print(line, file=sys.stderr)
+    if "USAGE_DB" in os.environ:
+        with closing(_connect()) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS audit(at INTEGER, entry TEXT)")
+            db.execute("INSERT INTO audit VALUES(?,?)", (now, line))
+
+
+def policy_event(policy):
+    if "USAGE_DB" not in os.environ:
+        return
+    data = json.dumps([policy, os.environ.get("USAGE_POLICY"), retention()], sort_keys=True)
+    fingerprint = hashlib.sha256(data.encode()).hexdigest()
+    with closing(_connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS configuration(id INTEGER PRIMARY KEY, fingerprint TEXT)")
+        if db.execute("SELECT fingerprint FROM configuration WHERE id=1").fetchone() == (fingerprint,):
+            return
+        db.execute("INSERT OR REPLACE INTO configuration VALUES(1,?)", (fingerprint,))
+        db.commit()
+    audit("policy_change")
+
+
+def _root():
+    root = Path(os.environ["MANAGED_REPORT_DIR"])
+    if not root.is_absolute() or root.resolve() != root or not root.is_dir() or root == root.parent:
+        raise ValueError("受管目錄不合格")
+    return root
+
+
+def maintain(input_dir=None):
+    r = retention()
+    root = _root() if "MANAGED_REPORT_DIR" in os.environ else None
+    if root and input_dir and (root == input_dir.resolve() or root in input_dir.resolve().parents
+                               or input_dir.resolve() in root.parents):
+        raise ValueError("輸入與受管目錄須分開")
+    if "USAGE_DB" not in os.environ:
+        if root:
+            raise ValueError("受管目錄需要帳本")
+        return
+    now = time.time_ns() // 1000000
+    deleted = 0
+    with closing(_connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS managed(id TEXT PRIMARY KEY, directory TEXT, at INTEGER, checksum TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS audit(at INTEGER, entry TEXT)")
+        if not r["hold"]:
+            deleted = db.execute("DELETE FROM audit WHERE at<=?", (now - r["audit"] * 86400000,)).rowcount
+            if root:
+                rows = db.execute("SELECT id,checksum FROM managed WHERE directory=? AND at<=?",
+                                  (str(root), now - r["reports"] * 86400000)).fetchall()
+                for key, checksum in rows:
+                    if not re.fullmatch(r"[a-f0-9]{32}", key):
+                        continue
+                    path = root / (key + ".json")
+                    if path.is_symlink() or not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+                        continue
+                    if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
+                        continue
+                    path.unlink()
+                    db.execute("DELETE FROM managed WHERE id=?", (key,))
+                    deleted += 1
+        db.commit()
+    if deleted:
+        audit("purge", deleted)
+
+
+def publish_managed(payload):
+    if len(payload) > 8 * 1024 * 1024:
+        raise ValueError("受管報告過大")
+    root = _root()
+    key = uuid.uuid4().hex
+    path = root / (key + ".json")
+    with closing(_connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO managed VALUES(?,?,?,?)",
+                   (key, str(root), time.time_ns() // 1000000, hashlib.sha256(payload).hexdigest()))
+        file = tempfile.NamedTemporaryFile(dir=root, delete=False)
+        try:
+            with file:
+                file.write(payload)
+            os.link(file.name, path)
+            try:
+                db.commit()
+            except sqlite3.Error:
+                path.unlink()
+                raise
+        finally:
+            Path(file.name).unlink(missing_ok=True)
+    return path
+
+
 def _reserve(db, plan, request_hash, now):
     p, rate = plan["policy"], plan["rate"]
     a = json.loads(os.environ["TRANSFER_APPROVAL"])
@@ -64,6 +171,7 @@ def _reserve(db, plan, request_hash, now):
         db.execute("INSERT OR IGNORE INTO jobs VALUES(?,?,?,?,0,0,?,'revoked',NULL,NULL)",
                    (a["approval_id"], now, subject, p["organization"], json.dumps(a)))
         db.commit()
+        audit("revoke")
         raise ValueError("已撤銷")
     if a["status"] != "approved":
         raise ValueError("未核准")
@@ -102,11 +210,13 @@ def reserve(args, plan, request_hash):
         args.stage_costs = {}
         args.stage_usage = {}
         try:
+            audit("reserve_warning" if warning else "reserve", 2 * plan["hold"])
             yield warning
         finally:
             amount = sum(args.stage_costs.get(stage, plan["hold"]) for stage in ("report", "json"))
             db.execute("UPDATE jobs SET cost=?, lease=0, usage=? WHERE id=?",
                        (amount, json.dumps(args.stage_usage), key))
+            audit("settle", amount)
 
 
 def record_usage(args, stage, reply):
@@ -132,3 +242,7 @@ def record_usage(args, stage, reply):
 def check_size(args, messages):
     if hasattr(args, "ledger") and len(json.dumps(messages, ensure_ascii=False).encode()) + 256 > args.ledger["policy"]["input_limit"]:
         raise ValueError("輸入估計超限")
+
+
+if __name__ == "__main__":
+    maintain()

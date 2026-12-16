@@ -2,14 +2,61 @@
 const secret = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[a-z0-9_-]{12,}|\bbearer\s+\S{6,}|(?:password|passwd|passphrase|api[_-]?key|token|secret|密碼|金鑰|權杖)["']?\s*[:=：]\s*\S+/iu;
 const secretKey = /^(?:password|passwd|passphrase|api[_-]?key|(?:access|refresh|auth)?[_-]?token|secret|client[_-]?secret|private[_-]?key|authorization|密碼|金鑰|權杖)$/iu;
 
-export function inspectData(value, depth = 0) {
+const rules = {
+  credential: /-----BEGIN [A-Z0-9 ]{0,48}CERTIFICATE-----|(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis[s]?|amqp[s]?|mssql|jdbc|sqlserver):(?:\/\/|[a-z]+:)|(?:session[_-]?id|jsessionid|phpsessid|cookie|pwd|authorization)["']?\s*[:=]\s*\S|eyJ[\w-]{6,}\.[\w-]+\.[\w-]+/i,
+  email: /[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}/i,
+  phone: /(?<![0-9])(?:0|\+?886[- .]?)(?:9[0-9]{2}[- .]?[0-9]{3}[- .]?[0-9]{3}|[2-8]\)?[- .]?[0-9]{3,4}[- .]?[0-9]{4})(?![0-9])/i,
+  host: /[a-z0-9_-]{1,63}\.(?:internal|intranet|corp|lan|local|home|private|localhost)(?![a-z0-9_-])/i,
+  cloud: /arn:aws[a-z-]*:|\/subscriptions\/[a-z0-9-]+\/|projects\/[^\/\s]+\/(?:zones|locations|regions|global|datasets)\/|i-[a-f0-9]{17}(?![a-f0-9])/i,
+  partner: /(?:customer|vendor|client|supplier|客戶|廠商|供應商)[_ -]?(?:id|編號|代碼)|(?:cust|vendor|vnd)[-_][a-z0-9]{3,}/i,
+  tw_id: { test: text => Array.from(text.matchAll(/(?<![a-z0-9])([a-z])([1289][0-9]{8})(?![0-9])/gi)).some(([, letter, digits]) => {
+    const n = 'ABCDEFGHJKLMNPQRSTUVXYWZIO'.indexOf(letter.toUpperCase()) + 10;
+    return [...digits].reduce((sum, d, i) => sum + Number(d) * (8 - i || 1), Math.floor(n / 10) + n % 10 * 9) % 10 === 0;
+  }) },
+  ip: { test: text => (text.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d)/g) ?? [])
+    .some(s => s.split('.').every(n => +n < 256)) || (text.match(/[a-f0-9:.]+/gi) ?? []).some(s => {
+    s = s.replace(/\.$/, '');
+    if (s.length > 45) return false;
+    if (s.startsWith(':') && !s.startsWith('::')) s = s.slice(1);
+    if (s.indexOf(':') === s.lastIndexOf(':')) return false;
+    try { return !!new URL('http://[' + s + ']/'); } catch { return false; }
+  }) }
+};
+const categories = Object.keys(rules);
+const validCategories = list => Array.isArray(list) && list.every(k => categories.includes(k));
+
+function check(text, blocked, key = false) {
+  const normalized = s => s.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
+  const scan = s => {
+    if (secret.test(s) || rules.credential.test(s) ||
+        (key && (secretKey.test(s.trim()) || /^(?:session[_-]?id|cookie|certificate|pwd)$/i.test(s.trim()))) ||
+        blocked.some(k => rules[k].test(s))) throw Error('疑似機敏內容');
+  };
+  const plain = normalized(text);
+  scan(plain);
+  const decoded = normalized(plain.replace(/(?:%[a-f0-9]{2})+|\\u[a-f0-9]{4}|&#(?:x[a-f0-9]{1,6}|[0-9]{1,7});/gi, v => {
+    if (v.startsWith('%')) { try { return decodeURIComponent(v); } catch { return v; } }
+    return String.fromCodePoint(v.startsWith('\\') ? parseInt(v.slice(2), 16) :
+      v[2].toLowerCase() === 'x' ? parseInt(v.slice(3), 16) : parseInt(v.slice(2), 10));
+  }));
+  if (decoded !== plain) scan(decoded);
+  for (const [token] of decoded.matchAll(/[a-z0-9+/_-]{8,}={0,2}/gi)) {
+    let raw;
+    try { raw = atob(token.replace(/-/g, '+').replace(/_/g, '/')); } catch { continue; }
+    scan(normalized(new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0)))));
+  }
+}
+
+export function inspectData(value, blocked = [], depth = 0) {
+  if (blocked === 'all') blocked = categories;
+  if (!validCategories(blocked)) throw Error('分類設定不合格');
   if (depth > 24) throw new Error('輸入巢狀過深');
   if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
-      if (secretKey.test(key.trim()) || secret.test(key)) throw new Error('不安全的欄位');
-      inspectData(item, depth + 1);
+      check(key, blocked, true);
+      inspectData(item, blocked, depth + 1);
     }
-  } else if (typeof value === 'string' && secret.test(value)) throw new Error('疑似機敏內容');
+  } else if (typeof value === 'string') check(value, blocked);
 }
 
 export function digest(value) {
@@ -22,7 +69,8 @@ export function approved(policy, provider) {
   return policy?.mode === 'enterprise' && policy.external_processing_allowed === true &&
     policy.anonymization_required === true && policy.include_unlisted_assets === false &&
     policy.require_transfer_confirmation === true && Array.isArray(policy.approved_providers) &&
-    policy.approved_providers.includes(provider);
+    policy.approved_providers.includes(provider) &&
+    (policy.blocked_categories === undefined || validCategories(policy.blocked_categories));
 }
 
 export function project(bundle, table) {

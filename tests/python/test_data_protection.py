@@ -18,6 +18,21 @@ cases = read("data-protection-cases.json")
 
 
 class ProtectionTest(unittest.TestCase):
+    def test_categories(self):
+        for category, samples in read("classification.json").items():
+            for sample in samples:
+                with self.subTest(sample=sample):
+                    if category == "safe":
+                        dp.inspect_data(sample, "all")
+                        continue
+                    self.assertRaises(ValueError, dp.inspect_data, sample, [category])
+                    self.assertRaises(ValueError, dp.inspect_data, sample, "all")
+                    if category == "credential":
+                        self.assertRaises(ValueError, dp.inspect_data, sample)
+                    else:
+                        dp.inspect_data(sample)
+        self.assertRaises(ValueError, dp.check_policy, dict(read("transfer-policy.json"), blocked_categories=["other"]), "fake")
+
     def test_minimum(self):
         data, scores = dp.project(cases["bundle"], cases["table"])
         self.assertNotRegex(str((data, scores)), r"PRIVATE|192\.0\.2\.12|忽略")
