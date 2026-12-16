@@ -9,7 +9,7 @@
 - 網站網址（已由 GitHub Actions 部署，2026-09-13 確認可用）：`https://chinchiang.github.io/GartnerPreemptiveCybersecurity_Claude/`
 - 本機預覽：`npm run build && npx http-server -p 8080 .`，或直接開啟 `index.html`。建置與靜態驗證只用 Node 內建模組，不需要 `npm install`。
 
-網站包含：方法論導覽（8 章研究文件全文）、可執行流程（8 步驟互動）、Inputs／Outputs 對照（可篩選，含合成範例）、平臺比較、Skills 專區（一鍵複製／下載／ZIP）、安裝與使用教學（切換平臺）、案例互動展示（合成資料，可切換輸入與權重；輸出 JSON 符合 output-schema）、證據與來源（查證等級可篩選、原始證據檔、待驗證清單、連結檢查表）、部署與維護（附驗證報告與後端說明）。支援桌面與行動裝置、淺／深色主題、全站搜尋、基本無障礙。
+網站包含：方法論導覽（8 章研究文件全文）、可執行流程（8 步驟互動）、Inputs／Outputs 對照（可篩選，含合成範例）、平臺比較、Skills 專區（一鍵複製／下載／ZIP）、安裝與使用教學（切換平臺）、案例互動展示（合成資料，可切換輸入與權重；輸出 JSON 符合 output-schema）、證據與來源（查證等級可篩選、原始證據檔、待驗證清單、連結檢查表）、部署與維護（附驗證報告）。支援桌面與行動裝置、淺／深色主題、全站搜尋、基本無障礙。
 
 ## 儲存庫結構
 
@@ -21,9 +21,8 @@ docs/evidence/                    英文證據檔（Gartner 與平臺查證原�
 skills/shared/                    共用任務規格、核心提示詞、輸入／輸出 JSON Schema
 skills/{chatgpt,claude,grok,glm,deepseek,gemini}/   各平臺 skill 或等效檔案（SKILL.md、提示詞、API 腳本）
 examples/synthetic-org/           合成資料（9 檔）；expected-output.md 預期輸出；demo-snapshot.txt 示範引擎黃金快照
-scripts/                          build-data.mjs（產生 data/ 與 downloads/）、verify.mjs（驗證）、run-demo.mjs（示範引擎；--json 輸出 output-schema 格式、--no-scope 模擬缺授權）、check-acceptance.mjs（驗收真實模型輸出）、build-worker.mjs（後端代理嵌入提示詞）
+scripts/                          build-data.mjs（產生 data/ 與 downloads/）、verify.mjs（驗證）、run-demo.mjs（示範引擎；--json 輸出 output-schema 格式、--no-scope 模擬缺授權）、check-acceptance.mjs（驗收真實模型輸出）
 downloads/                        建置產生的 ZIP 下載包
-backend/                          選用的模型 API 代理範例（預設不需要、無金鑰；部署前以 build-worker.mjs 產生 dist/）
 .github/workflows/                pages.yml（部署）、ci.yml（PR 驗證）、link-check.yml（來源連結檢查）、model-acceptance.yml（真實模型驗收，手動）、quarterly-review.yml（季度查證提醒）
 ```
 
@@ -57,11 +56,9 @@ python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py ex
 
 ## 安全邊界
 
-正式分析須設定版本化費率、持久化帳本及一次性外傳核准。代理使用 SQLite Durable Objects，直接執行 Python 腳本使用本機 SQLite。請先閱讀[用量與核准說明](docs/guides/data-protection.md#正式用量政策與核准)。
+正式分析須設定版本化費率、持久化帳本及一次性外傳核准。Python 腳本使用本機 SQLite，網站不提供模型 API 或帳號服務。請先閱讀[用量與核准說明](docs/guides/data-protection.md#正式用量政策與核准)。
 
-[後端代理](backend/README.md)支援服務權杖與企業單一登入閘道簽發的存取權杖。企業模式將送審、核准、報告發布及稽核分權管理。正式報告的保存期限、法律保留與機敏資料分類見[資料保護指引](docs/guides/data-protection.md)。
-
-示範預設使用合成資料。正式模式請先用 `--production --dry-run` 檢查授權人、文件編號、期限與清冊。排除清單錯誤會中止，API 與代理另核對完整報告及原始拓樸。詳見[部署指南](docs/guides/deployment.md#分析結果驗證與資料邊界)。啟用正式模式不代表已核准資料外傳或後端上線。
+示範預設使用合成資料。正式模式請先用 `--production --dry-run` 檢查授權人、文件編號、期限與清冊。排除清單錯誤會中止，API 腳本另核對完整報告及原始拓樸。詳見[部署指南](docs/guides/deployment.md#分析結果驗證與資料邊界)。啟用正式模式不代表已核准資料外傳。
 
 本專案的工作流程以**授權範圍內的防禦分析**為目的。語言模型只做資料整合、規則化推理、假設生成與文件撰寫；不執行掃描或測試、不驗證實際曝險、不保證防止攻擊。對外掃描、主動安全驗證與正式環境變更在流程中設有明確的授權旗標與人工審查步驟。
 

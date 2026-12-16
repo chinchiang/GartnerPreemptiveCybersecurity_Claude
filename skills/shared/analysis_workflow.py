@@ -825,7 +825,7 @@ def build_json_prompt(output_schema_text: str, generated_by: str) -> str:
 
 # 回覆不完整就中止（#161）：判定只寫在這裡，各平臺 adapter 只負責從 SDK 的回覆取出結束原因交給 require_complete。
 # 每種介面：{結束原因: 類別}；不在表裡的值（正常結束、缺值、不認得的值）一律放行。
-# chat_completions 與 anthropic 兩種介面的鍵，跟後端代理 backend/worker.js 的 INCOMPLETE 由共用案例
+# chat_completions 與 anthropic 兩種介面的鍵，由共用案例
 # tests/fixtures/incomplete-cases.json 守住；改這兩種介面時共用案例要一起改（#276）。
 OUTPUT_LIMIT = "output_limit"              # 因為輸出上限被截斷
 MAYBE_OUTPUT_LIMIT = "maybe_output_limit"  # 介面沒有原因欄位，可能是輸出上限
@@ -1051,7 +1051,7 @@ def score_table_problems(data, scores: dict | None) -> list:
     """輸出有沒有照用腳本預先計算的分數（ADR 0010、#229、#247）：exposure_priorities 的每一項以 finding_id 對照分數表，
     priority 不同、score 不同或不是有限數字算 mismatch，finding_id 不在表裡算 not_in_table；表裡有、輸出沒列的不在這裡判。
     形狀不合格的部分略過，交給 output_problems 回報；scores 是 None（沒有分數表）時不檢查。
-    回傳 [{index, finding_id, kind, expected?, got}]，got 裡沒有的欄位是 None。scripts/output-verdict.mjs 的 scoreTableProblems（後端代理用）
+    回傳 [{index, finding_id, kind, expected?, got}]，got 裡沒有的欄位是 None。scripts/output-verdict.mjs 的 scoreTableProblems
     是同一條規則，由共用案例 tests/fixtures/score-problems-cases.json 守住。"""
     if scores is None or not isinstance(data, dict) or not isinstance(data.get("exposure_priorities"), dict):
         return []
@@ -1196,7 +1196,7 @@ def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle
     通過回傳 None；失敗回傳 {"kind", "problems"}，kind 是 output_schema_invalid、output_inconsistent 或 score_table_mismatch，
     前兩種的 problems 是字串清單，score_table_mismatch 是 score_table_problems 的結構化紀錄。scores 是 None 時不對照分數表。
     schema 驗證是遞迴的，但陣列沒有 items 限制時不逐項檢查，深度只受 schema 的結構限制（#281）；這裡不攔例外，解析與序列化 JSON 的 RecursionError 由 save_outputs 處理。
-    scripts/output-verdict.mjs 的 outputVerdict（後端代理用）是同一個判定，由共用案例 tests/fixtures/verdict-cases.json 守住。"""
+    scripts/output-verdict.mjs 的 outputVerdict是同一個判定，由共用案例 tests/fixtures/verdict-cases.json 守住。"""
     problems = output_problems(data, output_schema)
     if problems:
         return {"kind": "output_schema_invalid", "problems": problems}
@@ -1380,7 +1380,7 @@ def _csv_value(text: str):
 
 def scoring_input_bundle(inputs: Inputs) -> dict:
     """授權範圍篩選後的輸入（scoped_files），以 input-schema 的鍵為鍵；CSV 的值照建置的 parseCSV 規則轉型別。
-    跟後端代理收到、經 scopedBundle 篩選後的 bundle 是同一種形狀（score_table 兩邊都吃它）。"""
+    跟示範引擎經 scopedBundle 篩選後的 bundle 是同一種形狀（score_table 兩邊都吃它）。"""
     bundle = {"scope": inputs.scope}
     for f in scoped_files(inputs):
         value = f["data"]
@@ -1557,7 +1557,7 @@ class UnscorableInputs(ValueError):
     """輸入算不出可信的分數表（腳本預檢只警告、不擋的那些問題），main 改成不附分數表。"""
 
 
-# 分數表區塊的說明：核心提示詞的規則以「【腳本預先計算的曝險分數】」認出這個區塊。後端代理（示範引擎的 scoreTableSection）用同一段文字，
+# 分數表區塊的說明：核心提示詞的規則以「【腳本預先計算的曝險分數】」認出這個區塊。示範引擎的 scoreTableSection用同一段文字，
 # 由共用案例 tests/fixtures/score-table-cases.json 的 intro 守住
 SCORE_TABLE_INTRO = ("【腳本預先計算的曝險分數】以下是腳本依示範規則（平衡胃納）從輸入算出的每項發現分數。"
                      "S3 照用其中的 likelihood、impact、score、priority 與 factors，不重新計算；JSON 輸出的 priority 與 score 必須與此表一致。"
@@ -1578,7 +1578,7 @@ def score_table(bundle: dict, rules: dict) -> dict | None:
     """分數表（ADR 0010、#229、#230）：依示範規則與平衡胃納算出每項發現的分數。bundle 是授權範圍篩選後、以 input-schema 的鍵為鍵的資料。
     likelihood、impact 跟示範引擎 toSchema 一樣取到小數一位。缺資產清冊或弱點時沒有分數可算，回傳 None。
     分數不是有限數字（例如 business_criticality 不是數字；示範引擎在這裡是 NaN／P4）或 finding_id 重複、缺少時，
-    表格不可信，丟出 UnscorableInputs。示範引擎的 scoreTable（後端代理用）是同一條規則，由共用案例 tests/fixtures/score-table-cases.json 守住。"""
+    表格不可信，丟出 UnscorableInputs。示範引擎的 scoreTable是同一條規則，由共用案例 tests/fixtures/score-table-cases.json 守住。"""
     if "assets" not in bundle or "vulnerabilities" not in bundle:
         return None
     data = _scoring_data(bundle)

@@ -119,8 +119,6 @@ jobs:
             fi
             echo "$p：缺 scope 已中止（exit 1）"
           done
-      - name: Backend worker builds with embedded prompt (syntax only, no deploy)
-        run: node scripts/build-worker.mjs && node --check backend/dist/worker.js
 
   browser:
     runs-on: ubuntu-latest

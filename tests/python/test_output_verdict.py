@@ -1,7 +1,7 @@
 """輸出判定的共用案例（#275）：Python 分析工作流程核心的 output_verdict 這一份。
 
-scripts/output-verdict.mjs 的 outputVerdict（後端代理用）讀同一份 tests/fixtures/verdict-cases.json
-（scripts/verdict-cases.test.mjs），API 腳本與後端代理因此用同一個判定順序；兩份實作只改一份時，其中一邊會失敗。
+scripts/output-verdict.mjs 的 outputVerdict 讀同一份 tests/fixtures/verdict-cases.json
+（scripts/verdict-cases.test.mjs），用來確認兩份實作遵循同一個判定順序。
 
 執行：python3 -m unittest discover -s tests/python
 """

@@ -1,6 +1,5 @@
 /**
  * output-verdict.mjs — 輸出判定：模型輸出依序對照 output schema、內容一致性與分數表（#275）；schema 不支援的關鍵字明確拒絕。
- * 沒有 import、只用 export function 宣告：scripts/build-worker.mjs 拿掉 export 後內嵌進後端代理。
  */
 export function outputProblems(value, schema, root = schema, path = '$') {
   const supported = new Set(['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'required', 'properties', 'items', 'allOf', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength', 'minItems']);
@@ -72,7 +71,7 @@ export function outputConsistencyProblems(output) {
 }
 
 /**
- * 模型輸出跟分數表的對照（#247，#275 從示範引擎搬來）：後端代理收到模型的回應後用它判斷模型有沒有照用分數表。
+ * 模型輸出跟分數表的對照（#247，#275 從示範引擎搬來）：判斷模型有沒有照用分數表。
  * exposure_priorities.items 的每一項以 finding_id 對照 table.findings：priority 不同、score 不同或不是有限數字算 mismatch，
  * finding_id 不在表裡算 not_in_table；表裡有、輸出沒列的不算；形狀不合格的部分略過（交給 schema 驗證，#252）。
  * 回傳 [{ index, finding_id, kind, expected?, got }]，got 裡沒有的欄位寫 null。

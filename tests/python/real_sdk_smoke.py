@@ -176,7 +176,7 @@ def anthropic_stop_reasons():
 
 
 # 共用案例 tests/fixtures/incomplete-cases.json 的完整性（#276）：SDK 型別裡的每個結束原因都要列在 incomplete 或 pass。
-# SDK 新增了結束原因時這裡失敗，提醒判斷它算不算不完整，再同步 analysis_workflow.py 與 backend/worker.js 的 INCOMPLETE。
+# SDK 新增了結束原因時這裡失敗，提醒判斷它算不算不完整，再同步 analysis_workflow.py 的 INCOMPLETE。
 FINISH_ENUMS = {chat_completions: ("chat_completions", chat_completions_finishes),
                 anthropic_messages: ("anthropic", anthropic_stop_reasons)}
 
