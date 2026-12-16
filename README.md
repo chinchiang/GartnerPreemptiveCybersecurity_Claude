@@ -59,7 +59,7 @@ python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py ex
 
 正式分析須設定版本化費率、持久化帳本及一次性外傳核准。代理使用 SQLite Durable Objects，直接執行 Python 腳本使用本機 SQLite。請先閱讀[用量與核准說明](docs/guides/data-protection.md#正式用量政策與核准)。
 
-[後端代理](backend/README.md)要求可撤銷的服務權杖，分別控管示範、預覽與分析權限。正式模式只交付驗證通過的 JSON，模型文字仍須人工審查。
+[後端代理](backend/README.md)支援服務權杖與企業單一登入閘道簽發的存取權杖。企業模式將送審、核准、報告發布及稽核分權管理。正式報告的保存期限、法律保留與機敏資料分類見[資料保護指引](docs/guides/data-protection.md)。
 
 示範預設使用合成資料。正式模式請先用 `--production --dry-run` 檢查授權人、文件編號、期限與清冊。排除清單錯誤會中止，API 與代理另核對完整報告及原始拓樸。詳見[部署指南](docs/guides/deployment.md#分析結果驗證與資料邊界)。啟用正式模式不代表已核准資料外傳或後端上線。
 

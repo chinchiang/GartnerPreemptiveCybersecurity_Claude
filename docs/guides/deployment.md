@@ -169,7 +169,7 @@ Claude 沒有 `api-workflow.py`（只有 `scripts/validate_inputs.py`），驗�
 - 網站不使用 cookie、不連外部服務；主題偏好只存於 `localStorage`。
 - `index.html` 有 CSP meta：`default-src 'self'`、`object-src 'none'`、`form-action 'none'`。`style-src` 必須保留 `'unsafe-inline'`（`assets/app.js` 會產生 `style="…"` 屬性，例如分數長條依數值決定的寬度），`img-src` 必須保留 `data:`（favicon 是內嵌 SVG）。**加入任何外部資源前先改這一行**，否則瀏覽器會靜默擋掉；`npm run verify` 會把 CSP 違規當成 console error 而失敗。
 - 儲存庫已於 2026-09-14 轉為公開，指向儲存庫的連結（topbar 按鈕與頁尾）因此顯示。**若改回 private 記得把 `assets/app.js` 的 `REPO_PUBLIC` 改成 `false`**：Pages 站點是公開的，指向 private 儲存庫的連結對訪客一律是 404，而站在維護者的瀏覽器裡看不出來（你有權限）。
-- 後端代理要求服務權杖，示範、正式預覽與正式執行分開授權。正式模式另限制授權文件編號。請依 [後端操作說明](../../backend/README.md) 設定 `ACCESS_GRANTS`。部署者須確認終端使用者身分、費率及共用帳本的部署範圍。
+- 後端代理要求服務權杖或企業多因素驗證存取權杖，示範、正式預覽與正式執行分開授權。正式模式另限制授權文件編號。請依 [後端操作說明](../../backend/README.md) 設定 `ACCESS_GRANTS`。部署者須確認終端使用者身分、費率及共用帳本的部署範圍。
 
 ## 7. 在 Windows 上開發
 

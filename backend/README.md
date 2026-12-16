@@ -1,12 +1,12 @@
 # 選用後端：安全的模型 API 代理（Cloudflare Worker 範例）
 
-**預設不放行外傳。** 每個服務使用專屬權杖。示範需設定 `SYNTHETIC_SHA256`。正式模式另須 `TRANSFER_POLICY`、`USAGE_POLICY`、`USAGE_LEDGER` 及一次性 `TRANSFER_APPROVAL`。設定與範例見[資料保護指引](../docs/guides/data-protection.md)。
+**預設不放行外傳。** 服務權杖模式以 `ACCESS_GRANTS` 辨識呼叫端，示範需設定 `SYNTHETIC_SHA256`。正式模式另須 `TRANSFER_POLICY`、`USAGE_POLICY` 及 `USAGE_LEDGER`。服務以 `TRANSFER_APPROVAL` 提供一次性核准，企業身分模式改由核准人員在線上簽核。見[資料保護指引](../docs/guides/data-protection.md)。
 
 網站預設**不需要任何 API 金鑰**：案例互動展示使用確定性的示範規則在瀏覽器內執行。若你想在網站上加一個「用真實語言模型跑 skill」的按鈕，**不要**把金鑰放進前端。本目錄提供一個最小的代理範例，金鑰只存在伺服器端環境變數。
 
 **這是範例，不可直接上線。** 部署前須核實以下條件。
 
-- **使用者身分管理**。目前驗證呼叫服務。多人使用時請在內部閘道串接單一登入（SSO），依登入者權限選用獨立服務身分。禁止把服務權杖放入靜態網頁、瀏覽器儲存空間或網址。
+- **使用者身分管理**。多人使用時請在內部閘道串接單一登入（SSO），採下方企業身分模式。禁止把權杖放入靜態網頁、瀏覽器儲存空間或網址。
 - **前置速率限制**。單一執行個體每個 IP 每分鐘 5 次，適用未登入請求。正式模式另在共用帳本檢查 IP、服務、組織及全域速率。
   - IP 取自 `cf-connecting-ip`，只有部署在 Cloudflare 上才可信；部署在別的地方時這個標頭由用戶端自己帶，每次換一個值就能繞過限制。
   - 以完整的 IP 當 key，IPv6 的用戶端可以在同一個網段（例如 /64）裡換位址繞過限制。
@@ -16,6 +16,37 @@
 - **費用邊界**。正式模式依核准費率預留額度並核銷，非正式示範另用限額金鑰。請於模型供應商端設定獨立費用上限。
 - **下游處理**。正式輸出限制 24 層，示範模式可保留深層合成資料。請以純文字呈現模型資料，不要直接插入 HTML、當成指令或交由工具執行。
 
+## 企業身分與職責分離
+
+僅用於 `PRODUCTION=true`。企業身分提供者透過 OpenID Connect（OIDC）完成登入及多因素驗證（MFA），由 OAuth 2.0 授權伺服器或受信任閘道簽發符合下列契約的存取權杖。代理只負責驗章與授權。請勿直接轉送登入用的 ID Token。若 Microsoft Entra ID、Google Workspace 或 Cloudflare Access 的原生權杖格式不同，須在閘道完成驗證與權杖交換。
+
+以機密設定 `IDENTITY_POLICY` 取代 `ACCESS_GRANTS`。一旦設定，即使空白或錯誤也不回退。以下公鑰及代號是佔位值。
+
+```json
+{
+  "issuer": "https://sso.example.org",
+  "audience": "analysis-api",
+  "keys": [{"kid":"key-1","kty":"RSA","e":"AQAB","n":"請換成公鑰模數的 Base64URL"}],
+  "revoked": [],
+  "members": [
+    {"sub":"u01","role":"analyst","references":["DOC-1"]},
+    {"sub":"u02","role":"approver","references":["DOC-1"]},
+    {"sub":"u03","role":"viewer","references":["DOC-1"]},
+    {"sub":"u04","role":"auditor","references":["DOC-1"]},
+    {"sub":"u05","role":"admin","references":[]}
+  ]
+}
+```
+
+使用 Bearer JWT，標頭須為 `typ=at+jwt`、`alg=RS256`，以 `kid` 選取至少 2048 位元的釘選公鑰。驗證 `iss`、單一 `aud`、唯一穩定的 `sub`、`iat`、`exp`、選填 `nbf`（秒）、`jti`、含 `mfa` 的 `amr` 陣列及含 `analysis` 的空格分隔 `scope`。有效期最多 15 分鐘。撤銷時把 `jti` 加入 `revoked` 或移除成員，更新設定並確認生效。定期先加新公鑰、切換簽章，再於舊權杖全數失效後移除舊公鑰。緊急事件立即移除受影響公鑰，另行撤銷尚未執行的核准。每人僅配置一個身分，禁止共用或別名帳號。
+
+所有操作均為 `POST /api/analyze`，沿用來源與大小限制。不接受用戶端指定角色。每個部署只服務單一組織，文件編號不可重複指派。
+
+1. 分析人員（analyst）以 `{bundle, preview:true}` 送審，取得去識別化預覽、`sha256` 及 `approval_id`。送件後 15 分鐘失效。原始資料請透過受控管道提供給有權複核者。
+2. 核准人員（approver）用相同資料預覽、核對摘要與費用，再送 `{action:"approve", bundle, approval_id, sha256}`。撤銷用 `revoke`。核准與撤銷均不可附帶 preview，也不呼叫模型。
+3. 原送件人送 `{bundle, approval_id}` 執行一次，取得草稿與 `report_id`。核准人員以 `{action:"review", id:report_id, reference:"DOC-1"}` 讀取，完成人工檢查後將 action 改為 `publish` 發布。
+4. 檢視者（viewer）、分析、核准與稽核人員可用相同編號及文件，以 `report` 讀取已發布報告。稽核人員（auditor）另可用 `{action:"audit", after:0}` 讀取部署全域事件，每次至多 100 筆，下一頁用末筆 seq。系統管理員（admin）僅能以 `{action:"settings"}` 查看保存設定，修改仍經部署流程。
+
 ## 設計原則
 
 1. 供應商金鑰只保存在代理。內部服務另持自己的權杖，代理不會將呼叫端權杖送往模型。
@@ -23,14 +54,14 @@
 3. 速率限制與來源限制（`ALLOWED_ORIGIN`）：每 IP（`cf-connecting-ip`）每分鐘 5 次，超過回 429；請求沒有 `cf-connecting-ip`（或是空字串）時回 400，不呼叫上游：部署在 Cloudflare 上時每個請求都會帶它，沒有就無法依 IP 限制。速率限制在讀請求內容之前計數，回 413 或 400 的請求也算一次。紀錄只在單一實例的記憶體裡，一分鐘內沒有再來的 IP 會清掉，記錄數不會隨見過的 IP 總數一直增加（`rate-limit.js`，#158）；請求體大小上限 512 KB，以實際讀到的位元組計算（不只看 `content-length`），超過就停止讀取並回 413；送往模型的 JSON 一律完整，不截斷。
 4. 授權範圍守門：`bundle.scope` 缺少或必填欄位不合格就回 400 並列出缺少的欄位，不送往模型供應商；規則只來自 `skills/shared/input-schema.json` 的 scope 定義，由與網站示範引擎共用的 `assets/scope-gate.js` 判定（見 `docs/adr/0004-scope-gate-reads-the-schema-in-two-interpreters.md`）。`authorized_scope` 有 `excluded_assets` 而且不符合 schema 的定義（例如寫成字串）時也回 400，訊息寫明它的規則：格式不符時排除不會生效，照常送出會把要排除的資產送往模型（見 `docs/adr/0007-excluded-assets-take-precedence.md`）。送往模型的資料只保留輸入 schema 頂層定義的類別，不認得的鍵一律丟掉。
 5. 在授權範圍內計算分數，正式模式無法可靠計分即停止。代理擷取報告最後一個 JSON 區塊，核對結構、內容一致性、分數及原始關聯（ADR 0012、0013）。額外檢查主動內容、控制字元與工具欄位。正式模式拒絕非預期結束原因、工具要求或多個候選回覆。
-6. 正式分析成功只回傳 `{ "output": … }`。示範保留供應商文字回應格式，移除其他中繼資料。驗證失敗回 502 與固定錯誤代號，不附模型原文或診斷明細。回應禁止快取，正式送出紀錄包含服務代號、供應商與核准摘要。
+6. 正式分析成功回傳 `{ "output": … }`，企業身分模式另附 `report_id`。示範保留供應商文字回應格式，移除其他中繼資料。驗證失敗回 502 與固定錯誤代號，不附模型原文或診斷明細。回應禁止快取，正式送出紀錄包含服務代號、供應商與核准摘要。
 7. 每次呼叫都帶輸出上限（`MAX_OUTPUT_TOKENS`，預設 8000）：`openai`、`xai` 用 `max_completion_tokens`，`anthropic`、`glm`、`deepseek`、`gemini` 與 `BASE_URL` 指定的其他端點用 `max_tokens`（`gemini` 的 OpenAI 相容端點官方未說明參數名稱，待驗證）。OpenAI 的 `max_completion_tokens` 包含推理 token，推理模型可能在產生可見輸出前就用完上限，需要時調高。
 8. 設定不完整或不合格時拒絕，不放行：`ALLOWED_ORIGIN`、`MODEL`、`PROVIDER_API_KEY` 任一沒設定（或是空字串）、`PROVIDER` 不是已知的供應商又沒有 `BASE_URL`、`MAX_OUTPUT_TOKENS` 或 `UPSTREAM_TIMEOUT_MS` 有設定卻不是正整數（`UPSTREAM_TIMEOUT_MS` 另外不得超過計時器的上限 2147483647）時，所有請求（含 CORS 的 `OPTIONS` 請求）都回 500 並說明是哪個設定，不呼叫上游。這兩個選用的數值沒設定或是空字串時，用預設值。
 9. 正式模式只送出核准的去識別化資料，缺少核准回 403：部署前確認資料處理協議，示範只用合成資料。
 
 ## 檔案
 
-- `access.js` 驗證服務權杖及權限，`data-protection.js` 檢查外傳政策並去識別化。
+- `access.js` 驗證服務或企業權杖及權限，`data-protection.js` 檢查外傳政策並去識別化。
 - `worker.js`：Cloudflare Worker **模板**，支援 `PROVIDER=openai|anthropic|xai|glm|deepseek|gemini`（皆為 OpenAI 相容或 Anthropic 相容端點；`gemini` 走 Gemini API 的 OpenAI 相容端點，官方標示 beta）。其中 `CORE_PROMPT` 是佔位字串、授權範圍守門與示範引擎以相對路徑 import `../assets/scope-gate.js`、`../assets/demo.js`，部署前必須先建置。
 - `usage.js` 定義 SQLite Durable Object 的交易、速率、額度與核准狀態。
 - `rate-limit.js`：速率限制（`createRateLimiter`），每個 key 在時間窗內的次數上限，過期的紀錄會清掉；時間由呼叫端傳入，測試在 `scripts/rate-limit.test.mjs`。只能有 `export function`、不能有 import：建置內嵌時拿掉 `export`，部署的單一檔案只留 `export default`（Cloudflare 會把 named export 當成進入點）。
@@ -51,7 +82,7 @@ node scripts/build-worker.mjs               # 在儲存庫根目錄執行，產�
 npm i -g wrangler
 cd backend
 wrangler secret put PROVIDER_API_KEY        # 互動輸入，不會寫入檔案
-wrangler secret put ACCESS_GRANTS           # 輸入下節所述的 JSON 陣列
+wrangler secret put ACCESS_GRANTS           # 服務模式。企業模式改設 IDENTITY_POLICY
 wrangler deploy dist/worker.js --name pea-proxy --compatibility-date 2026-01-01 \
   --var PROVIDER:openai --var MODEL:<供應商官方模型 ID> --var ALLOWED_ORIGIN:https://<你的 GitHub Pages 網域> \
   --var MAX_OUTPUT_TOKENS:8000 --var UPSTREAM_TIMEOUT_MS:60000

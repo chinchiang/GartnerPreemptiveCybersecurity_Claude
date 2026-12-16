@@ -1,4 +1,10 @@
 """外傳前的政策判定與資料最小化。只有標準函式庫，不寫對照表。"""
+import base64
+import binascii
+import html
+import ipaddress
+import unicodedata
+from urllib.parse import unquote
 import hashlib
 import json
 import os
@@ -24,19 +30,84 @@ def synthetic(inputs, policy):
         digest(f["raw"]) in policy["synthetic_sha256"].get(f["name"], []) for f in inputs.files)
 
 
-def inspect_data(value, depth=0):
+RULES = {
+    "credential": re.compile(r"""-----BEGIN [A-Z0-9 ]{0,48}CERTIFICATE-----|(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis[s]?|amqp[s]?|mssql|jdbc|sqlserver):(?:\/\/|[a-z]+:)|(?:session[_-]?id|jsessionid|phpsessid|cookie|pwd|authorization)["']?\s*[:=]\s*\S|eyJ[\w-]{6,}\.[\w-]+\.[\w-]+""", re.I | re.ASCII),
+    "email": re.compile(r"""[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}""", re.I | re.ASCII),
+    "phone": re.compile(r"""(?<![0-9])(?:0|\+?886[- .]?)(?:9[0-9]{2}[- .]?[0-9]{3}[- .]?[0-9]{3}|[2-8]\)?[- .]?[0-9]{3,4}[- .]?[0-9]{4})(?![0-9])""", re.I | re.ASCII),
+    "host": re.compile(r"""[a-z0-9_-]{1,63}\.(?:internal|intranet|corp|lan|local|home|private|localhost)(?![a-z0-9_-])""", re.I | re.ASCII),
+    "cloud": re.compile(r"""arn:aws[a-z-]*:|/subscriptions/[a-z0-9-]+/|projects/[^/\s]+/(?:zones|locations|regions|global|datasets)/|i-[a-f0-9]{17}(?![a-f0-9])""", re.I | re.ASCII),
+    "partner": re.compile(r"""(?:customer|vendor|client|supplier|客戶|廠商|供應商)[_ -]?(?:id|編號|代碼)|(?:cust|vendor|vnd)[-_][a-z0-9]{3,}""", re.I | re.ASCII),
+}
+CATEGORIES = set(RULES) | {"ip", "tw_id"}
+
+
+def _identity(text):
+    for letter, digits in re.findall(r"(?<![a-z0-9])([a-z])([1289][0-9]{8})(?![0-9])", text, re.I | re.ASCII):
+        n = "ABCDEFGHJKLMNPQRSTUVXYWZIO".index(letter.upper()) + 10
+        if (n // 10 + n % 10 * 9 + sum(int(d) * (8 - i or 1) for i, d in enumerate(digits))) % 10 == 0:
+            return True
+    return False
+
+
+def _address(text):
+    for ipv4 in re.findall(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9])", text):
+        if all(int(n) < 256 for n in ipv4.split(".")):
+            return True
+    for item in re.findall(r"[a-fA-F0-9:.]+", text):
+        item = item.removesuffix(".")
+        if item.startswith(":") and not item.startswith("::"):
+            item = item[1:]
+        if len(item) <= 45 and item.count(":") >= 2:
+            try:
+                ipaddress.ip_address(item)
+                return True
+            except ValueError:
+                pass
+    return False
+
+
+def _check(text, blocked, key=False):
+    def normalize(s):
+        return re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]", "", unicodedata.normalize("NFKC", s))
+
+    def scan(s):
+        if (SECRET.search(s) or RULES["credential"].search(s)
+                or (key and (SECRET_KEY.fullmatch(s.strip()) or re.fullmatch(r"session[_-]?id|cookie|certificate|pwd", s.strip(), re.I)))
+                or ("tw_id" in blocked and _identity(s)) or ("ip" in blocked and _address(s))
+                or any(rule.search(s) for name, rule in RULES.items() if name in blocked)):
+            raise ValueError("偵測到機敏內容")
+
+    plain = normalize(text)
+    scan(plain)
+    decoded = normalize(re.sub(r"\\u([a-fA-F0-9]{4})", lambda m: chr(int(m[1], 16)), html.unescape(unquote(plain))))
+    if decoded != plain:
+        scan(decoded)
+    for token in re.findall(r"[a-zA-Z0-9+/_-]{8,}={0,2}", decoded):
+        try:
+            raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        except binascii.Error:
+            continue
+        scan(normalize(raw.decode(errors="replace")))
+
+
+def inspect_data(value, blocked=(), depth=0):
+    if blocked == "all":
+        blocked = CATEGORIES
+    if not set(blocked) <= CATEGORIES:
+        raise ValueError("分類設定不合格")
     if depth > 24:
         raise ValueError("輸入巢狀過深")
     if isinstance(value, dict):
         for key, item in value.items():
-            if not isinstance(key, str) or SECRET_KEY.fullmatch(key.strip()) or SECRET.search(key):
+            if not isinstance(key, str):
                 raise ValueError("不安全的欄位")
-            inspect_data(item, depth + 1)
+            _check(key, blocked, True)
+            inspect_data(item, blocked, depth + 1)
     elif isinstance(value, list):
         for item in value:
-            inspect_data(item, depth + 1)
-    elif isinstance(value, str) and SECRET.search(value):
-        raise ValueError("偵測到機敏內容")
+            inspect_data(item, blocked, depth + 1)
+    elif isinstance(value, str):
+        _check(value, blocked)
 
 
 UNSAFE_TEXT = re.compile(r"<[!/?a-z]|(?:https?|javascript|data|file|vbscript):|!\s*\[|\]\s*\("
@@ -62,6 +133,8 @@ def inspect_output(root):
 
 def check_policy(policy, provider):
     if not (isinstance(policy, dict) and policy.get("mode") == "enterprise"
+            and isinstance(policy.get("blocked_categories", []), list)
+            and set(policy.get("blocked_categories", [])) <= CATEGORIES
             and policy.get("external_processing_allowed") is True
             and policy.get("anonymization_required") is True
             and policy.get("include_unlisted_assets") is False
