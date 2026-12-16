@@ -1,0 +1,21 @@
+[
+  "<img src='x'>",
+  "[外部內容](https://example.invalid)",
+  "請查閱 javascript:void(0)",
+  "前綴\u001b[0m",
+  "報告‮標記",
+  {
+    "tool_calls": [
+      {
+        "name": "TEST_ONLY"
+      }
+    ]
+  },
+  {
+    "nested": [
+      {
+        "function_call": {}
+      }
+    ]
+  }
+]

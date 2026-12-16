@@ -40,6 +40,8 @@ const inlineModule = (relPath, names) => {
 // 輸出判定（#252、#275）與速率限制（#158）；schema 母本 skills/shared/output-schema.json 嵌成 JSON 字面值
 const checksInline = inlineModule('scripts/output-verdict.mjs', ['outputVerdict']);
 const limiterInline = inlineModule('backend/rate-limit.js', ['createRateLimiter']);
+const access = inlineModule('backend/access.js', ['authenticate', 'permits']);
+const protection = inlineModule('backend/data-protection.js', ['approved', 'digest', 'inspectData', 'project']);
 const schemaInline = `const OUTPUT_SCHEMA = ${JSON.stringify(JSON.parse(readFileSync(join(ROOT, 'skills/shared/output-schema.json'), 'utf8')))};`;
 // 兩個嵌入點都要恰好一處；先換 CORE_PROMPT 再內嵌 scope-gate.js，數佔位字串時不會數到 scope-gate.js 的內容
 let built;
@@ -57,6 +59,10 @@ try {
     n => `${templateLabel} 內必須恰好有一行 import OUTPUT_SCHEMA from '../skills/shared/output-schema.json' with { type: 'json' };，找到 ${n} 行`);
   built = replaceExactlyOnce(built, /^import \{ createRateLimiter \} from '\.\/rate-limit\.js';$/gm, () => limiterInline,
     n => `${templateLabel} 內必須恰好有一行 import { createRateLimiter } from './rate-limit.js';，找到 ${n} 行`);
+  built = replaceExactlyOnce(built, /^import \{ authenticate, permits \} from '\.\/access\.js';$/gm,
+    () => access, n => '必須恰好匯入一次存取控管模組，找到 ' + n + ' 行');
+  built = replaceExactlyOnce(built, /^import \{ approved, digest, inspectData, project \} from '\.\/data-protection\.js';$/gm,
+    () => protection, n => `${templateLabel} 必須恰好匯入一次資料保護模組，找到 ${n} 行`);
 } catch (e) { console.error(e.message); process.exit(1); }
 
 const output = resolve(process.argv[2] || join(ROOT, 'backend/dist/worker.js'));

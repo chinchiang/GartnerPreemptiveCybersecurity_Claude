@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake_sdk import CHAT_COMPLETIONS, as_modules, assert_stops_on_incomplete, ROOT, blocked, fake_google_genai, fake_openai, load_platform_script  # noqa: E402
 
-VALID_OUTPUT = (ROOT / "examples/acceptance-fixture.json").read_text(encoding="utf-8")
+VALID_OUTPUT = (ROOT / "tests/fixtures/full-report.json").read_text(encoding="utf-8")
 JSON_MIME = {"type": "text", "mime_type": "application/json"}
 
 

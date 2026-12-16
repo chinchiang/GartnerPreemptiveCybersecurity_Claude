@@ -1,5 +1,8 @@
 // backend-proxy.test.mjs — 選用後端代理的請求大小、完整的 JSON、輸出上限、上游逾時與錯誤、設定不完整時拒絕（#151）
 // 以 ES module 載入 backend/worker.js，送真的 Request 給它的 fetch；上游的 globalThis.fetch 換成假的，記錄呼叫與內容。
+import { createHash } from 'node:crypto';
+import { authorization, ACCESS_GRANTS, grant } from '../tests/worker-access.mjs';
+const demoHash = bundle => createHash('sha256').update(JSON.stringify(bundle)).digest('hex');
 import { test, describe, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,16 +15,23 @@ const DEMO = createRequire(import.meta.url)('../assets/demo.js');
 
 const scope = JSON.parse(readFileSync(new URL('../examples/synthetic-org/scope.json', import.meta.url), 'utf8'));
 const ORIGIN = 'https://allowed.example';
-const ENV = { ALLOWED_ORIGIN: ORIGIN, PROVIDER: 'openai', MODEL: 'test-model', PROVIDER_API_KEY: 'test-key' };
+const ENV = { ACCESS_GRANTS, ALLOWED_ORIGIN: ORIGIN, PROVIDER: 'openai', MODEL: 'test-model', PROVIDER_API_KEY: 'test-key' };
 const LIMIT = 524288; // 512 KB
 
 let upstream = []; // 假上游收到的 [網址, fetch 的第二個參數]
 let reply; // 假上游的回應：(url, init) => Response 或 Promise
 let ip = 0; // worker 每個 IP 每分鐘只放行 5 次：request() 預設每個請求用不同的 IP；速率限制的測試另外指定固定的 IP（192.0.2.250、.251）
 const request = (body, headers = {}, method = 'POST') => new Request('https://worker.example/api/analyze', {
-  method, headers: { 'content-type': 'application/json', origin: ORIGIN, 'cf-connecting-ip': `198.51.100.${++ip}`, ...headers }, body
+  method, headers: { 'content-type': 'application/json', origin: ORIGIN, authorization, 'cf-connecting-ip': `198.51.100.${++ip}`, ...headers }, body
 });
-const send = (req, env = ENV) => worker.fetch(req, env);
+// 只為本檔的合成請求核准指紋；串流大小測試不可預讀。
+const send = async (req, env = ENV) => {
+  if (!env.PRODUCTION && req.method === 'POST' && !req.bodyUsed && req.headers.get('content-type') === 'application/json') {
+    const value = await req.clone().json().catch(() => null);
+    if (value?.bundle) env = { ...env, SYNTHETIC_SHA256: demoHash(value.bundle) };
+  }
+  return worker.fetch(req, env);
+};
 // 上游收到的提示詞裡、```json 區塊的內容（OpenAI 相容路徑是 messages[1]，Anthropic 路徑是 messages[0]）
 // 第一個 ```json 區塊是資料；有分數表時後面還有第二個區塊（#230），所以用非貪婪比對
 const sentText = ([, init]) => JSON.parse(init.body).messages.at(-1).content;
@@ -36,8 +46,12 @@ const sized = (bytes) => {
 describe('後端代理（backend/worker.js）的請求與上游處理', () => {
   const realFetch = globalThis.fetch;
   beforeEach(() => {
-    // 預設的上游回一份合格的模型輸出（#252）：內容是 acceptance-fixture.json，依端點用 Anthropic 或 OpenAI 相容的形狀
-    upstream = []; reply = (url) => new Response(String(url).endsWith('/v1/messages') ? anthropicReply(report()) : openaiReply(report()), { status: 200 });
+    // 預設的上游回一份合格的模型輸出（#252）：預設只提供 scope，回覆不含分析項目，依端點用 Anthropic 或 OpenAI 相容的形狀
+    upstream = []; reply = (url, init) => {
+      const bundle = JSON.parse(sentJson([url, init]));
+      const text = report(bundle.vulnerabilities ? modelOutput() : limitedOutput());
+      return new Response(String(url).endsWith('/v1/messages') ? anthropicReply(text) : openaiReply(text), { status: 200 });
+    };
     globalThis.fetch = async (url, init) => { upstream.push([url, init]); return reply(url, init); };
   });
   after(() => { globalThis.fetch = realFetch; });
@@ -81,7 +95,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     const CHUNK = 64 * 1024, TOTAL = 4 * 1024 * 1024; let pulled = 0;
     const big = new ReadableStream({ pull(c) { if (pulled >= TOTAL) return c.close(); pulled += CHUNK; c.enqueue(new Uint8Array(CHUNK)); } });
     const r = await send(new Request('https://worker.example/api/analyze', {
-      method: 'POST', headers: { origin: ORIGIN, 'cf-connecting-ip': `198.51.100.${++ip}` }, body: big, duplex: 'half'
+      method: 'POST', headers: { origin: ORIGIN, authorization, 'cf-connecting-ip': `198.51.100.${++ip}` }, body: big, duplex: 'half'
     }));
     assert.equal(r.status, 413);
     assert.equal(upstream.length, 0);
@@ -181,30 +195,151 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
   });
 
   // 模型輸出的檢查（#247、#252）。送出的是合成資料，分數表的 F001 是 P1／86、F009 是 P1／72.5（示範快照 examples/demo-snapshot.txt）。
-  // 模型輸出的 JSON 以 examples/acceptance-fixture.json 為基準：它的兩項跟上面相同，而且符合 output-schema.json 與內容一致性。
+  // 模型輸出的 JSON 以 tests/fixtures/full-report.json 為基準：它的前兩項跟上面相同，而且符合 output-schema.json 與內容一致性。
   // edit 對複本做修改；要做出「跟分數表不同」又不違反內容一致性，priority 要跟著門檻（P1 60、P2 40、P3 20）改。
-  const FIXTURE = JSON.parse(readFileSync(new URL('../examples/acceptance-fixture.json', import.meta.url), 'utf8'));
+  const FIXTURE = JSON.parse(readFileSync(new URL('../tests/fixtures/full-report.json', import.meta.url), 'utf8'));
   const modelOutput = (edit = () => {}) => { const o = structuredClone(FIXTURE); edit(o); return o; };
+  const limitedOutput = () => modelOutput(o => {
+    for (const block of ['exposure_priorities', 'attack_path_hypotheses', 'remediation', 'validation_plan']) o[block].items = [];
+    o.executive_summary.text = '缺必要資料，無法評分';
+    o.metrics.items = o.metrics.items.map((_, i) => ({ name: '缺漏' + i, value: null, target: '待補', next_review: '每週' }));
+  });
   const jsonBlock = (o = modelOutput()) => '```json\n' + JSON.stringify(o) + '\n```';
   const report = (o = modelOutput()) => `## 曝險優先序\n\n報告本文。\n\n${jsonBlock(o)}`;
   const item = (o, id) => o.exposure_priorities.items.find(i => i.finding_id === id);
   const F001_P2 = (o) => Object.assign(item(o, 'F001'), { priority: 'P2', score: 50 }); // 跟門檻一致、跟分數表不同
 
-  test('模型輸出的基準：acceptance-fixture.json 的第 0、1 項是 F001、F009（下面預期訊息裡的 items[0]、items[1] 依此）', () => {
-    assert.deepEqual(FIXTURE.exposure_priorities.items.map(i => i.finding_id), ['F001', 'F009']);
+  test('模型輸出的基準：full-report.json 的第 0、1 項是 F001、F009（下面預期訊息裡的 items[0]、items[1] 依此）', () => {
+    assert.deepEqual(FIXTURE.exposure_priorities.items.slice(0, 2).map(i => i.finding_id), ['F001', 'F009']);
   });
   const openaiReply = (text, finish = 'stop') => JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: finish }] });
   const anthropicReply = (text, stop = 'end_turn') => JSON.stringify({ content: [{ type: 'text', text }], stop_reason: stop });
   const ANTHROPIC = { ...ENV, PROVIDER: 'anthropic' };
+  test('讀取請求內容前驗證權杖，拒絕未設定、重複、過期、撤銷及無效權杖', async () => {
+    for (const [config, credential, status] of [
+      [undefined, authorization, 503], ['{', authorization, 503],
+      [JSON.stringify([grant, grant]), authorization, 503],
+      [JSON.stringify([{ ...grant, permissions: ['admin'] }]), authorization, 503],
+      [JSON.stringify([{ ...grant, enabled: false }]), authorization, 503],
+      [JSON.stringify([{ ...grant, expires_at: '2000-01-01T00:00:00Z' }]), authorization, 401],
+      [JSON.stringify([{ ...grant, sha256: '1'.repeat(64) }]), authorization, 401],
+      [ACCESS_GRANTS, '', 401], [ACCESS_GRANTS, 'Bearer ' + '2'.repeat(64), 401]
+    ]) {
+      const req = request('未解析的內容', { authorization: credential });
+      const res = await worker.fetch(req, { ...ENV, ACCESS_GRANTS: config });
+      assert.equal(res.status, status);
+      assert.equal(req.bodyUsed, false);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      if (status === 401) assert.equal(res.headers.get('www-authenticate'), 'Bearer');
+    }
+    assert.equal(upstream.length, 0);
+  });
+
+  test('模型輸出含主動內容、控制字元或工具指令時拒絕，錯誤不回顯原文', async () => {
+    const cases = JSON.parse(readFileSync(new URL('../tests/fixtures/unsafe-output.json', import.meta.url)));
+    for (const unsafe of cases) {
+      const output = modelOutput(o => { o.metrics.items[3].value = unsafe; });
+      reply = () => new Response(openaiReply(report(output)));
+      assert.deepEqual(await rejected(await send(withTable())), { error: 'output_unsafe' });
+    }
+    reply = () => new Response(openaiReply('未通過驗證的原文'));
+    assert.deepEqual(await rejected(await send(withTable())), { error: 'output_unparseable' });
+  });
+
+  test('授權異常或正式模式缺憑據時不得呼叫模型', async () => {
+    for (const fields of [{ excluded_assets: 'A01' }, { expires_on: '2000-01-01' }, { excluded_assets: scope.authorized_scope.in_scope_assets }]) {
+      const bundle = structuredClone(SYNTHETIC);
+      Object.assign(bundle.scope.authorized_scope, fields);
+      assert.equal((await send(request(JSON.stringify({ bundle })))).status, 400);
+    }
+    assert.equal((await send(withTable(), { ...ENV, PRODUCTION: 'true' })).status, 400);
+    assert.equal((await send(withTable(), { ...ENV, PRODUCTION: 'typo' })).status, 503);
+    assert.equal(upstream.length, 0);
+  });
+
+  test('未核准、外傳目標更換及原始資料異動都不送出，兩種超限回覆皆拒絕', async () => {
+    const bundle = structuredClone(SYNTHETIC);
+    bundle.scope.authorized_scope.expires_on = '9999-12-31';
+    bundle.scope.organization = 'PRIVATE-MARKER';
+    const req = (preview = false) => request(JSON.stringify({ bundle, preview }));
+    assert.equal((await worker.fetch(req(true), { ...ENV, SYNTHETIC_SHA256: demoHash(bundle) })).status, 400);
+    const env = { ...ENV, PRODUCTION: 'true', TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
+    for (const bad of [ENV, { ...env, TRANSFER_POLICY: '{}' }, { ...env, PROVIDER: 'anthropic' }, { ...env, BASE_URL: 'https://example.org' }])
+      assert.equal((await worker.fetch(req(), bad)).status, 403);
+    const { sha256, user } = await (await worker.fetch(req(true), env)).json();
+    assert.match(user, /Host-A1/);
+    assert.doesNotMatch(user, /PRIVATE-MARKER|vpn-gw-01|old-test\.northwind/);
+    env.APPROVED_TRANSFER_SHA256 = sha256;
+    const narrowed = (permissions, references = grant.references) => ({
+      ...env, ACCESS_GRANTS: JSON.stringify([{ ...grant, permissions, references }])
+    });
+    assert.equal((await worker.fetch(req(true), narrowed(['preview']))).status, 200);
+    assert.equal((await worker.fetch(req(), narrowed(['preview']))).status, 403);
+    assert.equal((await worker.fetch(req(true), narrowed(['analyze']))).status, 403);
+    assert.equal((await worker.fetch(req(), narrowed(['demo']))).status, 403);
+    assert.equal((await worker.fetch(req(), narrowed(['analyze'], ['OTHER']))).status, 403);
+    assert.equal((await worker.fetch(req(true), narrowed(['preview'], []))).status, 403);
+    const other = { ...narrowed(['analyze']), PRODUCTION: 'false', SYNTHETIC_SHA256: demoHash(bundle) };
+    assert.equal((await worker.fetch(req(), other)).status, 403);
+    assert.equal((await worker.fetch(req('true'), env)).status, 400);
+    bundle.scope.organization += '-2';
+    assert.equal((await worker.fetch(req(), env)).status, 403);
+    bundle.scope.organization = 'PRIVATE-MARKER';
+    assert.equal(upstream.length, 0);
+    for (const raw of ['x'.repeat(1048577), 'api_key=PRIVATE-MARKER']) {
+      reply = () => new Response(raw);
+      const res = await worker.fetch(req(), env);
+      assert.equal(res.status, 502);
+      assert.doesNotMatch(await res.text(), /PRIVATE-MARKER/);
+      assert.doesNotMatch(upstream.at(-1)[1].body, /PRIVATE-MARKER|vpn-gw-01|old-test\.northwind/);
+    }
+    assert.equal(upstream.length, 2);
+    const scores = sentTable(upstream[0]);
+    assert.equal(scores.findings[0].score, 86);
+    const output = limitedOutput();
+    output.executive_summary.text = '依本機計分，待人工核對';
+    output.exposure_priorities.items = scores.findings.map(row =>
+      ({ ...row, asset_name: 'Host-' + row.asset_id, confidence: '低' }));
+    const envelope = JSON.parse(openaiReply(report(output)));
+    envelope.extra = '不可回傳的欄位';
+    reply = () => Response.json(envelope);
+    const success = await worker.fetch(req(), narrowed(['analyze']));
+    assert.equal(success.status, 200);
+    assert.deepEqual(await success.json(), { output });
+    assert.equal(success.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok(!upstream.at(-1)[1].headers.authorization.includes(authorization));
+    envelope.choices[0].message.tool_calls = [{ name: 'TEST_ONLY' }];
+    assert.deepEqual(await rejected(await worker.fetch(req(), env)), { error: 'output_unsafe' });
+  });
+
+  test('正式模式有憑據，仍拒絕模型自行宣告已授權', async () => {
+    const bundle = structuredClone(SYNTHETIC);
+    bundle.scope.authorized_scope.expires_on = '9999-12-31';
+    const env = { ...ENV, PRODUCTION: 'true', TRANSFER_POLICY: readFileSync(new URL('../tests/fixtures/transfer-policy.json', import.meta.url), 'utf8') };
+    const preview = await send(request(JSON.stringify({ bundle, preview: true })), env);
+    const { sha256 } = await preview.json();
+    assert.equal(upstream.length, 0);
+    const output = limitedOutput();
+    output.exposure_priorities.items = [];
+    output.validation_plan.items = [{ ...FIXTURE.validation_plan.items[0], authorization_status: '已授權', scope_exclusions: ['R1'] }];
+    delete bundle.vulnerabilities;
+    const changed = await send(request(JSON.stringify({ bundle })), { ...env, APPROVED_TRANSFER_SHA256: sha256 });
+    assert.equal(changed.status, 403);
+    const current = await send(request(JSON.stringify({ bundle, preview: true })), env);
+    reply = () => new Response(openaiReply(report(output)));
+    const res = await send(request(JSON.stringify({ bundle })), { ...env, APPROVED_TRANSFER_SHA256: (await current.json()).sha256 });
+    assert.deepEqual(await rejected(res), { error: 'output_inconsistent' });
+    assert.equal(upstream.length, 1);
+  });
+
   const withTable = () => request(JSON.stringify({ bundle: SYNTHETIC }));
   const rejected = async (r) => { assert.equal(r.status, 502); assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN); return JSON.parse(await r.text()); };
 
-  test('模型輸出：priority 與 score 跟分數表不同時回 502，列出不一致的項目並附上游原文（#247）', async () => {
+  test('模型輸出：priority 與 score 跟分數表不同時回 502，僅回傳錯誤代號（#247）', async () => {
     const content = openaiReply(report(modelOutput(F001_P2)));
     reply = () => new Response(content, { status: 200 });
     const body = await rejected(await send(withTable()));
-    assert.deepEqual(body, { error: 'score_table_mismatch', upstream: content,
-      problems: [{ index: 0, finding_id: 'F001', kind: 'mismatch', expected: { priority: 'P1', score: 86 }, got: { priority: 'P2', score: 50 } }] });
+    assert.deepEqual(body, { error: 'score_table_mismatch' });
   });
 
   test('模型輸出：合格且跟分數表一致時，狀態碼與內容都跟上游逐字相同（OpenAI 相容與 Anthropic，#247）', async () => {
@@ -227,8 +362,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
       { type: 'text', text: text.slice(cut) }, { type: 'tool_result', text: `\n\n${jsonBlock()}` }], stop_reason: 'end_turn' });
     reply = () => new Response(content, { status: 200 });
     const body = await rejected(await send(withTable(), ANTHROPIC));
-    assert.deepEqual(body, { error: 'score_table_mismatch', upstream: content,
-      problems: [{ index: 2, finding_id: 'F099', kind: 'not_in_table', got: { priority: 'P1', score: 70 } }] });
+    assert.deepEqual(body, { error: 'score_table_mismatch' });
   });
 
   test('模型輸出：回覆裡有兩個 ```json 區塊時，取最後一個（#247）', async () => {
@@ -264,21 +398,21 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     assert.equal((await rejected(await send(withTable()))).error, 'score_table_mismatch');
   });
 
-  test('模型輸出：不符合 output-schema.json 時回 502 的 output_schema_invalid，列出 schema 的問題（#252）', async () => {
+  test('模型輸出：不符合 output-schema.json 時回 502 的 output_schema_invalid，不附模型原文（#252）', async () => {
     // 訊息的字面值同 scripts/audit-regressions.test.mjs（刪掉門檻）
     const content = openaiReply(report(modelOutput(o => { delete o.exposure_priorities.thresholds; })));
     reply = () => new Response(content, { status: 200 });
     assert.deepEqual(await rejected(await send(withTable())),
-      { error: 'output_schema_invalid', problems: ['$.exposure_priorities.thresholds 必填'], upstream: content });
+      { error: 'output_schema_invalid' });
   });
 
-  test('模型輸出：符合 schema 但內容不一致時回 502 的 output_inconsistent，列出不一致的地方；同時跟分數表不符也只回這一項（#252、#275）', async () => {
+  test('模型輸出：符合 schema 但內容不一致時回 502 的 output_inconsistent，不附診斷文字，同時跟分數表不符也只回這一項（#252、#275）', async () => {
     // 訊息的字面值同 tests/fixtures/consistency-cases.json 的「分數 0 卻標 P1（有門檻）」：第 1 項（F009）分數改成 0、仍標 P1。
     // 分數表裡 F009 是 P1／72.5（最後一行斷言確認；示範快照 examples/demo-snapshot.txt 第 3 行的 mes-srv-01），所以這份輸出也跟分數表不符；輸出判定只回第一個失敗
     const content = openaiReply(report(modelOutput(o => { item(o, 'F009').score = 0; })));
     reply = () => new Response(content, { status: 200 });
     assert.deepEqual(await rejected(await send(withTable())),
-      { error: 'output_inconsistent', problems: ['$.exposure_priorities.items[1] 分數 0 依門檻應為 P4，卻標為 P1'], upstream: content });
+      { error: 'output_inconsistent' });
     const f009 = sentTable(upstream[0]).findings.find(f => f.finding_id === 'F009');
     assert.deepEqual([f009.priority, f009.score], ['P1', 72.5]);
   });
@@ -289,7 +423,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     let content = openaiReply(report(modelOutput(o => { delete o.human_review_points; item(o, 'F009').score = 0; })));
     reply = () => new Response(content, { status: 200 });
     assert.deepEqual(await rejected(await send(withTable())),
-      { error: 'output_schema_invalid', problems: ['$.human_review_points 必填'], upstream: content });
+      { error: 'output_schema_invalid' });
     // 內容一致性與分數表都不合格（F009 分數 0 卻標 P1，分數表是 P1／72.5）：只回內容一致性
     content = openaiReply(report(modelOutput(o => { item(o, 'F009').score = 0; })));
     assert.equal((await rejected(await send(withTable()))).error, 'output_inconsistent');
@@ -298,7 +432,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
   test('模型輸出：沒有型別限制的欄位巢狀很深但合格，照常轉回，不讓 Worker 回執行錯誤（#252 審查、#281）', async () => {
     // metrics.items[].value 在 schema 裡沒有型別限制。#281 之前，5000 層的陣列會讓遞迴的 schema 驗證超過呼叫堆疊；
     // 現在陣列沒有 items 限制時不逐項檢查，判定通過。JSON.stringify 一樣是遞迴的，這裡直接用字串組出那一段，不然先出錯的是測試自己
-    const json = JSON.stringify(modelOutput(o => { o.metrics.items[0].value = '__DEEP__'; })).replace('"__DEEP__"', '['.repeat(5000) + ']'.repeat(5000));
+    const json = JSON.stringify(modelOutput(o => { o.metrics.items[3].value = '__DEEP__'; })).replace('"__DEEP__"', '['.repeat(5000) + ']'.repeat(5000));
     const content = openaiReply(`## 曝險優先序\n\n報告本文。\n\n\`\`\`json\n${json}\n\`\`\``);
     reply = () => new Response(content, { status: 200 });
     const r = await send(withTable());
@@ -317,7 +451,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
     ];
     for (const [name, env, content] of cases) {
       reply = () => new Response(content, { status: 200 });
-      assert.deepEqual(await rejected(await send(withTable(), env)), { error: 'output_unparseable', upstream: content }, name);
+      assert.deepEqual(await rejected(await send(withTable(), env)), { error: 'output_unparseable' }, name);
     }
   });
 
@@ -330,7 +464,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
       for (const finish of cases[api].incomplete) {
         const content = replyWith(report(), finish);
         reply = () => new Response(content, { status: 200 });
-        assert.deepEqual(await rejected(await send(withTable(), env)), { error: 'output_incomplete', upstream: content }, `${api} ${finish}`);
+        assert.deepEqual(await rejected(await send(withTable(), env)), { error: 'output_incomplete' }, `${api} ${finish}`);
       }
       for (const finish of cases[api].pass) {
         const content = replyWith(report(), finish);
@@ -345,12 +479,14 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
   test('模型輸出：沒附分數表（缺弱點）時不對照分數表，但照樣檢查 schema 與內容一致性（#252）', async () => {
     const { vulnerabilities, ...bundle } = SYNTHETIC;
     const noTable = () => request(JSON.stringify({ bundle }));
-    // 合格：照常轉回（F001 改成 P2／50 也一樣，因為沒有分數表可以對照）
-    let content = openaiReply(report(modelOutput(F001_P2)));
+    // 缺弱點時只能回傳降級報告
+    let content = openaiReply(report(limitedOutput()));
     reply = () => new Response(content, { status: 200 });
     let r = await send(noTable());
     assert.equal(r.status, 200);
     assert.equal(await r.text(), content);
+    content = openaiReply(report(modelOutput(F001_P2)));
+    assert.equal((await rejected(await send(noTable()))).error, "output_inconsistent");
     // schema 不合格：502
     content = openaiReply(report(modelOutput(o => { delete o.exposure_priorities.thresholds; })));
     assert.equal((await rejected(await send(noTable()))).error, 'output_schema_invalid');
@@ -423,7 +559,7 @@ describe('後端代理（backend/worker.js）的請求與上游處理', () => {
   });
 
   test('上游錯誤：上游回 200 時，回應內容與上游相同', async () => {
-    const content = openaiReply(report()); // 合格的模型輸出（#252）
+    const content = openaiReply(report(limitedOutput())); // 合格的模型輸出（#252）
     reply = () => new Response(content, { status: 200 });
     const r = await send(request(JSON.stringify({ bundle: { scope } })));
     assert.equal(r.status, 200);

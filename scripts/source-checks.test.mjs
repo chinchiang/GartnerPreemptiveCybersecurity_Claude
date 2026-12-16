@@ -1,0 +1,52 @@
+// source-checks.test.mjs — 授權與完整報告的跨語言共用案例，核對原始資料與有向拓樸
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import gate from '../assets/scope-gate.js';
+import demo from '../assets/demo.js';
+import { outputVerdict } from './output-verdict.mjs';
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const checks = JSON.parse(read('tests/fixtures/source-checks.json'));
+const schema = JSON.parse(read('skills/shared/output-schema.json'));
+const ctx = { window: {} };
+vm.runInNewContext(read('data/case.js'), ctx);
+const { threatIntel, ...data } = ctx.window.CASE_DATA;
+const bundle = gate.scopedBundle({ ...data, threat_intel: threatIntel });
+const table = demo.scoreTable(bundle);
+const baseline = JSON.parse(read('tests/fixtures/full-report.json'));
+
+for (const [name, fields, production, ok] of checks.gate) test('授權資料：' + name, () => {
+  const scope = structuredClone(bundle.scope);
+  Object.assign(scope.authorized_scope, fields);
+  assert.equal(gate.authorizationProblems(scope, bundle.assets, production, '2026-09-09').length === 0, ok);
+});
+
+test('完整報告通過，缺拓樸、少一條原始有向邊或清冊重複時拒絕', () => {
+  assert.equal(outputVerdict(baseline, schema, table, bundle), null);
+  for (const topology of [undefined, { edges: bundle.topology.edges.slice(1) }]) {
+    assert.ok(outputVerdict(baseline, schema, table, { ...bundle, topology }).problems.includes('topology_mismatch'));
+  }
+  assert.ok(gate.authorizationProblems(bundle.scope, [...bundle.assets, bundle.assets[0]]).includes('assets.asset_id'));
+});
+
+for (const [name, path, value, expected] of checks.output) test('比對來源：' + name, () => {
+  const output = structuredClone(baseline);
+  const keys = path.split('.');
+  const key = keys.pop();
+  const parent = keys.reduce((o, k) => o[k], output);
+  if (value === 'pop') parent[key].pop();
+  else if (value === 'repeat') parent[key].push(parent[key][0]);
+  else parent[key] = value;
+  const verdict = outputVerdict(output, schema, table, bundle);
+  assert.equal(verdict?.kind, 'output_inconsistent');
+  assert.ok(verdict.problems.includes(expected), verdict.problems.join(','));
+});
+
+test('即使模型自行填寫驗證證據也不能升級為已驗證', () => {
+  const output = structuredClone(baseline);
+  Object.assign(output.attack_path_hypotheses.items[0], { status: 'validated-blocked',
+    evidence: { authorization_reference: 'TEST', performed_at: '2026-09-08', result: '合成' } });
+  assert.ok(outputVerdict(output, schema, table, bundle).problems.includes('unverified_evidence'));
+});

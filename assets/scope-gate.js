@@ -60,6 +60,11 @@
           "external_scanning_authorized": {
             "type": "boolean"
           },
+          "expires_on": {
+            "type": "string",
+            "format": "date",
+            "description": "授權有效期限，含當日（UTC）。正式模式必填。"
+          },
           "authorizer": {
             "type": "string"
           },
@@ -298,7 +303,31 @@
     return data;
   }
 
-  const api = { scopedBundle, isUnlistedExposure, rows, linkedAssets, allowedAssets, excludedAssets, excludedAssetsProblems, excludedAssetsRuleNote, scopeProblems, requiredScopeFields, problemsAgainst, scopeSchema, scopeRuleNote, ruleNoteAgainst, INPUT_CATEGORIES };
+  // 必填欄位通過後才呼叫。與 Python authorization_problems 共用案例。
+  function authorizationProblems(scope, assets, production = false, today = new Date().toISOString().slice(0, 10)) {
+    const auth = scope.authorized_scope;
+    const errors = excludedAssetsProblems(auth);
+    if (errors.length) return errors;
+    const ids = rows(assets).map(a => a.asset_id).filter(v => typeof v === 'string');
+    const allowed = allowedAssets(auth);
+    if (!allowed.size || (production && !ids.some(id => allowed.has(id)))) errors.push('排除後沒有可分析的資產');
+    const trim = s => s.replace(/^[\s\u001c-\u001f\u0085]+|[\s\u001c-\u001f\u0085]+$/gu, '');
+    for (const [key, values] of [['in_scope_assets', auth.in_scope_assets], ['excluded_assets', auth.excluded_assets ?? []], ['assets.asset_id', ids]]) {
+      const repeated = (production || key === 'assets.asset_id') && new Set(values).size !== values.length;
+      if (repeated || values.some(v => v !== trim(v) || (production && v === 'internet') || v.includes(';'))) errors.push(key);
+    }
+    if ('excluded' in auth && (!Array.isArray(auth.excluded) || auth.excluded.some(v => typeof v !== 'string'))) errors.push('excluded');
+    if (production || Object.hasOwn(auth, 'expires_on')) {
+      const expiry = auth.expires_on;
+      if (typeof expiry !== 'string' || !isFullDate(expiry) || expiry < today || expiry < scope.analysis_date) errors.push('expires_on');
+    }
+    if (production || (auth.active_testing_authorized && auth.external_scanning_authorized)) {
+      for (const key of ['authorizer', 'authorization_reference']) if (typeof auth[key] !== 'string' || !trim(auth[key])) errors.push(key);
+    }
+    return errors;
+  }
+
+  const api = { authorizationProblems, scopedBundle, isUnlistedExposure, rows, linkedAssets, allowedAssets, excludedAssets, excludedAssetsProblems, excludedAssetsRuleNote, scopeProblems, requiredScopeFields, problemsAgainst, scopeSchema, scopeRuleNote, ruleNoteAgainst, INPUT_CATEGORIES };
   if (typeof window !== 'undefined') window.SCOPE_GATE = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

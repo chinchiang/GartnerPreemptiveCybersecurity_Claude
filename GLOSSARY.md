@@ -43,7 +43,7 @@ _Avoid_: 濃縮版、精簡版
 _Avoid_: pipeline、腳本流程
 
 **授權範圍守門**：
-英文：Scope gate。分析工作流程開始前，確認授權範圍（scope）的必填欄位都存在且合格；不合格就停止，說明缺少或不合格的欄位，不把任何資料交給模型。與只警告、不阻擋的腳本預檢不同。追查規則與實作時，見[授權範圍來源](docs/agents/domain.md#授權範圍來源)。
+英文：Scope gate。分析工作流程開始前，確認授權範圍（scope）的必填欄位、排除清單、有效期限與資產識別碼均合格；不合格就停止，說明缺少或不合格的欄位，不把任何資料交給模型。與只警告、不阻擋的腳本預檢不同。追查規則與實作時，見[授權範圍來源](docs/agents/domain.md#授權範圍來源)。
 _Avoid_: scope 檢查、I1 驗證、預檢
 
 **排除清單**：
@@ -62,7 +62,7 @@ _Avoid_: 資料預檢、輸入驗證
 _Avoid_: 預檢警告、finding
 
 **輸出判定**：
-英文：Output verdict。模型輸出解析後，依序對照 output schema、內容一致性與分數表，得出的第一個失敗或通過；API 腳本（Python 核心的 `output_verdict`）與選用後端代理（`scripts/output-verdict.mjs` 的 `outputVerdict`）用同一個判定，由共用案例 `tests/fixtures/verdict-cases.json` 守住（ADR 0011）。失敗種類是 `output_schema_invalid`、`output_inconsistent`、`score_table_mismatch`。從模型回應抽出 JSON、檢查回覆完不完整都在判定之前，不屬於此詞條；驗收（`scripts/acceptance.mjs`）逐層列出所有問題，也不是輸出判定。
+英文：Output verdict。模型輸出解析後，依序對照 output schema、內容一致性、分數表與送出前保留的資料，得出的第一個失敗或通過；API 腳本（Python 核心的 `output_verdict`）與選用後端代理（`scripts/output-verdict.mjs` 的 `outputVerdict`）用同一個判定，由共用案例 `tests/fixtures/verdict-cases.json` 守住（ADR 0011）。失敗種類是 `output_schema_invalid`、`output_inconsistent`、`score_table_mismatch`。從模型回應抽出 JSON、檢查回覆完不完整都在判定之前，不屬於此詞條；驗收（`scripts/acceptance.mjs`）逐層列出所有問題，也不是輸出判定。
 _Avoid_: 輸出驗證、輸出檢查
 
 **模型側守門**：

@@ -415,7 +415,9 @@ class PreflightRenderingTest(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = aw.main(FakeAdapter([]), ["--dry-run", "--input-dir", str(self.dir), "--output-dir", str(Path(self.tmp.name) / "out")])
-        self.assertEqual(code, 0, stderr.getvalue())
+        self.assertEqual(code, 1, stderr.getvalue())
+        self.assertIn("assets.asset_id", stderr.getvalue())
+        self.assertEqual(stdout.getvalue(), "")
         self.assertEqual([l for l in stderr.getvalue().splitlines() if l.startswith("[預檢]")],
                          [f"[預檢] {line}" for line in PROBLEM_PREFLIGHT_LINES])
 
@@ -663,7 +665,7 @@ class FakeAdapter:
         return self.replies.pop(0)
 
 
-VALID_OUTPUT = json.loads((ROOT / "examples/acceptance-fixture.json").read_text(encoding="utf-8"))
+VALID_OUTPUT = json.loads((ROOT / "tests/fixtures/full-report.json").read_text(encoding="utf-8"))
 
 
 class WorkflowRunTest(unittest.TestCase):
@@ -681,6 +683,107 @@ class WorkflowRunTest(unittest.TestCase):
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = aw.main(adapter, ["--output-dir", str(self.out), *extra])
         return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_authorization_before_any_request(self):
+        folder = Path(self.tmp.name) / "auth"
+        shutil.copytree(ROOT / "examples/synthetic-org", folder)
+        scope = json.loads((folder / "scope.json").read_text(encoding="utf-8"))
+        for fields, flags in [({"excluded_assets": "A01"}, []), ({"expires_on": "2000-01-01"}, []),
+                              ({"excluded_assets": scope["authorized_scope"]["in_scope_assets"]}, []),
+                              ({}, ["--production"])]:
+            with self.subTest(fields=fields, flags=flags):
+                data = copy.deepcopy(scope)
+                data["authorized_scope"].update(fields)
+                (folder / "scope.json").write_text(json.dumps(data), encoding="utf-8")
+                adapter = FakeAdapter([])
+                code, out, err = self.run_main(adapter, "--input-dir", str(folder), *flags)
+                self.assertEqual(code, 1, err)
+                self.assertIn("授權資料不合格", err)
+                self.assertEqual(adapter.calls, [])
+                self.assertFalse(self.out.exists())
+        scope["authorized_scope"]["expires_on"] = "9999-12-31"
+        (folder / "scope.json").write_text(json.dumps(scope), encoding="utf-8")
+        adapter = FakeAdapter([])
+        code, _, err = self.run_main(adapter, "--input-dir", str(folder), "--production", "--dry-run")
+        self.assertEqual(code, 0, err)
+        code, _, err = self.run_main(adapter, "--input-dir", str(folder), "--production")
+        self.assertEqual(code, 1, err)
+        self.assertEqual(adapter.calls, [])
+
+    def test_authorization_mismatch_removes_stale_success(self):
+        self.out.mkdir()
+        success = self.out / "fake-output.json"
+        success.write_text("{}", encoding="utf-8")
+        output = copy.deepcopy(VALID_OUTPUT)
+        output["validation_plan"]["items"][0]["authorization_status"] = "已授權"
+        code, _, err = self.run_main(FakeAdapter(["# 草稿", json.dumps(output)]))
+        self.assertEqual(code, 4)
+        self.assertIn("authorization_mismatch", err)
+        self.assertFalse(success.exists())
+        self.assertTrue((self.out / "fake-output.raw.txt").exists())
+
+    def test_protected_transfer(self):
+        folder = Path(self.tmp.name) / "approved"
+        shutil.copytree(ROOT / "examples/synthetic-org", folder)
+        path = folder / "scope.json"
+        scope = json.loads(path.read_text(encoding="utf-8"))
+        scope["authorized_scope"]["expires_on"] = "9999-12-31"
+        scope["organization"] = "PRIVATE-MARKER"
+        path.write_text(json.dumps(scope), encoding="utf-8")
+        flags = ["--input-dir", str(folder)]
+        adapter = FakeAdapter([])
+        self.assertEqual(self.run_main(adapter, *flags)[0], 1)
+        flags += ["--transfer-policy", str(ROOT / "tests/fixtures/transfer-policy.json")]
+        code, out, err = self.run_main(adapter, *flags, "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Host-A1", out)
+        self.assertNotIn("vpn-gw-01", out + err)
+        self.assertNotIn("PRIVATE-MARKER", out + err)
+        sha = err.split("SHA-256=")[1].split()[0]
+        scope["organization"] += "-2"
+        path.write_text(json.dumps(scope), encoding="utf-8")
+        self.assertEqual(self.run_main(adapter, *flags, "--confirm-transfer", sha)[0], 1)
+        self.assertFalse(adapter.calls)
+        code, out, err = self.run_main(adapter, *flags, "--dry-run")
+        self.assertEqual(code, 0, err)
+        payload = json.loads(next(line for line in out.splitlines() if line.startswith('{"bundle":')))
+        self.assertEqual(payload["scores"]["findings"][0]["score"], 86)
+        flags += ["--confirm-transfer", err.split("SHA-256=")[1].split()[0]]
+        for bad in ["x" * 1048577, '{"password":"PRIVATE-MARKER"}', "api_key=PRIVATE-MARKER"]:
+            adapter = FakeAdapter([bad])
+            code, out, err = self.run_main(adapter, *flags)
+            self.assertEqual((code, len(adapter.calls)), (1, 1))
+            self.assertNotIn("PRIVATE-MARKER", err + out)
+        result = copy.deepcopy(VALID_OUTPUT)
+        for block in ["exposure_priorities", "attack_path_hypotheses", "remediation", "validation_plan"]:
+            result[block]["items"] = []
+        result["exposure_priorities"]["items"] = [
+            dict(row, asset_name="Host-" + row["asset_id"], confidence="低") for row in payload["scores"]["findings"]]
+        result["executive_summary"]["text"] = "依本機計分，待人工核對"
+        result["metrics"]["items"] = [dict(name=f"缺漏{i}", value=None, target="待補", next_review="每週")
+                                      for i in range(6)]
+        for raw in ["無效 JSON", "{}", '{"x":1,"x":2}', "額外文字" + json.dumps(result)]:
+            code, out, err = self.run_main(FakeAdapter(["# 未核准草稿", raw]), *flags)
+            self.assertEqual(code, 4, err)
+            self.assertFalse(self.out.exists())
+            self.assertNotIn("未核准草稿", out + err)
+        for unsafe in json.loads((ROOT / "tests/fixtures/unsafe-output.json").read_text(encoding="utf-8")):
+            bad = copy.deepcopy(result)
+            bad["metrics"]["items"][0]["value"] = unsafe
+            code, out, err = self.run_main(FakeAdapter(["# 合成", json.dumps(bad)]), *flags)
+            self.assertNotEqual(code, 0)
+            self.assertFalse(self.out.exists())
+        adapter = FakeAdapter(["# 合成", json.dumps(result)])
+        code, out, err = self.run_main(adapter, *flags)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(adapter.calls), 2)
+        for marker in ("PRIVATE-MARKER", "vpn-gw-01", "old-test.northwind"):
+            self.assertNotIn(marker, str(adapter.calls) + out + err)
+        self.assertEqual([p.name for p in self.out.iterdir()], ["fake-output.json"])
+        saved = self.out / "fake-output.json"
+        self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
+        self.assertEqual(self.run_main(FakeAdapter(["# 未通過", "{}"]), *flags)[0], 4)
+        self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
 
     def test_two_stage_conversation(self):
         adapter = FakeAdapter(["# 報告", json.dumps(VALID_OUTPUT)])
@@ -874,6 +977,9 @@ class WorkflowRunTest(unittest.TestCase):
         ]
         # 只有 priority 不同：模型自己換了門檻，score 照用、分級跟它自己的門檻自洽，仍要判不合格
         own_thresholds = changed(priority="P2")
+        for row in own_thresholds["exposure_priorities"]["items"][2:]:
+            if row["priority"] == "P1":
+                row["priority"] = "P2"
         own_thresholds["exposure_priorities"]["thresholds"] = {"P1": 80, "P2": 40, "P3": 20}
         cases.append(("只有 priority", own_thresholds, "F009 腳本算的是 P1／72.5，輸出是 P2／72.5"))
         for name, output, message in cases:

@@ -97,19 +97,102 @@ export function scoreTableProblems(output, table) {
   return problems;
 }
 
+// 僅信任送出前保留的篩選結果。模型沒有可用來證明實際驗證的獨立紀錄。
+function sourceProblems(output, table, bundle) {
+  const issues = new Set();
+  const auth = bundle.scope.authorized_scope;
+  const authorized = auth.active_testing_authorized === true && auth.external_scanning_authorized === true;
+  const status = authorized ? '已授權' : '尚未授權主動測試';
+  const summary = output.executive_summary.text;
+  const contradicts = text => authorized ? text.includes('尚未授權主動測試') : /已(?:取得)?授權|已核准(?:主動測試|外部掃描)/u.test(text);
+  if (contradicts(summary) || output.executive_summary.decisions_requested?.some(contradicts)) issues.add('authorization_mismatch');
+  for (const plan of output.validation_plan.items) {
+    const restrictions = new Set(plan.scope_exclusions);
+    if (plan.authorization_status !== status || contradicts(plan.authorization_required) ||
+        auth.excluded?.some(v => !restrictions.has(v))) issues.add('authorization_mismatch');
+  }
+
+  const rows = v => Array.isArray(v) ? v.filter(isObject) : [];
+  const assets = new Map(rows(bundle.assets).map(a => [a.asset_id, a]));
+  const source = rows(bundle.vulnerabilities).filter(v => assets.has(v.asset_id));
+  const expected = new Map(source.map(v => [v.finding_id, v]));
+  const scores = new Map((table?.findings ?? []).map(f => [f.finding_id, f]));
+  const block = output.exposure_priorities;
+  if (table && ['P1', 'P2', 'P3'].some(k => block.thresholds[k] !== table.thresholds[k])) issues.add('threshold_mismatch');
+  if (expected.size !== source.length) issues.add('duplicate_finding');
+  const seen = new Map();
+  for (const f of block.items) {
+    const id = f.finding_id, original = expected.get(id), score = scores.get(id);
+    if (seen.has(id)) issues.add('duplicate_finding');
+    seen.set(id, f);
+    if (!original || !nonBlank(id)) { issues.add('unknown_finding'); continue; }
+    if (f.asset_id !== original.asset_id || f.asset_name !== assets.get(original.asset_id).name) issues.add('asset_mismatch');
+    if (f.vuln_id !== original.vuln_id) issues.add('vulnerability_mismatch');
+    if (table && (!score || f.likelihood !== score.likelihood || f.impact !== score.impact)) issues.add('score_detail_mismatch');
+  }
+  for (const id of expected.keys()) if (!seen.has(id)) issues.add('missing_finding');
+  for (const r of output.remediation.items) if (seen.get(r.finding_id)?.priority !== r.priority) issues.add('remediation_mismatch');
+
+  // 節點可以寫名稱或 ID，但同名異義不能猜。方向以輸入的有向邊為準。
+  const aliases = new Map([['internet', 'internet']]);
+  for (const [id, asset] of assets) {
+    for (const key of [id, asset.name]) if (typeof key === 'string' && key)
+      aliases.set(key, aliases.has(key) && aliases.get(key) !== id ? null : id);
+  }
+  const edges = new Set(rows(bundle.topology?.edges).map(e => JSON.stringify([e.from, e.to])));
+  const paths = output.attack_path_hypotheses.items;
+  for (const path of paths) {
+    const nodes = path.nodes.map(n => aliases.get(n));
+    const ids = nodes[0] === 'internet' ? nodes.slice(1) : nodes;
+    if (path.status !== 'hypothesis') issues.add('unverified_evidence');
+    if (nodes.length < 2 || new Set(nodes).size !== nodes.length || !ids.length || ids.some(n => !n || !assets.has(n)) ||
+        aliases.get(path.entry) !== ids[0] || aliases.get(path.target) !== ids.at(-1) ||
+        ('entry_id' in path && path.entry_id !== ids[0]) || ('target_id' in path && path.target_id !== ids.at(-1)) ||
+        ('node_ids' in path && (!Array.isArray(path.node_ids) || path.node_ids.length !== ids.length || ids.some((id, i) => id !== path.node_ids[i]))) ||
+        path.edges.length !== nodes.length - 1 ||
+        nodes.slice(1).some((to, i) => !edges.has(JSON.stringify([nodes[i], to])))) {
+      issues.add('topology_mismatch');
+      continue;
+    }
+    for (const [i, edge] of path.edges.entries()) {
+      const pair = edge.split('（', 1)[0].trim().split(/\s*(?:→|->)\s*/u);
+      if (pair.length !== 2 || aliases.get(pair[0]) !== nodes[i] || aliases.get(pair[1]) !== nodes[i+1]) issues.add('topology_mismatch');
+    }
+  }
+  const count = level => block.items.filter(f => f.priority === level).length;
+  const p1 = count('P1'), p2 = count('P2');
+  for (const match of summary.matchAll(/([0-9]+)\s*項\s*(發現|P1(?!\s*\/)|P2)/gu)) {
+    if (Number(match[1]) !== ({ 發現: block.items.length, P1: p1, P2: p2 })[match[2]]) issues.add('summary_mismatch');
+  }
+  const totals = new Map([
+    ['P1/P2 發現總數', p1 + '/' + p2],
+    ['對外曝露且 P1 的發現數', String(block.items.filter(f => f.priority === 'P1' && assets.get(f.asset_id)?.internet_exposed === true).length)],
+    ['可達 crown jewel 的攻擊路徑假設數', String(paths.length)],
+    ['未納入清冊的對外資產', String(bundle.unlisted_count ?? rows(bundle.exposures?.exposures).filter(e => e.asset_id == null).length)]
+  ]);
+  for (const { name, value } of output.metrics.items) {
+    if (totals.has(name) && (!['string', 'number'].includes(typeof value) || String(value).replace(/\s/g, '') !== totals.get(name))) issues.add('metric_mismatch');
+  }
+  return [...issues];
+}
+
 /**
- * 輸出判定（GLOSSARY.md）：解析後的輸出依序對照 output schema、內容一致性與分數表，第一個失敗的就是結果。
+ * 輸出判定（GLOSSARY.md）：依序對照 output schema、內容一致性、分數表及送出前的 bundle，回報第一層失敗。
  * 通過回傳 null；失敗回傳 { kind, problems }，kind 是 output_schema_invalid、output_inconsistent 或 score_table_mismatch，
  * 前兩種的 problems 是字串陣列，score_table_mismatch 是 scoreTableProblems 的結構化紀錄。table 是 null 時不對照分數表。
  * schema 驗證是遞迴的，但陣列沒有 items 限制時不逐項檢查，深度只受 schema 的結構限制（#281）；schema 用了不支援的關鍵字會丟出例外，這裡不攔。
  * Python 核心的 output_verdict 是同一個判定，由共用案例 tests/fixtures/verdict-cases.json 守住。
  */
-export function outputVerdict(output, schema, table) {
+export function outputVerdict(output, schema, table, bundle = null) {
   let problems = outputProblems(output, schema);
   if (problems.length) return { kind: 'output_schema_invalid', problems };
   problems = outputConsistencyProblems(output);
   if (problems.length) return { kind: 'output_inconsistent', problems };
-  if (!table) return null;
-  problems = scoreTableProblems(output, table);
-  return problems.length ? { kind: 'score_table_mismatch', problems } : null;
+  if (table) {
+    problems = scoreTableProblems(output, table);
+    if (problems.length) return { kind: 'score_table_mismatch', problems };
+  }
+  if (!bundle) return null;
+  problems = sourceProblems(output, table, bundle);
+  return problems.length ? { kind: 'output_inconsistent', problems } : null;
 }

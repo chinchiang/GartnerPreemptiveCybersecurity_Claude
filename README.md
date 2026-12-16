@@ -38,6 +38,8 @@ backend/                          選用的模型 API 代理範例（預設不�
 | DeepSeek | `python3 skills/deepseek/api-workflow.py --dry-run`（版本無關）；或 `skills/deepseek/preemptive-exposure-analysis/` |
 | Gemini | 把 `skills/gemini/preemptive-exposure-analysis/` 放進工作區的 `.agents/skills/`（Antigravity、Gemini CLI）；或 `python3 skills/gemini/api-workflow.py --dry-run` |
 
+**外傳前請先閱讀[資料保護指引](docs/guides/data-protection.md)。** 示範連線限核准合成檔。企業資料請用 `--production --dry-run` 預覽，外傳另須獨立政策與本批確認碼。限制外傳的資料請留在本機。
+
 所有 API 腳本都支援 `--dry-run`（不需 API 金鑰）。金鑰一律以環境變數提供，儲存庫不含任何金鑰或真實資料。
 
 ## 驗證
@@ -54,6 +56,10 @@ python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py ex
 實際檢查結果記錄於 `verify-report.md`。`data/` 與 `downloads/` 為建置產物但有進版控，CI 會檢查它們與來源一致；修改 `docs/` 或 `skills/` 後請務必重新 `npm run build` 再提交。
 
 ## 安全邊界
+
+[後端代理](backend/README.md)要求可撤銷的服務權杖，分別控管示範、預覽與分析權限。正式模式只交付驗證通過的 JSON，模型文字仍須人工審查。
+
+示範預設使用合成資料。正式模式請先用 `--production --dry-run` 檢查授權人、文件編號、期限與清冊。排除清單錯誤會中止，API 與代理另核對完整報告及原始拓樸。詳見[部署指南](docs/guides/deployment.md#分析結果驗證與資料邊界)。啟用正式模式不代表已核准資料外傳或後端上線。
 
 本專案的工作流程以**授權範圍內的防禦分析**為目的。語言模型只做資料整合、規則化推理、假設生成與文件撰寫；不執行掃描或測試、不驗證實際曝險、不保證防止攻擊。對外掃描、主動安全驗證與正式環境變更在流程中設有明確的授權旗標與人工審查步驟。
 

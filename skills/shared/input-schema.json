@@ -21,6 +21,7 @@
             "excluded": { "type": "array", "items": { "type": "string" }, "description": "文字限制事項（例如不得對 OT 主動測試）。只供報告與驗證計畫引用，不參與資產篩選；要排除特定資產請用 excluded_assets。" },
             "active_testing_authorized": { "type": "boolean" },
             "external_scanning_authorized": { "type": "boolean" },
+            "expires_on": { "type": "string", "format": "date", "description": "授權有效期限，含當日（UTC）。正式模式必填。" },
             "authorizer": { "type": "string" },
             "authorization_reference": { "type": "string" }
           }

@@ -3,6 +3,9 @@
 // 兩者都委派給 assets/scope-gate.js（規則只來自 schema，見 docs/adr/0004）；Python 那邊（tests/python/test_scope_gate.py）用同一份案例。
 // worker 送真的 Request 給它的 fetch，只看回應與有沒有往上游送請求；上游的 globalThis.fetch 換成假的。
 // 另有一支看供應商路由：PROVIDER=gemini 時送到哪個網址、帶什麼金鑰與模型。
+import { createHash } from 'node:crypto';
+import { authorization, ACCESS_GRANTS } from '../tests/worker-access.mjs';
+const demoHash = bundle => createHash('sha256').update(JSON.stringify(bundle)).digest('hex');
 import { test, describe, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -44,14 +47,18 @@ let upstreamRequests = []; // 假的上游收到的 [網址, fetch 的第二個�
 let ip = 0; // worker 每個 IP 每分鐘只放行 5 次，每個請求用不同的 IP
 // ALLOWED_ORIGIN 是必填（#151），請求帶相符的 origin
 const analyze = (scope, target = worker, env = {}) => target.fetch(new Request('https://worker.example/api/analyze', {
-  method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://site.example', 'cf-connecting-ip': `203.0.113.${++ip}` },
+  method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://site.example', authorization, 'cf-connecting-ip': `203.0.113.${++ip}` },
   body: JSON.stringify({ bundle: { scope } })
-}), { PROVIDER: 'openai', MODEL: 'test-model', PROVIDER_API_KEY: 'test-key', ALLOWED_ORIGIN: 'https://site.example', ...env });
+}), { ACCESS_GRANTS, SYNTHETIC_SHA256: demoHash({ scope }), PROVIDER: 'openai', MODEL: 'test-model', PROVIDER_API_KEY: 'test-key', ALLOWED_ORIGIN: 'https://site.example', ...env });
 
 describe('後端代理（backend/worker.js）', () => {
   const realFetch = globalThis.fetch;
   // 假的上游回一份合格的模型輸出（examples/acceptance-fixture.json）：代理會檢查模型輸出（#247、#252），這裡看的是守門放不放行
-  const fixture = readFileSync(new URL('../examples/acceptance-fixture.json', import.meta.url), 'utf8');
+  const limited = JSON.parse(readFileSync(new URL('../examples/acceptance-fixture.json', import.meta.url), 'utf8'));
+  for (const block of ['exposure_priorities', 'attack_path_hypotheses', 'remediation', 'validation_plan']) limited[block].items = [];
+  limited.executive_summary.text = '未提供清冊及弱點';
+  limited.metrics.items.forEach((m, i) => { m.name = '缺漏' + i; m.value = null; });
+  const fixture = JSON.stringify(limited);
   const modelReply = JSON.stringify({ choices: [{ message: { content: '報告\n\n```json\n' + fixture + '\n```' }, finish_reason: 'stop' }] });
   before(() => { globalThis.fetch = async (url, init) => { upstreamRequests.push([url, init]); return new Response(modelReply, { status: 200 }); }; });
   after(() => { globalThis.fetch = realFetch; });

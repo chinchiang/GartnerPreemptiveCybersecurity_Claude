@@ -63,7 +63,7 @@ test('缺拓樸（inputs.topology = false）時不產生路徑假設：資料裡
 // 驗證計畫的授權（scoring-rules.md 第 3 節、core-prompt.md：兩旗標「任一為 false 時，S6 驗證計畫的每一項都必須標示『尚未授權主動測試』」）：
 // 入口對外或不對外都一樣，兩個旗標缺一不可。chain(2) 的入口 A 對外，internalEntry 把它改成不對外
 const withAuth = (data, active, external) => ({ ...data, scope: { ...data.scope,
-  authorized_scope: { ...data.scope.authorized_scope, active_testing_authorized: active, external_scanning_authorized: external } } });
+  authorized_scope: { ...data.scope.authorized_scope, authorizer: "合成", authorization_reference: "TEST", active_testing_authorized: active, external_scanning_authorized: external } } });
 const internalEntry = (data) => ({ ...data, assets: data.assets.map(a => a.asset_id === 'A' ? { ...a, internet_exposed: false } : a) });
 const requiresOf = (data) => DEMO.analyze(data).validation.map(v => v.requires);
 const AUTHORIZED = '已授權主動測試（仍須依書面授權範圍執行）';
