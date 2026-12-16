@@ -89,21 +89,23 @@ class GrokAdapter:
         return False   # 以提示詞要求純 JSON；SDK 的 Pydantic 解析不適用這份較複雜的 output-schema.json
 
     def send(self, messages, stage, args, json_mode):
-        # 照搬原本的設定：兩條路徑都不指定 temperature、max_tokens（用 xAI 的預設值）
+        # 示範沿用 xAI 預設值，正式模式設定輸出上限並停用自動重試
         if args.compat:
-            reply = self._openai_client().chat.completions.create(model=args.model, messages=messages)
+            reply = analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create(model=args.model, messages=messages, **analysis_workflow.token_cap(args, "max_completion_tokens"))
+            analysis_workflow.record_usage(args, stage, reply)
             analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
             return reply.choices[0].message.content or ""
-        client, roles = self._xai_client_and_roles()
+        client, roles = self._xai_client_and_roles(hasattr(args, "ledger"))
         # 注意：不傳入任何 tools=[...]，因此不會啟用 web_search / x_search / code_execution。
-        chat = client.chat.create(model=args.model)
+        chat = client.chat.create(model=args.model, **analysis_workflow.token_cap(args, "max_tokens"))
         for m in messages:
             chat.append(roles[m["role"]](m["content"]))
         response = chat.sample()
+        analysis_workflow.record_usage(args, stage, response)
         analysis_workflow.require_complete("xai", getattr(response, "finish_reason", None), stage, args)
         return response.content
 
-    def _xai_client_and_roles(self):
+    def _xai_client_and_roles(self, protected=False):
         """回傳 (Client, 角色 → 訊息建構函式)。xai_sdk 的對話物件要逐則 append 訊息，不吃 [{role, content}]。"""
         if "xai_sdk" not in self._clients:
             try:
@@ -111,7 +113,7 @@ class GrokAdapter:
                 from xai_sdk.chat import assistant, system, user  # type: ignore
             except ImportError as exc:
                 raise analysis_workflow.Abort("[錯誤] 未安裝 xai_sdk。請執行：pip install -r skills/grok/requirements.txt") from exc
-            self._clients["xai_sdk"] = (Client(api_key=_api_key()), {"system": system, "user": user, "assistant": assistant})
+            self._clients["xai_sdk"] = (Client(api_key=_api_key(), **({"channel_options": [("grpc.enable_retries", 0)]} if protected else {})), {"system": system, "user": user, "assistant": assistant})
         return self._clients["xai_sdk"]
 
     def _openai_client(self):

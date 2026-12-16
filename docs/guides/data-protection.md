@@ -12,7 +12,7 @@
 
 ## 在本機預覽與確認
 
-由資料擁有者確認授權文件、期限、供應商契約、資料處理地區及保存期限。使用受控電腦，政策與輸入分開管理，避免將政策、原始資料、預覽、紀錄及報告提交至版本庫。以下以 ChatGPT API 為例，僅在核准後建立受控的 `scratch/transfer.json`。
+正式連線前先依下方「正式用量政策與核准」設定費率、共用帳本及服務身分。由資料擁有者確認授權文件、期限、供應商契約、資料處理地區及保存期限。使用受控電腦，政策與輸入分開管理，避免將政策、原始資料、預覽、紀錄及報告提交至版本庫。以下以 ChatGPT API 為例，僅在核准後建立受控的 `scratch/transfer.json`。
 
 ```json
 {
@@ -31,17 +31,73 @@ Python 平臺代號為 `chatgpt`、`grok`、`glm`、`deepseek` 或 `gemini`。�
 python3 skills/chatgpt/api-workflow.py --production --input-dir scratch/input --output-dir scratch/report --transfer-policy scratch/transfer.json --dry-run
 ```
 
-檢查兩段提示詞與代碼關聯，確認沒有機敏資訊且範圍正確。通過後以相同指令將 `--dry-run` 換成 `--confirm-transfer 雜湊值`，填入標準錯誤輸出中 SHA-256 等號後的 64 個字元。若僅需離線預覽，可省略政策，此時的摘要不能核准企業外傳。第二段會帶入第一段模型實際回覆，預覽時尚無該回覆。確認碼綁定輸入、模型、提示詞、政策與執行選項，異動須重新審閱。相同請求可重送，摘要無法驗證核准人身分。
+檢查兩段提示詞與代碼關聯，確認沒有機敏資訊且範圍正確。通過後以相同指令將 `--dry-run` 換成 `--confirm-transfer 雜湊值`，填入標準錯誤輸出中 SHA-256 等號後的 64 個字元。若僅需離線預覽，可省略政策，此時的摘要不能核准企業外傳。第二段會帶入第一段模型實際回覆，預覽時尚無該回覆。確認碼綁定輸入、模型、提示詞、政策與執行選項，異動須重新審閱。另需管理者建立一次性核准。使用相同資料再次分析也必須取得新核准。
 
 ## 代理的信任邊界
 
 所有代理請求均須由內部服務在 Authorization 標頭提供 Bearer 權杖。請依[後端操作說明](../../backend/README.md)將預覽與分析權限分開授予，限制可用的授權文件編號。部署者仍須確認使用者身分。
 
-代理會收到原始請求，須先完成內部部署、身分驗證與存取控管。不得將公開示範站當成企業資料入口。管理者設定 `PRODUCTION=true`、`TRANSFER_POLICY`（上述 JSON 字串，改用代理供應商代號，如 OpenAI 用 openai、Grok 用 xai），留空 `BASE_URL`。先傳送 `{ "bundle": …, "preview": true }`，檢查回傳的 provider、model、user 及 sha256。此時不連線至模型。管理者將核准摘要設定為 `APPROVED_TRANSFER_SHA256`，再以相同 bundle 移除 preview 送出。完成後撤銷核准值。請求本身無法指定政策或核准摘要。拒絕外傳回 403，正式模式回應驗證失敗不回傳模型原文。
+代理會收到原始請求，須先完成內部部署、身分驗證與存取控管。不得將公開示範站當成企業資料入口。管理者設定 `PRODUCTION=true`、`TRANSFER_POLICY`（上述 JSON 字串，改用代理供應商代號，如 OpenAI 用 openai、Grok 用 xai），留空 `BASE_URL`。先傳送 `{ "bundle": …, "preview": true }`，檢查回傳的 provider、model、user 及 sha256。此時不連線至模型。管理者建立 `TRANSFER_APPROVAL`，再以相同 bundle 移除 preview 送出。超過一筆待執行核准時，另在請求最外層指定 `approval_id`。請求本身無法指定政策或核准摘要。拒絕外傳回 403，正式模式回應驗證失敗不回傳模型原文。
 
 示範代理須由管理者事先核對固定的合成 bundle，將其 `JSON.stringify(bundle)` 的 UTF-8 位元組計算 SHA-256，設定小寫十六進位 `SYNTHETIC_SHA256`。物件鍵序須一致。不可由收到的請求自動核准。
 
 預覽僅適用正式代理，preview 必須是布林值。示範代理若收到預覽要求，或正式代理收到字串等錯誤型別，均回 400 且不送出。
+
+## 正式用量政策與核准
+
+正式代理及五支 Python 腳本須由受信任的管理者設定 `USAGE_POLICY` JSON 環境變數。以下數值只供測試，請依合約和模型規格填寫。價格單位為每個 Token 的奈美元，1 美元等於 10 億奈美元。每百萬個 Token 收費 1 美元時，填入 1000。
+
+```json
+{
+  "version": "2026-01",
+  "organization": "org-01",
+  "ip_minute": 5,
+  "service_minute": 5,
+  "org_minute": 20,
+  "global_minute": 40,
+  "service_day": 100,
+  "concurrent": 2,
+  "input_limit": 128000,
+  "output_limit": 8000,
+  "warn_percent": 80,
+  "day_budget": 10000000000,
+  "month_budget": 100000000000,
+  "prices": [
+    {"provider": "openai", "model": "example-model", "input": 1000, "output": 3000},
+    {"provider": "chatgpt", "model": "example-model", "input": 1000, "output": 3000}
+  ]
+}
+```
+
+- 每一組供應商與模型只能有一筆正整數費率。模型名稱須和實際呼叫一致，調價須更新版本、重新預覽及核准。上例代理使用 openai，直連腳本使用 chatgpt。依所用平臺替換。啟用 `--max-tokens` 的腳本若預設值高於政策，請明確傳入 `--max-tokens 8000`。
+- 先以序列化訊息的 UTF-8 位元組數加 256 估計輸入。此為保守估算，沒有使用原廠分詞器。每段依輸入上限與實際設定的輸出上限預留費用。上例每段最高預留 152,000,000 奈美元。代理一批一段，Python 一批兩段。第二段會重新檢查含前一段報告的輸入大小。
+- 代理的 60 秒滑動時間窗分別計算 IP、服務身分、組織及全域請求，預覽計入速率，免計費。每日次數依服務身分計算，併發數及日、月預算由同一帳本共用。接近門檻時記錄警告，代理另回傳 `X-Budget-Warning: true`。請求或預算超限回 429 並附 `Retry-After` 秒數。帳本不可用或費率無法核對回 503，輸入超限回 413。
+- 控制以 UTC 預留時間歸帳。用量不明、逾時或核銷失敗時保留全額。可能另收工具、快取或其他費用的模型，請另外設定供應商端硬性預算。正式模式的保護不涵蓋未啟用正式模式的合成示範，示範應使用獨立的低額金鑰。
+
+### 一次性核准
+
+由管理者審閱預覽後，透過受控設定將以下 JSON 存入 `TRANSFER_APPROVAL`。請以當下 UTC Unix 毫秒填入時間，效期最長 15 分鐘。範本使用已失效時間及無效摘要，不可原樣使用。
+
+```json
+{
+  "approval_id": "9bc388fb-1d8c-4194-a911-91c470b0bd26",
+  "request_hash": "<本次預覽的 SHA-256>",
+  "subject": "analysis-service",
+  "approved_by": "reviewer",
+  "provider": "openai",
+  "model": "example-model",
+  "policy_version": "2026-01",
+  "issued_at": 1700000000000,
+  "expires_at": 1700000900000,
+  "status": "approved"
+}
+```
+
+每次產生新的隨機 UUID。核准者代號不得等於執行者。正式代理以服務權杖的 subject 核對，允許設定單筆物件或物件陣列。直連腳本使用單筆物件，另設定 `SERVICE_SUBJECT` 及 `USAGE_DB`。資料庫使用受限目錄下的本機絕對路徑，所有相關程序須共用同一檔案。Python 按批計算速率，不使用 IP。不得將帳本放在暫存目錄、版本庫或網路磁碟。多主機共用額度須走同一正式代理。
+
+撤銷時將紀錄改為 `revoked` 並更新所有執行環境，或移除核准。已經送出的請求無法追回。管理者不得還原舊設定、變更帳本位置或重複簽發同一編號。這些環境變數須由獨立的服務管理者保管，若操作者能自行修改設定，就不能保證職責分離。尚未整合企業簽核或數位簽章。
+
+交易失敗或預算不足不消耗核准。已取得執行權後即使網路失敗也須重新核准。代理的併發名額最遲於上游逾時再加 5 秒後回收，Python 程序異常終止時保留 1 小時。代理在請求時清除過期紀錄，另設每日清理。Python 下次正式執行時清理，執行紀錄保留約 32 日。請保護資料庫及備份，切勿以刪除帳本重設配額。
 
 ## 資料保留與風險
 

@@ -4,6 +4,9 @@
 """
 import contextlib
 import io
+import os
+import time
+import uuid
 import copy
 import csv
 import json
@@ -733,6 +736,11 @@ class WorkflowRunTest(unittest.TestCase):
         flags = ["--input-dir", str(folder)]
         adapter = FakeAdapter([])
         self.assertEqual(self.run_main(adapter, *flags)[0], 1)
+        policy = (ROOT / "tests/fixtures/usage-policy.json").read_text(encoding="utf-8")
+        env = mock.patch.dict(os.environ, USAGE_POLICY=policy, SERVICE_SUBJECT="test-service",
+                              USAGE_DB=str(Path(self.tmp.name) / "jobs.db"))
+        env.start()
+        self.addCleanup(env.stop)
         flags += ["--transfer-policy", str(ROOT / "tests/fixtures/transfer-policy.json")]
         code, out, err = self.run_main(adapter, *flags, "--dry-run")
         self.assertEqual(code, 0, err)
@@ -749,9 +757,19 @@ class WorkflowRunTest(unittest.TestCase):
         payload = json.loads(next(line for line in out.splitlines() if line.startswith('{"bundle":')))
         self.assertEqual(payload["scores"]["findings"][0]["score"], 86)
         flags += ["--confirm-transfer", err.split("SHA-256=")[1].split()[0]]
+        def approved_run(adapter):
+            now = time.time_ns() // 1000000
+            os.environ["TRANSFER_APPROVAL"] = json.dumps(dict(
+                approval_id=uuid.uuid4().hex, subject="test-service", approved_by="reviewer",
+                provider="fake", model="fake-1", policy_version="v1", request_hash=flags[-1],
+                issued_at=now, expires_at=now + 900000, status="approved"))
+            return self.run_main(adapter, *flags)
+
+        self.assertEqual(self.run_main(adapter, *flags)[0], 1)
+        self.assertFalse(adapter.calls)
         for bad in ["x" * 1048577, '{"password":"PRIVATE-MARKER"}', "api_key=PRIVATE-MARKER"]:
             adapter = FakeAdapter([bad])
-            code, out, err = self.run_main(adapter, *flags)
+            code, out, err = approved_run(adapter)
             self.assertEqual((code, len(adapter.calls)), (1, 1))
             self.assertNotIn("PRIVATE-MARKER", err + out)
         result = copy.deepcopy(VALID_OUTPUT)
@@ -763,26 +781,29 @@ class WorkflowRunTest(unittest.TestCase):
         result["metrics"]["items"] = [dict(name=f"缺漏{i}", value=None, target="待補", next_review="每週")
                                       for i in range(6)]
         for raw in ["無效 JSON", "{}", '{"x":1,"x":2}', "額外文字" + json.dumps(result)]:
-            code, out, err = self.run_main(FakeAdapter(["# 未核准草稿", raw]), *flags)
+            code, out, err = approved_run(FakeAdapter(["# 未核准草稿", raw]))
             self.assertEqual(code, 4, err)
             self.assertFalse(self.out.exists())
             self.assertNotIn("未核准草稿", out + err)
         for unsafe in json.loads((ROOT / "tests/fixtures/unsafe-output.json").read_text(encoding="utf-8")):
             bad = copy.deepcopy(result)
             bad["metrics"]["items"][0]["value"] = unsafe
-            code, out, err = self.run_main(FakeAdapter(["# 合成", json.dumps(bad)]), *flags)
+            code, out, err = approved_run(FakeAdapter(["# 合成", json.dumps(bad)]))
             self.assertNotEqual(code, 0)
             self.assertFalse(self.out.exists())
         adapter = FakeAdapter(["# 合成", json.dumps(result)])
-        code, out, err = self.run_main(adapter, *flags)
+        code, out, err = approved_run(adapter)
         self.assertEqual(code, 0, err)
         self.assertEqual(len(adapter.calls), 2)
         for marker in ("PRIVATE-MARKER", "vpn-gw-01", "old-test.northwind"):
             self.assertNotIn(marker, str(adapter.calls) + out + err)
         self.assertEqual([p.name for p in self.out.iterdir()], ["fake-output.json"])
+        duplicate = FakeAdapter([])
+        self.assertEqual(self.run_main(duplicate, *flags)[0], 1)
+        self.assertFalse(duplicate.calls)
         saved = self.out / "fake-output.json"
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
-        self.assertEqual(self.run_main(FakeAdapter(["# 未通過", "{}"]), *flags)[0], 4)
+        self.assertEqual(approved_run(FakeAdapter(["# 未通過", "{}"]))[0], 4)
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
 
     def test_two_stage_conversation(self):

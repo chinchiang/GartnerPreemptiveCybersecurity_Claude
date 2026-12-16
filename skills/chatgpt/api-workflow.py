@@ -79,8 +79,9 @@ class ChatGptAdapter:
     def send(self, messages, stage, args, json_mode):
         # Responses API：system 放 instructions，其餘訊息依序放 input。
         # 照搬原本的設定：不傳 tools（不需要 web search / code interpreter / function calling），也不指定 temperature。
-        response = self._openai_client().responses.create(model=args.model, instructions=messages[0]["content"],
-                                                          input=messages[1:])
+        response = analysis_workflow.single_attempt(self._openai_client(), args).responses.create(model=args.model, instructions=messages[0]["content"],
+                                                          input=messages[1:], **analysis_workflow.token_cap(args, "max_output_tokens"))
+        analysis_workflow.record_usage(args, stage, response)
         analysis_workflow.require_complete("responses", _finish_reason(response), stage, args)
         text = _response_text(response)
         if not text:

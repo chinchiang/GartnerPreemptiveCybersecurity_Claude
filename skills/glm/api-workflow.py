@@ -94,12 +94,14 @@ class GlmAdapter:
         if args.anthropic_compatible:
             # Anthropic Messages API 的 system 是獨立參數，不放在 messages 裡
             system, conversation = messages[0]["content"], messages[1:]
-            reply = self._anthropic_client().messages.create(model=args.model, system=system, max_tokens=args.max_tokens,
+            reply = analysis_workflow.single_attempt(self._anthropic_client(), args).messages.create(model=args.model, system=system, max_tokens=args.max_tokens,
                                                              temperature=temperature, messages=conversation)
+            analysis_workflow.record_usage(args, stage, reply)
             analysis_workflow.require_complete("anthropic", getattr(reply, "stop_reason", None), stage, args)
             return "".join(getattr(block, "text", "") for block in reply.content)
-        reply = self._openai_client().chat.completions.create(model=args.model, messages=messages,
+        reply = analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create(model=args.model, messages=messages,
                                                               temperature=temperature, max_tokens=args.max_tokens)
+        analysis_workflow.record_usage(args, stage, reply)
         analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
         return reply.choices[0].message.content or ""
 

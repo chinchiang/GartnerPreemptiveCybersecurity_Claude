@@ -1,19 +1,19 @@
 # 選用後端：安全的模型 API 代理（Cloudflare Worker 範例）
 
-**預設不放行外傳。** 所有分析請求都需要獨立的服務權杖與權限。示範另需 `SYNTHETIC_SHA256`。正式模式需 `PRODUCTION=true`、`TRANSFER_POLICY` 及預覽後設定的 `APPROVED_TRANSFER_SHA256`。代理會收到原始資料，請先閱讀[資料保護指引](../docs/guides/data-protection.md)。
+**預設不放行外傳。** 每個服務使用專屬權杖。示範需設定 `SYNTHETIC_SHA256`。正式模式另須 `TRANSFER_POLICY`、`USAGE_POLICY`、`USAGE_LEDGER` 及一次性 `TRANSFER_APPROVAL`。設定與範例見[資料保護指引](../docs/guides/data-protection.md)。
 
 網站預設**不需要任何 API 金鑰**：案例互動展示使用確定性的示範規則在瀏覽器內執行。若你想在網站上加一個「用真實語言模型跑 skill」的按鈕，**不要**把金鑰放進前端。本目錄提供一個最小的代理範例，金鑰只存在伺服器端環境變數。
 
-**這是範例，不可直接上線。** 目前有來源限制、單一實例記憶體裡的速率限制、請求大小上限、輸出上限、上游逾時與錯誤處理、模型輸出的檢查。正式部署前，至少要自己補上下面幾項（這裡只列可以怎麼補，代理不會內建；為什麼不內建，見 [`.out-of-scope/backend-proxy-production-hardening.md`](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/.out-of-scope/backend-proxy-production-hardening.md)）：
+**這是範例，不可直接上線。** 部署前須核實以下條件。
 
 - **使用者身分管理**。目前驗證呼叫服務。多人使用時請在內部閘道串接單一登入（SSO），依登入者權限選用獨立服務身分。禁止把服務權杖放入靜態網頁、瀏覽器儲存空間或網址。
-- **共用而且持久的速率限制**：每 IP 每分鐘 5 次的紀錄只在單一 Worker 實例的記憶體裡，不同實例不共用、重新啟動就清空，同一個 IP 打到不同實例就能超過限制。另外：
+- **前置速率限制**。單一執行個體每個 IP 每分鐘 5 次，適用未登入請求。正式模式另在共用帳本檢查 IP、服務、組織及全域速率。
   - IP 取自 `cf-connecting-ip`，只有部署在 Cloudflare 上才可信；部署在別的地方時這個標頭由用戶端自己帶，每次換一個值就能繞過限制。
   - 以完整的 IP 當 key，IPv6 的用戶端可以在同一個網段（例如 /64）裡換位址繞過限制。
   - 一分鐘內沒有再來的 IP 會清掉，但一分鐘內來了大量不同的 IP 時，紀錄數跟著請求量增加，單一實例的記憶體會被吃掉。
 
-  可以怎麼補：Cloudflare Rate Limiting binding、KV 或 Durable Objects；IPv6 以網段為 key；紀錄數設上限。
-- **總用量／費用上限**：`MAX_OUTPUT_TOKENS` 只限制單次請求的輸出，總請求數與總花費沒有上限；速率限制擋得住單一 IP，擋不住很多 IP 一起來。可以怎麼補：每日總請求數或 token 預算，超過時回 429，或停用到隔天。
+  部署者仍須保護入口，並考慮 IPv6 網段限制。
+- **費用邊界**。正式模式依核准費率預留額度並核銷，非正式示範另用限額金鑰。請於模型供應商端設定獨立費用上限。
 - **下游處理**。正式輸出限制 24 層，示範模式可保留深層合成資料。請以純文字呈現模型資料，不要直接插入 HTML、當成指令或交由工具執行。
 
 ## 設計原則
@@ -32,11 +32,18 @@
 
 - `access.js` 驗證服務權杖及權限，`data-protection.js` 檢查外傳政策並去識別化。
 - `worker.js`：Cloudflare Worker **模板**，支援 `PROVIDER=openai|anthropic|xai|glm|deepseek|gemini`（皆為 OpenAI 相容或 Anthropic 相容端點；`gemini` 走 Gemini API 的 OpenAI 相容端點，官方標示 beta）。其中 `CORE_PROMPT` 是佔位字串、授權範圍守門與示範引擎以相對路徑 import `../assets/scope-gate.js`、`../assets/demo.js`，部署前必須先建置。
+- `usage.js` 定義 SQLite Durable Object 的交易、速率、額度與核准狀態。
 - `rate-limit.js`：速率限制（`createRateLimiter`），每個 key 在時間窗內的次數上限，過期的紀錄會清掉；時間由呼叫端傳入，測試在 `scripts/rate-limit.test.mjs`。只能有 `export function`、不能有 import：建置內嵌時拿掉 `export`，部署的單一檔案只留 `export default`（Cloudflare 會把 named export 當成進入點）。
 - `package.json`：只宣告 `"type": "module"`，讓 Node 以 ES module 載入 `worker.js`（`scripts/scope-cases.test.mjs` 的守門測試）；根目錄的 `package.json` 不能這樣宣告，因為測試以 `require` 載入 `assets/demo.js`。
-- `../scripts/build-worker.mjs`：把 `skills/shared/core-prompt.md` 的提示詞區塊嵌入模板，並內嵌模板 import 的 `access.js`、`data-protection.js`、`assets/scope-gate.js`、`assets/demo.js`、`scripts/output-verdict.mjs`、`skills/shared/output-schema.json` 與 `rate-limit.js`（改了其中任何一個都要重新建置與部署），輸出單一檔案 `backend/dist/worker.js`（已列入 `.gitignore`）。
+- `../scripts/build-worker.mjs`：把 `skills/shared/core-prompt.md` 的提示詞區塊嵌入模板，並內嵌模板 import 的 `access.js`、`usage.js`、`data-protection.js`、`assets/scope-gate.js`、`assets/demo.js`、`scripts/output-verdict.mjs`、`skills/shared/output-schema.json` 與 `rate-limit.js`（改了其中任何一個都要重新建置與部署），輸出單一檔案 `backend/dist/worker.js`（已列入 `.gitignore`）。
 - `.env.example`：需要設定的變數清單（**不要**建立含真實值的 `.env` 並提交）。
+## 部署（Cloudflare Workers）
 
+正式部署請使用 [wrangler.example.toml](wrangler.example.toml) 作為範本，置於 backend 目錄。保留 `USAGE_LEDGER` 繫結、`UsageLedger` 類別及既有遷移歷程。相同預算的入口須共用同一命名空間與固定物件名稱 analysis-v1。首次部署使用 SQLite 類別遷移。已部署的 Worker 需合併現有設定，勿刪除或重新建立帳本。
+
+管理者須設定內部路由與網域、供應商、模型、服務授權、外傳政策、用量政策及金鑰。以 Wrangler 的 secret put 管理敏感設定。核准前不要設定 `TRANSFER_APPROVAL`。服務更新後須重新預覽，先用合成資料驗證權限、429、503、核銷與重送拒絕。舊的 `APPROVED_TRANSFER_SHA256` 已失效。復原時先關閉正式入口，保留帳本並停止簽發核准。
+
+以下指令只適用於示範環境，示範也須另外設定已審核合成資料的 `SYNTHETIC_SHA256`。
 ## 部署（Cloudflare Workers）
 
 ```bash
@@ -52,7 +59,7 @@ wrangler deploy dist/worker.js --name pea-proxy --compatibility-date 2026-01-01 
 
 `MODEL`、`PROVIDER_API_KEY`、`ALLOWED_ORIGIN` 是必填，少一個 Worker 就對所有請求回 500。`PROVIDER` 預設 `openai`；`MAX_OUTPUT_TOKENS`（預設 8000）與 `UPSTREAM_TIMEOUT_MS`（毫秒，預設 60000）是選用，上面寫出預設值方便調整，不需要時可以拿掉。
 
-`MODEL` 請以各供應商官方模型列表為準；本專案未在真實模型上驗證代理（列為待驗證）。速率限制只在單一實例的記憶體裡，僅為示範；正式使用前要補的項目見上面「不可直接上線」。
+`MODEL` 請以各供應商官方模型列表為準。代理尚未在正式環境連線至真實模型進行驗收。
 
 ## 服務身分與權限
 
@@ -74,7 +81,7 @@ wrangler deploy dist/worker.js --name pea-proxy --compatibility-date 2026-01-01 
 | --- | --- | --- |
 | demo | 已核准合成資料分析 | references 可用空陣列 |
 | preview | 正式預覽 | 必須逐字符合 references 的一項 |
-| analyze | 已核准的正式分析 | 同上，另核對管理者設定的批次摘要 |
+| analyze | 已核准的正式分析 | 同上，另核對一次性核准及用量額度 |
 
 三項權限分開授予，彼此不繼承。正式模式以 `bundle.scope.authorized_scope.authorization_reference` 比對。文件編號由請求提供，仍須由管理者驗證文件與資料的真實性。建議分開預覽與執行服務。服務無法透過請求修改外傳政策或核准摘要。
 

@@ -98,7 +98,7 @@ class DeepSeekAdapter:
         return self._client
 
     def send(self, messages, stage, args, json_mode):
-        client = self._connect()
+        client = analysis_workflow.single_attempt(self._connect(), args)
         kwargs = dict(model=args.model, messages=messages, max_tokens=args.max_tokens,
                       temperature=0.2 if stage == "report" else 0.0)
         if json_mode:
@@ -106,12 +106,13 @@ class DeepSeekAdapter:
         try:
             reply = client.chat.completions.create(**kwargs)
         except Exception as exc:  # noqa: BLE001 — 端點拒絕 response_format 時退回純提示詞模式，重試一次
-            if not json_mode:
+            if hasattr(args, "ledger") or not json_mode:
                 raise
             print(f"[警告] JSON Output 模式被端點拒絕（{type(exc).__name__}: {exc}）；改以提示詞要求純 JSON 重試一次。",
                   file=sys.stderr)
             kwargs.pop("response_format")
             reply = client.chat.completions.create(**kwargs)
+        analysis_workflow.record_usage(args, stage, reply)
         analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
         return reply.choices[0].message.content or ""
 

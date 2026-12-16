@@ -1,0 +1,29 @@
+{
+  "version": "v1",
+  "organization": "org",
+  "ip_minute": 60,
+  "service_minute": 60,
+  "org_minute": 100,
+  "global_minute": 200,
+  "service_day": 100,
+  "concurrent": 2,
+  "input_limit": 100000,
+  "output_limit": 8000,
+  "warn_percent": 80,
+  "day_budget": 20000000,
+  "month_budget": 100000000,
+  "prices": [
+    {
+      "provider": "openai",
+      "model": "test-model",
+      "input": 1,
+      "output": 3
+    },
+    {
+      "provider": "fake",
+      "model": "fake-1",
+      "input": 1,
+      "output": 3
+    }
+  ]
+}
