@@ -6,7 +6,9 @@
 
   /** 是 %cI 的格式，而且是真的日期與時刻：Date 會把 2 月 30 日、24:00 進位成別的時間，所以換算回字串要和原文一致。 */
   function isCommitTime(iso) {
-    const m = COMMIT_TIME.exec(iso);
+    if (typeof iso !== 'string') return false;
+    // Git 的 %cI 可能以 Z 或 +00:00 表示 UTC。
+    const m = COMMIT_TIME.exec(iso.replace(/Z$/, '+00:00'));
     if (!m) return false;
     const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map(Number);
     return new Date(Date.UTC(y, mo - 1, d, h, mi, s)).toISOString().slice(0, 19) === iso.slice(0, 19) && oh <= 14 && om < 60;
