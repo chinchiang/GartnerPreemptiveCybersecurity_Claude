@@ -390,15 +390,20 @@
     const data = D.caseData;
     if (!data) { el.innerHTML = '<p>缺少案例資料。</p>'; return; }
     const params = JSON.parse(JSON.stringify(window.DEMO.DEFAULTS));
+    // 未提供的檔案不得在重設時重新啟用。
+    const auth = data.scope?.authorized_scope;
+    const optional = { identities: 'identities', controls: 'controls', exposures: 'exposures',
+      threatIntel: 'threatIntel', misconfig: 'misconfigurations', topology: 'topology' };
+    for (const [toggle, key] of Object.entries(optional)) params.inputs[toggle] = data[key] != null;
     const WEIGHT_LABEL = { exposure: '外部曝露', exploit: '利用可能性', identity: '身分弱點', control: '控制缺口', intel: '威脅情資', impact: '業務影響' };
     el.innerHTML = `
-      ${heading('/case', '案例互動展示：Northwind Precision <span class="small">合成資料</span>')}
+      ${heading('/case', '案例互動展示：' + esc(typeof data.scope?.organization === 'string' ? data.scope.organization.replace(/（虛構）$/, '') : '未提供組織') + ' <span class="small">合成資料</span>')}
       <div class="callout danger"><strong>示範規則與限制：</strong>本頁所有資料皆為<strong>合成</strong>（公司、主機、帳號、弱點編號 <code>SYN-*</code>、威脅行為者皆虛構）。評分規則是本專案為了展示「輸入如何影響輸出」而設計的簡化規則，<strong>不是 Gartner 的公式，也不是任何真實風險模型</strong>。輸出僅為「假設」，未經任何實際驗證；真實環境必須經授權的安全驗證與人工審查。</div>
       <div class="two-col">
         <div>
           <div class="card">
             <h2 class="case-title">1. 輸入資料（可切換以觀察影響）</h2>
-            <div id="input-toggles">${[['exposures', '外部曝險（EASM）'], ['epss', 'EPSS／KEV 利用可能性'], ['identities', '身分與權限'], ['misconfig', '設定基準偏差'], ['controls', '既有控制措施'], ['threatIntel', '威脅情資'], ['topology', '網路拓樸／信任關係（攻擊路徑）']].map(([k, l]) => `<label class="checkbox-row"><input type="checkbox" data-input="${k}" checked> ${l}</label>`).join('')}</div>
+            <div id="input-toggles">${[['exposures', '外部曝險（EASM）'], ['epss', 'EPSS／KEV 利用可能性'], ['identities', '身分與權限'], ['misconfig', '設定基準偏差'], ['controls', '既有控制措施'], ['threatIntel', '威脅情資'], ['topology', '網路拓樸／信任關係（攻擊路徑）']].map(([k, l]) => `<label class="checkbox-row"><input type="checkbox" data-input="${k}" ${params.inputs[k] ? 'checked' : 'disabled'}> ${l}</label>`).join('')}</div>
             <div class="range-row"><label for="inv">資產清冊完整度</label><input type="range" id="inv" min="30" max="100" step="10" value="100"><span id="inv-v">100%</span></div>
             <label class="checkbox-row">風險胃納 <select id="appetite"><option value="strict">嚴格</option><option value="balanced" selected>平衡</option><option value="tolerant">寬鬆</option></select></label>
             <details><summary>權重（進階）</summary>${Object.keys(params.weights).map(k => `<div class="range-row"><label for="w-${k}">${WEIGHT_LABEL[k]}</label><input type="range" id="w-${k}" data-weight="${k}" min="0" max="2" step="0.1" value="${params.weights[k]}"><span id="w-${k}-v">${params.weights[k]}</span></div>`).join('')}</details>
@@ -408,7 +413,7 @@
         </div>
         <aside>
           <div class="card"><strong>輸入資料檔</strong><div class="doc-toc">${['assets.csv', 'vulnerabilities.csv', 'identities.csv', 'misconfigurations.csv', 'controls.json', 'threat-intel.json', 'topology.json', 'exposures.json', 'scope.json'].map(f => `<a href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/examples/synthetic-org/${f}" target="_blank" rel="noopener">${f}</a>`).join('')}</div>
-          <p class="small">授權範圍：${esc(data.scope.authorized_scope.authorization_reference)}；主動測試授權：<strong>${data.scope.authorized_scope.active_testing_authorized ? '是' : '否'}</strong>；外部掃描授權：<strong>${data.scope.authorized_scope.external_scanning_authorized ? '是' : '否'}</strong>；管理摘要遮罩識別資訊：<strong>${data.scope.reporting?.mask_identifiers === false ? '否' : '是（預設）'}</strong></p></div>
+          <p class="small">授權範圍：${esc(auth?.authorization_reference || '未提供')}；主動測試授權：<strong>${auth?.active_testing_authorized === true ? '是' : '否'}</strong>；外部掃描授權：<strong>${auth?.external_scanning_authorized === true ? '是' : '否'}</strong>；管理摘要遮罩識別資訊：<strong>${data.scope?.reporting?.mask_identifiers === false ? '否' : '是（預設）'}</strong></p></div>
           <div class="card" id="rules-card"><strong>示範規則摘要</strong><p class="small">${window.DEMO.rulesSummary().map(esc).join('<br>')}</p></div>
         </aside>
       </div>
@@ -419,7 +424,13 @@
     // 資產名稱：讀 analyze() 結果裡正規化過的資產（R.rows，#262），清單裡有 null 時不出錯
     const assetName = (R) => (id) => R.rows.assets.find(a => a.asset_id === id)?.name || id;
     function draw() {
-      const R = window.DEMO.analyze(data, params); last = R;
+      const R = window.DEMO.analyze(data, params);
+      last = R.refused ? null : R;
+      $('#dl-json').disabled = $('#copy-md').disabled = !!R.refused;
+      if (R.refused) {
+        $('#case-output').innerHTML = `<p role="alert" class="callout danger">${esc(R.reason)}</p>`;
+        return;
+      }
       $('#case-output').innerHTML = `
         ${R.missingSummary.length ? `<div class="callout warn"><strong>資料缺漏影響：</strong>${R.missingSummary.map(esc).join('；')}。資料齊備程度已相應下修，輸出應視為「初步」。</div>` : '<div class="callout ok">所有輸入類別皆提供；仍須人工審查與授權驗證。</div>'}
         <div class="card"><h2 class="card-h">2. 曝險優先序（輸出 O1）</h2>
@@ -462,13 +473,13 @@
     $$('[data-weight]', el).forEach(r => r.addEventListener('input', () => { setParamsFromUI(); draw(); }));
     $('#reset').addEventListener('click', () => {
       const def = window.DEMO.DEFAULTS;
-      $$('[data-input]', el).forEach(c => { c.checked = true; });
+      $$('[data-input]', el).forEach(c => { c.checked = !c.disabled; });
       $('#inv').value = def.inventoryCompleteness; $('#appetite').value = def.riskAppetite;
       $$('[data-weight]', el).forEach(r => { r.value = def.weights[r.dataset.weight]; });
       setParamsFromUI(); draw(); toast('已重設為預設參數');
     });
-    $('#dl-json').addEventListener('click', () => download('preemptive-analysis-output.json', JSON.stringify(window.DEMO.toSchema(last, data, 'demo-engine (website) / skill 1.0.0'), null, 2), 'application/json'));
-    $('#copy-md').addEventListener('click', () => copyText(reportMd(last)));
+    $('#dl-json').addEventListener('click', () => last && download('preemptive-analysis-output.json', JSON.stringify(window.DEMO.toSchema(last, data, 'demo-engine (website) / skill 1.0.0'), null, 2), 'application/json'));
+    $('#copy-md').addEventListener('click', () => last && copyText(reportMd(last)));
     draw();
   }
 

@@ -11,6 +11,8 @@ import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { isDeepStrictEqual } from 'node:util';
+import { scenarios, runScenario } from './scenarios.mjs';
 import { stampLastUpdated } from './stamp-last-updated.mjs';
 import { runVerification } from './verification-run.mjs';
 import { STAMPED_AT } from './website-server.mjs';
@@ -255,6 +257,27 @@ const SCENARIOS = [
     const clip2 = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
     ok('案例：複製報告 Markdown', clip2.includes('先制型曝險分析報告'));
     await shot(page, 'case-interactive', { fullPage: true });
+  } },
+  { name: '多情境驗收', run: async ({ open, ok }) => {
+    const page = await open('#/case', { ...DESK, downloads: true });
+    for (const spec of scenarios) {
+      const { data, report } = runScenario(spec);
+      // 在隔離瀏覽器內只替換本機合成資料，走實際頁面、重設及 JSON 下載。
+      await page.route('**/data/case.js', route => route.fulfill({
+        contentType: 'application/javascript', body: 'window.CASE_DATA = ' + JSON.stringify(data) + ';'
+      }), { times: 1 });
+      await page.reload();
+      await page.click('#reset', { timeout: 5000 });
+      if (report.refused) {
+        ok(spec.label + '：中止分析與匯出', await page.isVisible('#case-output [role=alert]') &&
+          await page.isDisabled('#dl-json') && await page.isDisabled('#copy-md') && !(await page.locator('#case-output table').count()));
+        continue;
+      }
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
+      const output = JSON.parse(readFileSync(await download.path(), 'utf8'));
+      report.meta.generated_by = 'demo-engine (website) / skill 1.0.0';
+      ok(spec.label + '：網頁下載與驗收結果一致', isDeepStrictEqual(output, JSON.parse(JSON.stringify(report))));
+    }
   } },
   { name: '來源頁', run: async ({ open, ok }) => {
     // 篩選與連結格式
