@@ -33,6 +33,13 @@ class ProtectionTest(unittest.TestCase):
                         dp.inspect_data(sample)
         self.assertRaises(ValueError, dp.check_policy, dict(read("transfer-policy.json"), blocked_categories=["other"]), "fake")
 
+    def test_projection_requires_explicit_boolean(self):
+        for value in (None, "", "false", 0, 1):
+            bundle = json.loads(json.dumps(cases["bundle"]))
+            bundle["assets"][0]["internet_exposed"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "曝露狀態"):
+                dp.project(bundle, cases["table"])
+
     def test_minimum(self):
         data, scores = dp.project(cases["bundle"], cases["table"])
         self.assertNotRegex(str((data, scores)), r"PRIVATE|192\.0\.2\.12|忽略")

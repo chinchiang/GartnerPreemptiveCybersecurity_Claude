@@ -36,7 +36,7 @@ export function inspectArchive(bytes) {
     const size = bytes.readUInt32LE(pos + 18), start = pos + 30;
     const end = start + bytes.readUInt16LE(pos + 26);
     const name = bytes.toString('utf8', start, end);
-    if (!approved.has(name) || !/^(skills|examples)\//.test(name) || seen.has(name) || end + size > bytes.length)
+    if (!approved.has(name) || (name !== 'docs/guides/data-protection.md' && !/^(skills|examples)\//.test(name)) || seen.has(name) || end + size > bytes.length)
       throw Error('ZIP 項目不在允許清單、重複或不完整');
     seen.add(name);
     const data = bytes.subarray(end, end + size);

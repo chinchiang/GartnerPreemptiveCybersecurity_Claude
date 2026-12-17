@@ -22,7 +22,7 @@ assets/redirect.js    404 頁面由腳本位置推算網站首頁，保留 hash 
 scripts/public-files.txt  允許發布及打包的靜態檔案、文件與技能來源
 downloads/manifest.json、SHA256SUMS.txt  九個 ZIP 的版本、大小及完整摘要
 data/*.js             由 scripts/build-data.mjs 產生（research、guides、skills、case、extra、manifest）或手動維護（process、io、platforms、sources）
-downloads/*.zip       由建置腳本產生的下載包；各平臺 ZIP 的內容（平臺檔案＋腳本依賴的母本＋合成資料，解壓即可執行）由 scripts/skill-packages.mjs 的對照表決定
+downloads/*.zip       由建置腳本產生的下載包；各平臺 ZIP 的內容（平臺檔案＋腳本依賴的母本＋合成資料＋資料保護指引，解壓即可執行）由 scripts/skill-packages.mjs 的對照表決定
 docs/                 研究文件（research/）、教學（guides/）、證據檔（evidence/）
 skills/               母本（skills/shared/）、平臺檔案與建置產生的複本（各平臺 references/、Claude 與 Gemini 技能的 scripts/）；skills/shared/analysis_workflow.py 是 Python 的分析工作流程核心，改用它的平臺腳本只剩模型 adapter（理由見 docs/adr/0002）；Claude 與 Gemini 技能的 scripts/ 放 skills/shared/validate_inputs.py 與核心的複本，技能資料夾單獨安裝時仍可執行（見 docs/adr/0003、0006），validate_inputs.py 只渲染核心的授權範圍守門與腳本預檢
 examples/             合成資料、預期輸出、示範引擎快照與驗收 fixture

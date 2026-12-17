@@ -31,7 +31,7 @@
   輸出 schema 驗證失敗、內容不一致或跟分數表不符即中止；合成案例的業務驗收另交給 scripts/check-acceptance.mjs
 
 安全邊界
-  不啟用任何工具（無 web search、無 code interpreter、無 function calling）；所有輸入以文字送出。
+  不啟用任何工具（無 web search、無 code interpreter、無 function calling）；示範限核准合成檔，正式模式僅傳送去識別化後的必要欄位。
   資料會離開本機，送到 OpenAI API；請先確認組織政策。
   本腳本只做「資料整理 → 呼叫語言模型 → 存檔」；不掃描、不探測、不變更任何系統。
   授權範圍（scope.json）缺少或不合格時，在呼叫 API 之前中止。

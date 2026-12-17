@@ -36,6 +36,10 @@ test('發布清單逐一核對九包大小與 SHA-256，子目錄路徑正確，
   assert.equal(sums.length, 9);
   for (const p of list.packages) {
     const zip = read('downloads/' + p.name);
+    if (p.name.startsWith('skills-')) {
+      assert.ok(zip.includes(Buffer.from('docs/guides/data-protection.md')), p.name);
+      assert.ok(zip.includes(Buffer.from('CSV 欄位與正式評分')), p.name);
+    }
     assert.equal(p.bytes, zip.length);
     assert.equal(p.sha256, createHash('sha256').update(zip).digest('hex'));
     assert.ok(sums.includes(p.sha256 + '  ' + p.name));

@@ -4,6 +4,8 @@ order: 70
 platform: gemini
 ---
 
+> **資料保護**　聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。企業資料請先在受控本機使用 `--production --dry-run`，外傳須經獨立核准，僅由正式 API 腳本傳送去識別化後的必要欄位。
+
 ## 1. 用途、適用情境及能力限制
 
 **用途**：在 Google 的 Antigravity（App、CLI、IDE）或 Gemini CLI 裡，以 Agent Skill 執行「先制型曝險分析」；或以 API 腳本呼叫 Gemini 模型自動產出報告與 JSON。

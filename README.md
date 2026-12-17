@@ -39,6 +39,8 @@ downloads/                        建置產生的 ZIP 下載包
 
 [資料保護與安全使用](https://chinchiang.github.io/GartnerPreemptiveCybersecurity_Claude/#/data-protection)提供九個 ZIP 的 SHA-256 核對方式。離線預覽不開啟帳本、不清除報告，也不消耗核准及預算。
 
+八個技能 ZIP 均附 `docs/guides/data-protection.md`。聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。正式評分前請檢查必填欄位，布林值使用 true 或 false（忽略大小寫及前後空白）。
+
 **外傳前請先閱讀[資料保護指引](docs/guides/data-protection.md)。** 示範連線限核准合成檔。企業資料請用 `--production --dry-run` 預覽，外傳另須獨立政策與本批確認碼。限制外傳的資料請留在本機。
 
 所有 API 腳本都支援 `--dry-run`（不需 API 金鑰）。金鑰一律以環境變數提供，儲存庫不含任何金鑰或真實資料。

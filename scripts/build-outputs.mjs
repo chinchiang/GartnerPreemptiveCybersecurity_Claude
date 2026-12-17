@@ -24,7 +24,7 @@ const DEPLOYMENT_GUIDE = 'docs/guides/deployment.md';
 const SCRIPT_FILE = /^scripts\/[^/]+\.mjs$/;
 
 // 合成資料的 CSV：第一列是標頭；true／false 轉成布林，整數與小數轉成數字
-function parseCSV(text) {
+function parseCSV(text, schema, category) {
   const rows = [];
   let row = [], field = '', inQ = false;
   for (let i = 0; i < text.length; i++) {
@@ -40,12 +40,30 @@ function parseCSV(text) {
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }
   const [header, ...body] = rows.filter(r => r.length > 1 || (r[0] || '').trim());
-  return body.map(r => Object.fromEntries(header.map((h, i) => {
-    let v = r[i] ?? '';
-    if (v === 'true') v = true; else if (v === 'false') v = false;
-    else if (v !== '' && !isNaN(Number(v)) && /^-?\d+(\.\d+)?$/.test(v)) v = Number(v);
-    return [h, v];
-  })));
+  const { required = [], properties = {} } = schema[category]?.items ?? {};
+  if (inQ || !header || (required.length && !body.length) || header.some(h => !h.trim()) || new Set(header).size !== header.length ||
+      required.some(k => !header.includes(k))) throw Error(category + ' CSV 欄位不完整或重複');
+  return body.map(r => {
+    if (r.length > header.length) throw Error(category + ' CSV 資料列多出欄位');
+    return Object.fromEntries(header.map((h, i) => {
+      let v = r[i] ?? '';
+      const rule = properties[({ kev_sim: 'kev', epss_sim: 'epss' })[h] ?? h];
+      const flag = v.trim().toLowerCase();
+      const numeric = /^-?[0-9]+(\.[0-9]+)?$/.test(v);
+      if ((!flag && required.includes(h)) ||
+          (flag && rule?.type === 'boolean' && !['true', 'false'].includes(flag)) ||
+          (flag && ['integer', 'number'].includes(rule?.type) &&
+            (!numeric || !Number.isFinite(Number(v)) || (rule.type === 'integer' && v.includes('.')) ||
+              Number(v) < rule.minimum || Number(v) > rule.maximum))) {
+        throw Error(category + ' CSV 欄位值不合格：' + h);
+      }
+      if (rule?.type !== 'string') {
+        if (flag === 'true' || flag === 'false') v = flag === 'true';
+        else if (numeric) v = Number(v);
+      }
+      return [h, v];
+    }));
+  });
 }
 const jsExport = (name, obj) => `// 由 scripts/build-data.mjs 自動產生，請勿手動編輯。\nwindow.${name} = ${JSON.stringify(obj, null, 1)};\n`;
 const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -105,11 +123,12 @@ export function buildOutputs(files) {
              content: f.content, ...(fm && { bodyStart: fm.bodyStart }) };
   });
   const exampleText = (name) => required(`examples/synthetic-org/${name}`);
+  const schema = JSON.parse(required('skills/shared/input-schema.json')).properties;
   const caseData = {
-    assets: parseCSV(exampleText('assets.csv')),
-    vulnerabilities: parseCSV(exampleText('vulnerabilities.csv')),
-    identities: parseCSV(exampleText('identities.csv')),
-    misconfigurations: parseCSV(exampleText('misconfigurations.csv')),
+    assets: parseCSV(exampleText('assets.csv'), schema, 'assets'),
+    vulnerabilities: parseCSV(exampleText('vulnerabilities.csv'), schema, 'vulnerabilities'),
+    identities: parseCSV(exampleText('identities.csv'), schema, 'identities'),
+    misconfigurations: parseCSV(exampleText('misconfigurations.csv'), schema, 'misconfigurations'),
     controls: JSON.parse(exampleText('controls.json')),
     threatIntel: JSON.parse(exampleText('threat-intel.json')),
     topology: JSON.parse(exampleText('topology.json')),
@@ -135,7 +154,9 @@ export function buildOutputs(files) {
   const exampleFiles = under(files, 'examples/synthetic-org');
   // 每個技能包 ZIP 的內容由技能包組裝器決定：平臺自己的檔案＋腳本依賴的母本＋合成資料，解壓後即可執行
   const platforms = [...new Set(skillFiles.map(s => s.platform))];
-  const platformZips = platforms.map(p => ({ path: `downloads/skills-${p}.zip`, content: buildZip(packageFiles(p, [...skillFiles, ...exampleFiles]).map(toEntry)) }));
+  const guidePath = 'docs/guides/data-protection.md';
+  const guide = toEntry({ path: guidePath, content: required(guidePath) });
+  const platformZips = platforms.map(p => ({ path: `downloads/skills-${p}.zip`, content: buildZip([...packageFiles(p, [...skillFiles, ...exampleFiles]).map(toEntry), guide]) }));
   const allEntries = [...skillFiles, ...exampleFiles, { path: 'examples/expected-output.md', content: required('examples/expected-output.md') }].map(toEntry);
 
   // 內容指紋取代「建置時間」：同一份來源內容永遠產生同一個 manifest，
@@ -143,7 +164,7 @@ export function buildOutputs(files) {
   // 實際部署時間請看 GitHub Actions 的執行紀錄。
   const contentHash = createHash('sha256').update(JSON.stringify({ research, guides, skillFiles, caseData })).digest('hex').slice(0, 12);
   const archives = [...platformZips,
-    { path: 'downloads/skills-all-platforms.zip', content: buildZip(allEntries) },
+    { path: 'downloads/skills-all-platforms.zip', content: buildZip([...allEntries, guide]) },
     { path: 'downloads/synthetic-example-data.zip', content: buildZip(exampleFiles.map(toEntry)) }];
   const packages = archives.map(({ path, content }) => ({
     name: posix.basename(path), bytes: content.length, sha256: createHash('sha256').update(content).digest('hex')

@@ -163,7 +163,9 @@ def project(bundle, scores):
     def asset_rows():
         for a in assets:
             key = ids[a["asset_id"]]
-            yield {"asset_id": key, "name": "Host-" + key, "internet_exposed": a.get("internet_exposed") is True}
+            if type(a.get("internet_exposed")) is not bool:
+                raise ValueError("對外曝露狀態不明")
+            yield {"asset_id": key, "name": "Host-" + key, "internet_exposed": a["internet_exposed"]}
 
     rows = []
     for v in bundle.get("vulnerabilities", []):

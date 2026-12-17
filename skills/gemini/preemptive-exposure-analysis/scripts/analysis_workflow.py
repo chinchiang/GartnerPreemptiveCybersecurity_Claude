@@ -216,16 +216,16 @@ class Inputs:
     files: list = field(default_factory=list)      # [{name, category, label, raw, data, records}]，會送進提示詞
     missing: list = field(default_factory=list)    # 本次未提供的輸入（含 --exclude 與無法解析者）
     unparsable: dict = field(default_factory=dict)  # 無法解析的檔案：{檔名: 錯誤訊息}（也列在 missing）
-    findings: list = field(default_factory=list)   # 預檢發現 [PreflightFinding]：只警告、不中止
+    findings: list = field(default_factory=list)   # 預檢發現 [PreflightFinding]：正式模式拒絕必要問題
 
 
 def _parse(name: str, raw: str):
     """回傳 (資料, 欄位標頭)。CSV 的資料是列（dict 清單）、欄位標頭是第一列；JSON 沒有欄位標頭。
     無法解析時丟出 ValueError。"""
     if name.endswith(".csv"):
-        reader = csv.DictReader(io.StringIO(raw))
-        rows = list(reader)
-        return rows, list(reader.fieldnames or [])
+        reader = csv.DictReader(io.StringIO(raw), strict=True)
+        header = reader.fieldnames or []
+        return list(reader), header
     return json.loads(raw), None
 
 
@@ -301,6 +301,7 @@ class PreflightKind:
     OUT_OF_SCOPE_ASSET = "out_of_scope_asset"  # 範圍外資產；detail＝asset_id 清單
     EXCLUDED_ASSET = "excluded_asset"  # 排除清單覆蓋允許清單的資產（排除優先）；detail＝asset_id 清單
     INVALID_EXCLUDED_ASSETS = "invalid_excluded_assets"  # scope 的 excluded_assets 不是字串陣列，排除清單未生效
+    INVALID_CSV = "invalid_csv"  # 必填值空白或評分欄位型別錯誤
     INVALID_VALUE = "invalid_value"  # 數值欄位不是數字
     OUT_OF_RANGE = "out_of_range"  # 數值超出範圍
     DANGLING_REFERENCE = "dangling_reference"  # 指向不存在資產的參照
@@ -342,9 +343,7 @@ def script_preflight(inputs: Inputs, input_schema: dict) -> list:
     任何一列資料缺值或型別不對，都只會變成預檢發現，不會讓腳本預檢本身失敗。
 
     嚴重度放在這裡、而不是交給各渲染端：哪一種問題該擋下分析是規則，不是呈現方式，只能有一份。
-    但它只給 Claude 與 Gemini 技能的 validate_inputs.py 用（依它決定結束碼）；五支 api-workflow.py 刻意不看嚴重度——
-    腳本預檢只警告、不阻擋分析，授權範圍以外的問題都交給模型寫進資料品質章節並下修資料齊備程度（#59）。
-    核心提示詞對缺必要輸入的指示與此一致：不等待回覆，直接降級並標示限制（#147）。"""
+    正式模式與獨立驗證器共用必要問題。示範預覽仍可顯示原始腳本預檢結果。"""
     loaded = {f["name"]: f for f in inputs.files}
     return (_required_file_findings(loaded) + _schema_field_findings(inputs.files, input_schema) + _shape_findings(loaded)
             + _integrity_findings(inputs) + _file_status_findings(inputs, input_schema))
@@ -377,8 +376,38 @@ def required_columns(category: str, input_schema: dict) -> list:
     return node.get("items", {}).get("required", []) if node.get("type") == "array" else []
 
 
+def _csv_boolean(value):
+    if isinstance(value, str):
+        return {"true": True, "false": False}.get(value.strip().lower())
+    return None
+
+
+def _invalid_csv_columns(rows, columns, required, properties):
+    """只回傳規格中的欄名，不把不可信的儲存格內容寫進正式模式錯誤訊息。"""
+    invalid = set()
+    for key in columns:
+        rule = properties.get({"kev_sim": "kev", "epss_sim": "epss"}.get(key, key), {})
+        kind = rule.get("type")
+        for row in rows:
+            value = row.get(key)
+            if value is None or not value.strip():
+                bad = key in required
+            elif kind == "boolean":
+                bad = _csv_boolean(value) is None
+            elif kind in ("integer", "number"):
+                bad = (not _CSV_NUMBER.fullmatch(value) or (kind == "integer" and "." in value)
+                       or not _in_range(value, rule.get("minimum", -math.inf), rule.get("maximum", math.inf))
+                       or not math.isfinite(float(value)))
+            else:
+                bad = False
+            if bad:
+                invalid.add(key)
+                break
+    return sorted(invalid)
+
+
 def _schema_field_findings(files: list, input_schema: dict) -> list:
-    """input-schema.json 的必填欄位：CSV 看欄位標頭，JSON 清單看每一筆，JSON 物件看物件本身與其中清單的每一筆。"""
+    """input-schema.json 的必填欄位：CSV 看欄位標頭與儲存格，JSON 清單看每一筆，JSON 物件看物件本身與其中清單的每一筆。"""
     findings = []
     for f in files:
         node = input_schema["properties"].get(f["category"], {})
@@ -392,6 +421,15 @@ def _schema_field_findings(files: list, input_schema: dict) -> list:
                 if absent:
                     findings.append(PreflightFinding(name, PreflightKind.MISSING_COLUMNS, _file_severity(name),
                                                      f"缺少必填欄位 {', '.join(absent)}", absent))
+                columns = f["columns"]
+                if (len(columns) != len(set(columns)) or any(not k.strip() for k in columns)
+                        or any(None in row for row in data)):
+                    findings.append(PreflightFinding(name, PreflightKind.INVALID_CSV, _file_severity(name),
+                                                     "CSV 欄名重複、空白或資料列多出欄位"))
+                invalid = _invalid_csv_columns(data, columns, required, node["items"]["properties"])
+                if invalid:
+                    findings.append(PreflightFinding(name, PreflightKind.INVALID_CSV, _file_severity(name),
+                                                     "欄位空白、型別或範圍錯誤：" + "、".join(invalid), invalid))
             elif isinstance(data, list):
                 bad = sum(1 for r in data if not isinstance(r, dict) or any(k not in r for k in required))
                 if required and bad:
@@ -1324,7 +1362,7 @@ def load_scoring_rules(path: Path | None = None) -> dict:
 # ---------------------------------------------------------------------------
 
 _UNDEFINED = object()   # JS 的 undefined：欄位不存在（跟 JSON 的 null 不同）
-_CSV_NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
+_CSV_NUMBER = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 
 
 def round1(value: float) -> float:
@@ -1368,12 +1406,13 @@ def _is_js_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _csv_value(text: str):
+def _csv_value(text: str, key: str):
     """建置的 parseCSV 對合成資料的轉換規則：true／false 轉布林，整數與小數轉數字，其餘照原字串。"""
-    if text == "true":
-        return True
-    if text == "false":
-        return False
+    if key in ("internet_exposed", "kev", "kev_sim", "exploit_public", "patch_available", "mfa_enabled"):
+        flag = _csv_boolean(text)
+        return flag if flag is not None else text
+    if key not in ("business_criticality", "cvss_base", "epss", "epss_sim", "last_login_days"):
+        return text
     if text != "" and _CSV_NUMBER.match(text):
         return float(text) if "." in text else int(text)
     return text
@@ -1386,7 +1425,7 @@ def scoring_input_bundle(inputs: Inputs) -> dict:
     for f in scoped_files(inputs):
         value = f["data"]
         if f["name"].endswith(".csv"):
-            value = [{k: _csv_value(v) if isinstance(v, str) and k not in ("asset_id", "name", "finding_id", "vuln_id") else v for k, v in row.items()} for row in value]
+            value = [{k: _csv_value(v, k) if isinstance(v, str) else v for k, v in row.items()} for row in value]
         bundle[f["category"]] = value
     return bundle
 
@@ -1601,7 +1640,13 @@ def score_table(bundle: dict, rules: dict) -> dict | None:
 
 def precomputed_scores(inputs: Inputs, rules: dict) -> dict | None:
     """API 路徑放進第 1 段提示詞的分數表：授權範圍篩選後的輸入（scoring_input_bundle）的 score_table。"""
-    return score_table(scoring_input_bundle(inputs), rules)
+    return _checked_scores(inputs, scoring_input_bundle(inputs), rules)
+
+
+def _checked_scores(inputs, bundle, rules):
+    # 示範保留原有的逐筆計分診斷，但必要問題未解除前不提供分數表。
+    scores = score_table(bundle, rules)
+    return None if any(f.severity == PROBLEM for f in inputs.findings) else scores
 
 
 def _read_shared(name: str) -> str:
@@ -1669,6 +1714,11 @@ def _execute(adapter, args, audit):
             stage = "policy"
             if inputs.unparsable:
                 raise Abort("[中止] 正式模式不接受無法解析的檔案")
+            for finding in inputs.findings:
+                if finding.severity == PROBLEM:
+                    raise Abort(f"[中止] {finding.file}：{finding.message}，正式評分前請先修正")
+                if finding.severity == WARNING:
+                    print(f"[警告] {finding.file} 資料不完整，請檢查建議欄位", file=sys.stderr)
             policy = json.loads(args.transfer_policy.read_text(encoding="utf-8-sig")) if args.transfer_policy else {}
             if args.transfer_policy or not args.dry_run:
                 check_policy(policy, adapter.platform)
@@ -1685,7 +1735,7 @@ def _execute(adapter, args, audit):
         rules = load_scoring_rules()
         bundle = scoring_input_bundle(inputs)
         try:
-            scores = score_table(bundle, rules)
+            scores = _checked_scores(inputs, bundle, rules)
         except Exception as exc:  # noqa: BLE001 — 腳本預檢只警告的輸入（形狀不對、非數值）可能讓評分失敗：不附分數表，照常交給模型
             if args.production:
                 raise Abort("[中止] 無法核對分數，請先修正輸入") from exc
