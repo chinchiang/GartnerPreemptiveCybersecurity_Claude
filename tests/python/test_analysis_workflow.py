@@ -971,6 +971,8 @@ class WorkflowRunTest(unittest.TestCase):
             self.assertEqual((code, len(adapter.calls)), (1, 1))
             self.assertNotIn("PRIVATE-MARKER", err + out)
         result = copy.deepcopy(VALID_OUTPUT)
+        result["meta"].update(organization=payload["bundle"]["scope"]["organization"],
+                              analysis_date=payload["bundle"]["scope"]["analysis_date"], scope_reference="")
         for block in ["exposure_priorities", "attack_path_hypotheses", "remediation", "validation_plan"]:
             result[block]["items"] = []
         result["exposure_priorities"]["items"] = [
@@ -982,6 +984,10 @@ class WorkflowRunTest(unittest.TestCase):
         result["executive_summary"]["text"] = "依本機計分，待人工核對"
         result["metrics"]["items"] = [dict(name=f"缺漏{i}", value=None, target="待補", next_review="每週")
                                       for i in range(6)]
+        fabricated = FakeAdapter(["# 已發現 CVE-2099-99999", json.dumps(result)])
+        self.assertEqual(approved_run(fabricated)[0], 1)
+        self.assertEqual(len(fabricated.calls), 1)
+        self.assertFalse(self.out.exists())
         for raw in ["無效 JSON", "{}", '{"x":1,"x":2}', "額外文字" + json.dumps(result)]:
             code, out, err = approved_run(FakeAdapter(["# 未核准草稿", raw]))
             self.assertEqual(code, 4, err)

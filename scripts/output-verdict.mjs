@@ -98,10 +98,43 @@ export function scoreTableProblems(output, table) {
   return problems;
 }
 
+// 僅核對可識別的代碼與明確斷言，不以詞彙比對取代人工事實查核。
+export function evidenceProblems(value, bundle) {
+  const allowed = new Set();
+  for (const [list, fields] of [
+    [bundle.assets, ['asset_id']], [bundle.vulnerabilities, ['vuln_id', 'finding_id']],
+    [bundle.controls?.controls, ['control_id']], [bundle.threat_intel?.actors, ['actor_id', 'name']]
+  ]) {
+    if (Array.isArray(list)) for (const row of list) {
+      for (const key of fields) if (typeof row?.[key] === 'string') allowed.add(row[key].toUpperCase());
+    }
+  }
+  const errors = new Set();
+  const stack = [value];
+  while (stack.length) {
+    const item = stack.pop();
+    if (item && typeof item === 'object') {
+      for (const part of Object.values(item)) stack.push(part);
+      continue;
+    }
+    if (typeof item !== 'string') continue;
+    const text = item.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '');
+    for (const [id] of text.matchAll(/(?<![A-Z0-9_-])(?:(?:CVE|SYN)-[0-9]{4}-[0-9]{4,}|[AFKT][0-9]{2,}|SYNTHETIC-(?:GROUP|OT)-[A-Z0-9-]+)(?![A-Z0-9_-])/giu)) {
+      if (!allowed.has(id.toUpperCase())) errors.add('unknown_reference');
+    }
+    if (/https?:\/\/|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]/iu.test(text)) errors.add('unsupported_citation');
+    if (/(?:路徑|阻斷點|控制措施)(?:已|均已|皆已)(?:通過驗證|驗證成功|證實有效|確認可行|實測成功)|已成功(?:入侵|利用漏洞)/u.test(text))
+      errors.add('unverified_evidence');
+  }
+  return [...errors];
+}
+
 // 僅信任送出前保留的篩選結果。模型沒有可用來證明實際驗證的獨立紀錄。
 function sourceProblems(output, table, bundle) {
-  const issues = new Set();
+  const issues = new Set(evidenceProblems(output, bundle));
   const auth = bundle.scope.authorized_scope;
+  if (output.meta.organization !== bundle.scope.organization || output.meta.analysis_date !== bundle.scope.analysis_date ||
+      output.meta.scope_reference !== (auth.authorization_reference ?? '')) issues.add('scope_mismatch');
   const authorized = auth.active_testing_authorized === true && auth.external_scanning_authorized === true;
   const status = authorized ? '已授權' : '尚未授權主動測試';
   const summary = output.executive_summary.text;
@@ -166,7 +199,11 @@ function sourceProblems(output, table, bundle) {
     if (trails.has(trail)) issues.add('duplicate_path');
     trails.add(trail);
     const links = ids.map((to, i) => edges.get(JSON.stringify([i ? ids[i-1] : 'internet', to])));
-    if (path.status !== 'hypothesis') issues.add('unverified_evidence');
+    if (path.status !== 'hypothesis' || path.evidence != null) issues.add('unverified_evidence');
+    const covered = new Set(rows(bundle.controls?.controls)
+      .filter(c => Array.isArray(c.coverage_assets) && c.coverage_assets.some(id => ids.includes(id)))
+      .flatMap(c => [c.name, c.control_id]).filter(nonBlank));
+    if (path.blocking_controls.some(c => !covered.has(c))) issues.add('control_mismatch');
     if (nodes.length < 2 || new Set(nodes).size !== nodes.length || !ids.length || ids.some(n => !n || !assets.has(n)) ||
         aliases.get(path.entry) !== ids[0] || aliases.get(path.target) !== ids.at(-1) ||
         ('entry_id' in path && path.entry_id !== ids[0]) || ('target_id' in path && path.target_id !== ids.at(-1)) ||
@@ -187,8 +224,11 @@ function sourceProblems(output, table, bundle) {
   }
   const count = level => block.items.filter(f => f.priority === level).length;
   const p1 = count('P1'), p2 = count('P2');
-  for (const match of summary.matchAll(/([0-9]+)\s*項\s*(發現|P1(?!\s*\/)|P2)/gu)) {
-    if (Number(match[1]) !== ({ 發現: block.items.length, P1: p1, P2: p2 })[match[2]]) issues.add('summary_mismatch');
+  for (const match of summary.matchAll(/([0-9]+)\s*(?:項|筆)\s*(發現|P[1-4](?![0-9]|\s*\/))/gu)) {
+    if (Number(match[1]) !== (match[2] === '發現' ? block.items.length : count(match[2]))) issues.add('summary_mismatch');
+  }
+  for (const [, label, n] of summary.matchAll(/(P[1-4])\s*(?:共|有|為|:|：)\s*([0-9]+)\s*(?:項|筆)/gu)) {
+    if (Number(n) !== count(label)) issues.add('summary_mismatch');
   }
   const totals = new Map([
     ['P1/P2 發現總數', p1 + '/' + p2],

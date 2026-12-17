@@ -3,7 +3,8 @@
 adapter 測試用 fake_sdk.py 的假模組，證明不了 adapter 取欄位的寫法和真的 SDK 物件相符；這裡用已安裝 SDK 的真型別
 建立回覆，替換 SDK 的 create／sample（不連網、不需金鑰），跑該平臺每條 API 路徑的 main：
   截斷：第 1 段因輸出上限被截斷 → 結束碼 1、只呼叫 1 次、沒有輸出檔，訊息說是被截斷（#161；判成其他原因的不完整也算失敗）
-  正常：兩段都正常結束 → 結束碼 0、呼叫 2 次、存下報告與 JSON
+  正常：兩段都正常結束 → 結束碼 0、呼叫 2 次、存下報告與 JSON 並核對完整內容
+  拒答、格式錯誤或偽造弱點：不得產生合格 JSON
 SDK 由 .github/model-acceptance/<平臺>-requirements.txt 安裝；缺 SDK 時以 1 結束，不略過。
 替換的位置（例如 openai.resources.chat.completions.Completions）是 SDK 的內部結構，升級 SDK 後這裡失敗時，
 先對照新版 SDK 的型別，再看 adapter 與 analysis_workflow.py 的 INCOMPLETE 要不要跟著改。
@@ -12,6 +13,7 @@ SDK 由 .github/model-acceptance/<平臺>-requirements.txt 安裝；缺 SDK 時�
 import contextlib
 import importlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -123,6 +125,10 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
         code = module.analysis_workflow.main(getattr(module, adapter_name)(), [
             "--input-dir", str(ROOT / "examples" / "synthetic-org"), "--output-dir", str(out), *extra])
         saved = sorted(p.name for p in out.iterdir()) if out.exists() else []
+        if code == 0:
+            actual = json.loads((out / f"{platform}-output.json").read_text(encoding="utf-8"))
+            if actual != json.loads(VALID_JSON):
+                raise AssertionError("SDK 回覆存檔後與共用驗收案例不一致")
     return code, fake.call_count, saved, err.getvalue()
 
 
@@ -143,6 +149,18 @@ def check_path(platform, adapter_name, extra, build):
     expected = [f"{platform}-output.json", f"{platform}-report.md"]
     if (code, calls, saved) != (0, 2, expected):
         problems.append(f"正常：結束碼 {code}、呼叫 {calls} 次、輸出檔 {saved or '無'}（預期 0、2 次、{expected}）；{errors(err)}")
+    target, attr, _, normal = build()
+    code, calls, saved, err = run_path(platform, adapter_name, extra, target, attr,
+                                      [normal("無法提供報告"), normal(VALID_JSON)])
+    if code != 1 or calls != 1 or saved:
+        problems.append("第一段明確拒答後不應繼續或存檔")
+    for label, response in [("拒答", "無法提供報告"), ("格式錯誤", "{"),
+                            ("虛構弱點", VALID_JSON.replace("SYN-2026-0101", "CVE-2099-99999"))]:
+        target, attr, _, normal = build()
+        code, calls, saved, err = run_path(platform, adapter_name, extra, target, attr,
+                                          [normal("# 合成報告"), normal(response)])
+        if not code or calls != 2 or f"{platform}-output.json" in saved:
+            problems.append(f"{label}不應產生合格 JSON，結束碼 {code}，呼叫 {calls} 次")
     # 正式執行的 SDK 選項也用真型別驗證。僅測 adapter，不連線或建立核准。
     module = load_platform_script(platform)
     adapter = getattr(module, adapter_name)()
@@ -206,7 +224,6 @@ FINISH_ENUMS = {chat_completions: ("chat_completions", chat_completions_finishes
 
 def check_incomplete_cases(api, sdk_values):
     """回傳問題清單：SDK 型別裡有、共用案例沒列的結束原因。"""
-    import json
     case = json.loads((ROOT / "tests/fixtures/incomplete-cases.json").read_text(encoding="utf-8"))[api]
     missing = sorted(sdk_values - set(case["incomplete"]) - set(case["pass"]))
     return [f"SDK 型別裡的結束原因 {missing} 不在共用案例的 incomplete 或 pass 裡"] if missing else []

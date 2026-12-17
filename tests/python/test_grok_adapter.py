@@ -133,11 +133,14 @@ class GrokAdapterTest(unittest.TestCase):
         self.assertFalse((self.out / "grok-output.json").exists())
         self.assertTrue((self.out / "grok-report.md").exists())
 
-    def test_empty_compat_reply_is_saved_as_empty_report(self):
+    def test_empty_compat_reply_stops_before_second_call(self):
         openai, record = fake_openai([None, VALID_OUTPUT])
         code, out, err = self.run_main("--compat", modules={"openai": openai})
-        self.assertEqual(code, 0, err)
-        self.assertEqual((self.out / "grok-report.md").read_text(encoding="utf-8"), "")
+        self.assertEqual(code, 1, err)
+        self.assertIn("第一段未提供報告", err)
+        self.assertEqual(len(record["calls"]), 1)
+        self.assertFalse((self.out / "grok-report.md").exists())
+        self.assertFalse((self.out / "grok-output.json").exists())
 
     def test_each_mode_gets_its_own_client_on_the_same_adapter(self):
         adapter = self.module.GrokAdapter()
