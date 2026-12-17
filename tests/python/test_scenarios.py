@@ -79,6 +79,10 @@ class Scenarios(unittest.TestCase):
                 scores = aw.precomputed_scores(inputs, aw.load_scoring_rules())
                 self.assertIsNotNone(scores)
                 self.assertIsNone(aw.output_verdict(report, self.output_schema, scores, bundle))
+                if spec["id"] == "missing":
+                    inflated = {**report, "exposure_priorities": {**report["exposure_priorities"], "confidence": "高"}}
+                    verdict = aw.output_verdict(inflated, self.output_schema, scores, bundle)
+                    self.assertIn("confidence_mismatch", verdict["problems"])
                 with contextlib.redirect_stdout(io.StringIO()):
                     code = aw.save_outputs(out, "test", report["executive_summary"]["text"],
                                            json.dumps(report), self.output_schema, scores, bundle)

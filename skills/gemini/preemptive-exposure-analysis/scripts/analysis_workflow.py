@@ -1207,6 +1207,7 @@ def evidence_problems(value, bundle):
         for row in object_list(rows):
             allowed.update(row[k].upper() for k in fields if isinstance(row.get(k), str))
     problems = {}
+    plans = {p["id"] for p in _records(value, "validation_plan", "items") if isinstance(p.get("id"), str)} if isinstance(value, dict) else set()
     pending = [value]
     while pending:
         item = pending.pop()
@@ -1218,11 +1219,39 @@ def evidence_problems(value, bundle):
             text = re.sub(r"[\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", item))
             if any(m.group().upper() not in allowed for m in _REFERENCE.finditer(text)):
                 problems["unknown_reference"] = True
-            if re.search(r"https?://|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]", text, re.I | re.ASCII):
+            cited = re.sub(r"\[(V[0-9]+)\]", lambda m: "" if m[1] in plans else m[0], text)
+            if re.search(r"https?://|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]", cited, re.I | re.ASCII):
                 problems["unsupported_citation"] = True
             if re.search(r"(?:路徑|阻斷點|控制措施)(?:已|均已|皆已)(?:通過驗證|驗證成功|證實有效|確認可行|實測成功)|已成功(?:入侵|利用漏洞)", text):
                 problems["unverified_evidence"] = True
     return list(problems)
+
+
+def same_details(actual, expected):
+    """JSON 布林值不得冒充 0 或 1。只依本機固定深度的結構走訪。"""
+    if isinstance(expected, dict):
+        return (isinstance(actual, dict) and actual.keys() == expected.keys()
+                and all(same_details(actual[k], v) for k, v in expected.items()))
+    return not isinstance(actual, bool) and actual == expected
+
+
+def count_text(summary):
+    """只轉換筆數前的中文數字，與 JavaScript countText 同步。"""
+    import unicodedata
+
+    def number(match):
+        total = digit = 0
+        for ch in match[0].replace("兩", "二").replace("〇", "零"):
+            unit = {"十": 10, "百": 100, "千": 1000, "萬": 10000}.get(ch)
+            if not unit:
+                digit = digit * 10 + "零一二三四五六七八九".index(ch)
+            else:
+                total = (total + digit or 1) * unit if unit == 10000 else total + (digit or 1) * unit
+                digit = 0
+        return str(total + digit)
+
+    text = re.sub("最高優先(?:級|層級)", "P1", unicodedata.normalize("NFKC", summary))
+    return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆])", number, text)
 
 
 def source_problems(output, scores, bundle):
@@ -1249,8 +1278,17 @@ def source_problems(output, scores, bundle):
 
     if contradicts(summary) or any(contradicts(t) for t in output["executive_summary"].get("decisions_requested", [])):
         reject("authorization_mismatch")
+    def unsafe_method(value):
+        import unicodedata
+        text = re.sub(r"[\s\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", value)).replace("禁止主動測試", "")
+        return re.search(r"主動(?:測試|驗證|掃描)|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC", text, re.I)
+
     restrictions = set(auth.get("excluded", []))
+    passive_only = not authorized or restrictions or auth.get("excluded_assets")
     for plan in output["validation_plan"]["items"]:
+        if passive_only and not re.fullmatch(
+                r"內部桌面演練 \+ 設定檢視 \+ 讀取式驗證(?:（OT 端點只做讀取式驗證）)?|人工核對既有紀錄", plan["method"]):
+            reject("authorization_mismatch")
         if (plan["authorization_status"] != status or contradicts(plan["authorization_required"])
                 or not restrictions.issubset(plan["scope_exclusions"])):
             reject("authorization_mismatch")
@@ -1287,6 +1325,22 @@ def source_problems(output, scores, bundle):
             reject("score_detail_mismatch")
     if expected.keys() - seen.keys():
         reject("missing_finding")
+    rules = load_scoring_rules()
+    # 正式模式只提供代碼，缺少重算敏感度所需的原始訊號。
+    if bundle.get("_projected"):
+        details = {key: {"confidence": "低"} for key in expected}
+    else:
+        details = {row["finding_id"]: row for row in score_findings(_scoring_data(bundle), rules=rules)}
+    levels = {row["confidence"] for row in details.values()}
+    level = "低" if not levels or "低" in levels else "中" if "中" in levels else "高"
+    if block["confidence"] != level:
+        reject("confidence_mismatch")
+    for f in items:
+        local = details.get(f["finding_id"], {})
+        if f["confidence"] != local.get("confidence"):
+            reject("confidence_mismatch")
+        if "sensitivity" in f and ("sensitivity" not in local or not same_details(f["sensitivity"], local["sensitivity"])):
+            reject("sensitivity_mismatch")
     planned = set()
     for r in output["remediation"]["items"]:
         finding = seen.get(r["finding_id"], {})
@@ -1294,6 +1348,8 @@ def source_problems(output, scores, bundle):
                 or ("asset_name" in r and r["asset_name"] != finding.get("asset_name"))
                 or not all(re.search(NON_BLANK_PATTERN, r[k]) for k in ("action", "owner", "effort", "verify", "approval_level"))):
             reject("remediation_mismatch")
+        if passive_only and any(unsafe_method(r[k]) for k in ("action", "verify")):
+            reject("authorization_mismatch")
         planned.add(r["finding_id"])
     if any(f["priority"] in ("P1", "P2") and key not in planned for key, f in seen.items()):
         reject("missing_remediation")
@@ -1321,10 +1377,8 @@ def source_problems(output, scores, bundle):
         links = list(zip(["internet"] + ids, ids))
         if path["status"] != "hypothesis" or path.get("evidence") is not None:
             reject("unverified_evidence")
-        covered = {c[k] for c in _records(bundle, "controls", "controls")
-                   if isinstance(c.get("coverage_assets"), list) and any(n in ids for n in c["coverage_assets"])
-                   for k in ("name", "control_id") if isinstance(c.get(k), str) and re.search(NON_BLANK_PATTERN, c[k])}
-        if any(c not in covered for c in path["blocking_controls"]):
+        # 涵蓋不代表阻斷。輸入目前沒有獨立驗證紀錄。
+        if path["blocking_controls"]:
             reject("control_mismatch")
         if (len(nodes) < 2 or len(set(nodes)) != len(nodes) or not ids or any(n not in assets for n in ids)
                 or aliases.get(path["entry"]) != ids[0] or aliases.get(path["target"]) != ids[-1]
@@ -1350,6 +1404,7 @@ def source_problems(output, scores, bundle):
             if [aliases.get(n) for n in pair] != nodes[i:i+2]:
                 reject("topology_mismatch")
 
+    summary = count_text(summary)
     counts = Counter(f["priority"] for f in block["items"])
     counts["發現"] = len(block["items"])
     for label, number in re.findall(r"(P[1-4])\s*(?:共|有|為|:|：)\s*([0-9]+)\s*(?:項|筆)", summary):
@@ -1689,7 +1744,11 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         if v.get("exploit_public") is True:
             likelihood += signals[0]
             factors.append("公開利用程式")
-        if on["epss"] and _is_js_number(raw_epss) and math.isfinite(epss) and 0 <= epss <= 1 and isinstance(raw_kev, bool):
+        has_signals = on["epss"] and _is_js_number(raw_epss) and math.isfinite(epss) and 0 <= epss <= 1 and isinstance(raw_kev, bool)
+        missing = sum(k not in data for k in ("exposures", "identities", "misconfigurations", "controls", "threatIntel", "topology"))
+        missing += not has_signals
+        completeness = "低" if missing >= rules["confidence"]["lowMissing"] else "中" if missing else "高"
+        if has_signals:
             signals.extend([L["epss"] * epss * W["exploit"], L["kev"] * W["exploit"] if raw_kev else 0])
             likelihood += signals[1]
             if epss >= 0.5:
@@ -1757,7 +1816,7 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         }
         findings.append({"finding_id": v.get("finding_id"), "asset_id": v.get("asset_id"), "asset_name": a.get("name"),
                          "vuln_id": v.get("vuln_id"), "title": v.get("title"), "likelihood": likelihood, "impact": impact,
-                         "score": score, "priority": priority, "factors": factors, "sensitivity": sensitivity})
+                         "score": score, "priority": priority, "factors": factors, "sensitivity": sensitivity, "confidence": completeness})
     return sorted(findings, key=lambda f: -f["score"])   # sorted 是穩定排序，同分照原順序，跟 JS 的 sort 一樣
 
 
@@ -1924,7 +1983,7 @@ def _execute(adapter, args, audit):
             print(f"[警告] 無法預先計算曝險分數（{detail}），這次不附分數表、不比對分數；請先修正輸入。", file=sys.stderr)
             scores = None
         if args.production:
-            system_prompt += "\n正式模式已由本機檢查授權欄位與期限，憑據及原始評分欄位不外傳。以代碼、本機算出的分數及關聯產出草稿，缺漏據實標明，不推測原文或授權。"
+            system_prompt += "\n正式模式已由本機檢查授權欄位與期限，憑據及原始評分欄位不外傳。以代碼、本機算出的分數及關聯產出草稿，缺漏據實標明，不推測原文或授權。曝險優先序與各筆發現的 confidence 填低，省略 sensitivity。"
             original = bundle
             bundle, scores = project(bundle, scores)
             report_prompt = protected_prompt(bundle, scores)
@@ -1990,6 +2049,8 @@ def _execute(adapter, args, audit):
             if args.production:
                 raise Abort("[中止] 外傳核准、用量帳本或模型呼叫失敗，請檢查本機設定") from None
             raise Abort(f"[錯誤] 呼叫 {adapter.display_name} API 失敗：{type(exc).__name__}，請檢查金鑰、模型、額度及連線") from None
+        if args.production:
+            bundle["_projected"] = True
         if args.production and scores and bundle.get("topology"):
             aliases = {a["asset_id"]: b["asset_id"] for a, b in zip(original["assets"], bundle["assets"])}
             bundle["_local_path_basis"] = _path_basis(original, rules, aliases)

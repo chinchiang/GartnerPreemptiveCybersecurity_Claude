@@ -62,6 +62,14 @@ for (const spec of scenarios) test('多情境驗收：' + spec.label, () => {
 });
 
 const schema = JSON.parse(readFileSync(new URL('../skills/shared/output-schema.json', import.meta.url)));
+test('缺四類資料不得將優先序區塊改標為高齊備程度', () => {
+  const spec = scenarios.find(s => s.id === 'missing');
+  const { report } = runScenario(spec);
+  const { bundle } = prepare(spec);
+  report.exposure_priorities.confidence = '高';
+  assert.ok(outputVerdict(report, schema, demo.scoreTable(bundle), bundle).problems.includes('confidence_mismatch'));
+});
+
 const tamper = {
   enterprise: r => { r.exposure_priorities.items[0].score = 85; },
   small: r => { r.remediation.items[0].owner = ''; },

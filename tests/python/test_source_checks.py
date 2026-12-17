@@ -96,6 +96,13 @@ class SourceChecks(unittest.TestCase):
                 errors = aw.authorization_problems(scope, BUNDLE["assets"], SCHEMA, production, "2026-09-09")
                 self.assertEqual(not errors, ok, errors)
 
+    def test_internal_reference(self):
+        report = copy.deepcopy(BASE)
+        report["executive_summary"]["text"] = "十四筆發現，最高優先級共五筆"
+        report["remediation"]["items"][0]["verify"] = "請人工核對驗證計畫 [V1]"
+        report["validation_plan"]["items"][0]["method"] = "人工核對既有紀錄"
+        self.assertIsNone(aw.output_verdict(report, OUTPUT, TABLE, BUNDLE))
+
     def test_source(self):
         self.assertIsNone(aw.output_verdict(BASE, OUTPUT, TABLE, BUNDLE))
         for name, path, value, expected in CHECKS["output"]:
