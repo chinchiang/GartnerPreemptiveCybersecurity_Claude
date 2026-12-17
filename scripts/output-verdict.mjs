@@ -159,7 +159,7 @@ function unsafeMethod(value) {
 // 只轉換筆數前的中文數字，避免改到資產名稱或一般敘述。
 function countText(summary) {
   return summary.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '').replace(/最高優先(?:級|層級)/gu, 'P1')
-    .replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個])/gu, token => {
+    .replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台部])/gu, token => {
       let total = 0, digit = 0;
       for (const ch of token.replaceAll('兩', '二').replaceAll('〇', '零')) {
         const unit = { 十: 10, 百: 100, 千: 1000, 萬: 10000 }[ch];
@@ -187,6 +187,11 @@ function checkQuality(output, bundle, level, missing, issues) {
     files.set(name, key === 'scope' ? 1 : demo.recordCount(name, bundle[key]));
   }
   const quality = output.data_quality;
+  const audit = gate.scopeAudit(bundle.scope.authorized_scope, bundle.assets);
+  if ('scope_counts' in quality && !isDeepStrictEqual(quality.scope_counts,
+    { outside: audit.outOfScope.length, excluded: audit.excludedByList.length })) issues.add('scope_mismatch');
+  if (!sameLabels(quality.out_of_scope_excluded, new Set([...audit.outOfScope, ...audit.excludedByList])))
+    issues.add('scope_mismatch');
   for (const file of quality.files) {
     if (files.get(file.name) !== file.records) issues.add('file_mismatch');
     files.delete(file.name);
@@ -208,6 +213,7 @@ function sourceProblems(output, table, bundle) {
   const passiveOnly = !authorized || auth.excluded?.length || auth.excluded_assets?.length;
   const status = authorized ? '已授權' : '尚未授權主動測試';
   const summary = output.executive_summary.text;
+  if (output.executive_summary.requires_human !== true) issues.add('summary_mismatch');
   const contradicts = text => authorized ? text.includes('尚未授權主動測試') : /已(?:取得)?授權|已核准(?:主動測試|外部掃描)/u.test(text);
   if (contradicts(summary) || output.executive_summary.decisions_requested?.some(contradicts)) issues.add('authorization_mismatch');
   const planIds = new Set();
@@ -330,20 +336,26 @@ function sourceProblems(output, table, bundle) {
   const counts = new Map([['發現', block.items.length], ['資產', assets.size], ['改善建議', planned.size],
     ['攻擊路徑假設', paths.length], ['攻擊路徑', paths.length], ['路徑假設', paths.length],
     ['對外曝露', exposed], ...['P1','P2','P3','P4'].map(k => [k, count(k)])]);
-  for (const line of [summary, ...(output.executive_summary.decisions_requested ?? [])]) {
-    const normalized = countText(line)
+  for (const line of [summary, output.metrics.basis, ...(output.executive_summary.decisions_requested ?? [])]) {
+    const text = countText(line).replace(/弱點發現|風險發現/gu, '發現').replace(/改善措施/gu, '改善建議');
+    if (/已達標|無(?:須|需)改善|已完成改善|改善(?:已)?完成|已達成目標|已全數修復/u.test(text.replace(/\s/g, ''))) issues.add('metric_mismatch');
+    const normalized = text
       .replace(/P1\s*\/\s*P2\s*(?:分別為|為|:)?\s*(\d+)\s*\/\s*(\d+)/giu, (_, first, second) => {
         if (+first !== p1 || +second !== p2) issues.add('summary_mismatch');
+        return '';
+      })
+      .replace(/(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露)\s*(?:的\s*)?(?:總數|總計|合計|件數|筆數|數量|總共有|共有|共計|總共|數|共|有|為|:)\s*(?:為|是|:)?\s*([0-9]+)(?![0-9]|[.,][0-9])\s*[項筆件條個台部]?/gu, (_, label, n) => {
+        if (+n !== counts.get(label)) issues.add('summary_mismatch');
         return '';
       })
       .replace(/(P[1-4])\s*(?:共計|共有|共|有|為|:)?\s*(\d+)\s*[項筆件]\s*(?:發現)?/giu, (_, label, n) => {
         if (+n !== counts.get(label.toUpperCase())) issues.add('summary_mismatch');
         return '';
       });
-    for (const [, n, label] of normalized.matchAll(/([0-9]+)\s*[項筆件條個]\s*(發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4](?![0-9]|\s*\/))/gu)) {
+    for (const [, n, label] of normalized.matchAll(/([0-9]+)\s*[項筆件條個台部]\s*(發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4](?![0-9]|\s*\/))/gu)) {
       if (Number(n) !== counts.get(label)) issues.add('summary_mismatch');
     }
-    for (const [, label, n] of normalized.matchAll(/(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設)\s*(?:共計|共有|共|有|為|:|\()\s*([0-9]+)\s*[項筆件條個](?!\s*對外曝露)/gu)) {
+    for (const [, label, n] of normalized.matchAll(/(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設)\s*(?:共計|共有|共|有|為|:|\()\s*([0-9]+)\s*[項筆件條個台部](?!\s*對外曝露)/gu)) {
       if (Number(n) !== counts.get(label)) issues.add('summary_mismatch');
     }
   }
@@ -356,7 +368,12 @@ function sourceProblems(output, table, bundle) {
     ['資產清冊完整度（模擬）', '100%'],
     ['未納入清冊的對外資產', 'exposures' in bundle ? String(rows(bundle.exposures?.exposures).filter(gate.isUnlistedExposure).length) : '未知']
   ]);
-  for (const { name, value } of output.metrics.items) {
+  for (const metric of output.metrics.items) {
+    const { name, value, target, next_review } = metric;
+    if (target !== demo.METRIC_TARGETS[name] || next_review !== '每週' ||
+        Object.keys(metric).some(k => !['name', 'value', 'target', 'next_review', 'status'].includes(k)) ||
+        ('status' in metric && metric.status !== demo.metricStatus(name, totals.get(name), block.items)))
+      issues.add('metric_mismatch');
     if (!totals.has(name) || !['string', 'number'].includes(typeof value) ||
         String(value).replace(/\s/g, '') !== totals.get(name)) issues.add('metric_mismatch');
     totals.delete(name);

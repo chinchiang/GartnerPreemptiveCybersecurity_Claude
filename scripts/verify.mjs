@@ -271,6 +271,8 @@ const SCENARIOS = [
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
     const checked = JSON.parse(readFileSync(await file.path(), 'utf8'));
     ok('原始清冊排除資產後不顯示備份缺口', checked.data_quality.out_of_scope_excluded.includes('A10') &&
+      checked.data_quality.scope_counts.excluded === 1 && checked.data_quality.scope_counts.outside === 0 &&
+      checked.metrics.items.every(m => m.status) && (await page.locator('#case-output').innerText()).includes('待比對前週') &&
       !/s3-backup-bucket|F012|Immutable backups|SYN-NOTE-ONLY/.test(JSON.stringify(checked) + await page.locator('#case-output').innerText()));
     for (const spec of scenarios) {
       const { data, report } = runScenario(spec);

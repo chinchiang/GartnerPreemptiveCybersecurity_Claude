@@ -139,6 +139,22 @@ class SourceChecks(unittest.TestCase):
         report["validation_plan"]["items"][0]["method"] = "人工核對既有紀錄"
         self.assertIsNone(aw.output_verdict(report, OUTPUT, TABLE, BUNDLE))
 
+    def test_local_audit_and_status(self):
+        data = copy.deepcopy(BUNDLE)
+        auth = data["scope"]["authorized_scope"]
+        auth["excluded_assets"] = ["A10"]
+        auth["in_scope_assets"].remove("A02")
+        self.assertEqual(aw.scope_audit(auth, data["assets"] + [{"asset_id": "A10"}]), ({"A02"}, {"A10"}))
+        self.assertIn("scope_mismatch", aw.source_problems(BASE, TABLE, data))
+        report = copy.deepcopy(BASE)
+        report["executive_summary"]["text"] = "發現總數為十四筆，資產總計 12 台，P1/P2 為 5/3，攻擊路徑假設數為 9。"
+        self.assertIsNone(aw.output_verdict(report, OUTPUT, TABLE, BUNDLE))
+        findings = [{"confidence": "高" if i < 160 else "中"} for i in range(201)]
+        self.assertEqual(aw.metric_status("資料齊備程度為高的比例", "80% 為高", findings), "目前未達門檻")
+        aw.attach_local_results(report, {**BUNDLE, "_local_audit": {"outside": 1, "excluded": 1}})
+        self.assertEqual(report["data_quality"]["scope_counts"], {"outside": 1, "excluded": 1})
+        self.assertEqual(report["data_quality"]["out_of_scope_excluded"], [])
+
     def test_source(self):
         self.assertIsNone(aw.output_verdict(BASE, OUTPUT, TABLE, BUNDLE))
         for name, path, value, expected in CHECKS["output"]:

@@ -275,6 +275,17 @@
     return object(row) && row.asset_id == null;
   }
 
+  // 只從本機清冊重建排除紀錄。未列冊的對外資產另由曝險資料統計。
+  function scopeAudit(auth, assets) {
+    const allowed = allowedAssets(auth), excluded = excludedAssets(auth);
+    const outOfScope = [], excludedByList = [];
+    for (const id of new Set(rows(assets).map(a => a.asset_id))) {
+      if (typeof id !== 'string' || !id || allowed.has(id)) continue;
+      (excluded.has(id) ? excludedByList : outOfScope).push(id);
+    }
+    return { outOfScope, excludedByList };
+  }
+
   /** 送往模型前依授權清單排除資產與結構化關聯；只保留已知的輸入類別。不修改原始資料。 */
   function scopedBundle(bundle) {
     const data = Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(bundle))).filter(([key]) => INPUT_CATEGORIES.includes(key)));
@@ -345,7 +356,7 @@
     return errors;
   }
 
-  const api = { authorizationProblems, scopedBundle, isUnlistedExposure, rows, linkedAssets, allowedAssets, excludedAssets, excludedAssetsProblems, excludedAssetsRuleNote, scopeProblems, requiredScopeFields, problemsAgainst, scopeSchema, scopeRuleNote, ruleNoteAgainst, INPUT_CATEGORIES };
+  const api = { scopeAudit, authorizationProblems, scopedBundle, isUnlistedExposure, rows, linkedAssets, allowedAssets, excludedAssets, excludedAssetsProblems, excludedAssetsRuleNote, scopeProblems, requiredScopeFields, problemsAgainst, scopeSchema, scopeRuleNote, ruleNoteAgainst, INPUT_CATEGORIES };
   if (typeof window !== 'undefined') window.SCOPE_GATE = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

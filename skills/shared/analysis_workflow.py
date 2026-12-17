@@ -1293,7 +1293,7 @@ def count_text(summary):
 
     text = re.sub("最高優先(?:級|層級)", "P1", unicodedata.normalize("NFKC", summary))
     text = re.sub(r"[\u200b-\u200d\ufeff]", "", text)
-    return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個])", number, text)
+    return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台部])", number, text)
 
 
 def path_annotations(bundle, assets, ids, links, edges):
@@ -1323,6 +1323,39 @@ def path_annotations(bundle, assets, ids, links, edges):
         trust = edges[pair][0]
         conditions.append(f"{pair[0]} → {pair[1]}（{trust}）：{checks.get(trust, '信任類型未知，待釐清')}")
     return coverage, conditions
+
+
+METRIC_TARGETS = {
+    "對外曝露且 P1 的發現數": "0（7 天內）",
+    "P1/P2 發現總數": "每週下降",
+    "可達 crown jewel 的攻擊路徑假設數": "每條路徑至少一個已驗證阻斷點",
+    "資料齊備程度為高的比例": "≥ 80%",
+    "資產清冊完整度（模擬）": "≥ 95%",
+    "未納入清冊的對外資產": "0"
+}
+
+
+def metric_status(name, value, findings):
+    """依目前值核對門檻，對應示範引擎 metricStatus。"""
+    if value in ("未知", "-"):
+        return "資料不足"
+    if name == "P1/P2 發現總數":
+        return "待比對前週"
+    if name == "可達 crown jewel 的攻擊路徑假設數":
+        return "待核對阻斷證據"
+    if name == "資料齊備程度為高的比例":
+        meets = sum(f["confidence"] == "高" for f in findings) * 5 >= len(findings) * 4
+    elif name == "資產清冊完整度（模擬）":
+        meets = float(value.rstrip("%")) >= 95
+    else:
+        meets = float(value) == 0
+    return "目前符合門檻" if meets else "目前未達門檻"
+
+
+def scope_audit(auth, assets):
+    ids = {a["asset_id"] for a in object_list(assets) if isinstance(a.get("asset_id"), str) and a["asset_id"]}
+    excluded = ids & excluded_asset_ids(auth)
+    return ids - allowed_asset_ids(auth) - excluded, excluded
 
 
 MISSING_LABELS = {
@@ -1390,6 +1423,8 @@ def source_problems(output, scores, bundle):
     authorized = auth["active_testing_authorized"] is True and auth["external_scanning_authorized"] is True
     status = "已授權" if authorized else "尚未授權主動測試"
     summary = output["executive_summary"]["text"]
+    if output["executive_summary"].get("requires_human") is not True:
+        reject("summary_mismatch")
 
     def contradicts(text):
         return "尚未授權主動測試" in text if authorized else re.search(r"已(?:取得)?授權|已核准(?:主動測試|外部掃描)", text)
@@ -1467,6 +1502,12 @@ def source_problems(output, scores, bundle):
         if not same_labels(output[section]["missing_inputs"], missing):
             reject("missing_mismatch")
     quality = output["data_quality"]
+    outside, excluded = scope_audit(auth, bundle.get("assets"))
+    audit = bundle.get("_local_audit", {"outside": len(outside), "excluded": len(excluded)})
+    if "scope_counts" in quality and not same_details(quality["scope_counts"], audit):
+        reject("scope_mismatch")
+    if not same_labels(quality.get("out_of_scope_excluded"), outside | excluded):
+        reject("scope_mismatch")
     for file in quality["files"]:
         if files.pop(file["name"], None) != file["records"]:
             reject("file_mismatch")
@@ -1566,7 +1607,7 @@ def source_problems(output, scores, bundle):
     counts.update({"發現": len(items), "資產": len(assets), "改善建議": len(planned),
                    "攻擊路徑假設": len(paths), "攻擊路徑": len(paths), "路徑假設": len(paths),
                    "對外曝露": sum(f["priority"] == "P1" and assets.get(f["asset_id"], {}).get("internet_exposed") is True for f in items)})
-    for line in [summary, *output["executive_summary"].get("decisions_requested", [])]:
+    for line in [summary, output["metrics"]["basis"], *output["executive_summary"].get("decisions_requested", [])]:
         def pair(match):
             if any((value.lstrip("0") or "0") != str(counts[key])
                    for key, value in zip(("P1", "P2"), match.groups())):
@@ -1579,12 +1620,23 @@ def source_problems(output, scores, bundle):
                 reject("summary_mismatch")
             return ""
 
-        text = re.sub(r"P1\s*/\s*P2\s*(?:分別為|為|:)?\s*([0-9]+)\s*/\s*([0-9]+)", pair, count_text(line), flags=re.I)
+        text = re.sub("弱點發現|風險發現", "發現", count_text(line)).replace("改善措施", "改善建議")
+        if re.search("已達標|無(?:須|需)改善|已完成改善|改善(?:已)?完成|已達成目標|已全數修復", "".join(text.split())):
+            reject("metric_mismatch")
+
+        def total(match):
+            label, value = match.groups()
+            if (value.lstrip("0") or "0") != str(counts[label]):
+                reject("summary_mismatch")
+            return ""
+
+        text = re.sub(r"P1\s*/\s*P2\s*(?:分別為|為|:)?\s*([0-9]+)\s*/\s*([0-9]+)", pair, text, flags=re.I)
+        text = re.sub(r"(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露)\s*(?:的\s*)?(?:總數|總計|合計|件數|筆數|數量|總共有|共有|共計|總共|數|共|有|為|:)\s*(?:為|是|:)?\s*([0-9]+)(?![0-9]|[.,][0-9])\s*[項筆件條個台部]?", total, text)
         text = re.sub(r"(P[1-4])\s*(?:共計|共有|共|有|為|:)?\s*([0-9]+)\s*[項筆件]\s*(?:發現)?", priority, text, flags=re.I)
-        for label, number in re.findall(r"(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設)\s*(?:共計|共有|共|有|為|:|\()\s*([0-9]+)\s*[項筆件條個](?!\s*對外曝露)", text):
+        for label, number in re.findall(r"(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設)\s*(?:共計|共有|共|有|為|:|\()\s*([0-9]+)\s*[項筆件條個台部](?!\s*對外曝露)", text):
             if (number.lstrip("0") or "0") != str(counts[label]):
                 reject("summary_mismatch")
-        for number, label in re.findall(r"([0-9]+)\s*[項筆件條個]\s*(發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4](?![0-9]|\s*/))", text):
+        for number, label in re.findall(r"([0-9]+)\s*[項筆件條個台部]\s*(發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4](?![0-9]|\s*/))", text):
             if (number.lstrip("0") or "0") != str(counts[label]):
                 reject("summary_mismatch")
     high = sum(f["confidence"] == "高" for f in details.values())
@@ -1600,6 +1652,11 @@ def source_problems(output, scores, bundle):
     }
     for metric in output["metrics"]["items"]:
         name, value = metric["name"], metric["value"]
+        if (name not in totals or metric.get("target") != METRIC_TARGETS.get(name)
+                or metric.get("next_review") != "每週"
+                or set(metric) - {"name", "value", "target", "next_review", "status"}
+                or ("status" in metric and metric["status"] != metric_status(name, totals[name], items))):
+            reject("metric_mismatch")
         if _is_number(value):
             value = _fmt(value)
         if not isinstance(value, str) or "".join(value.split()) != totals.pop(name, None):
@@ -1640,6 +1697,16 @@ def _unique_fields(pairs):
     return result
 
 
+def attach_local_results(data, bundle):
+    """驗證通過後再寫入本機統計。排除的資產只保留分類筆數。"""
+    data["executive_summary"]["verified_counts"] = report_counts(bundle, data)
+    if "_local_audit" in bundle:
+        data["data_quality"]["scope_counts"] = bundle["_local_audit"]
+    findings = data["exposure_priorities"]["items"]
+    for metric in data["metrics"]["items"]:
+        metric["status"] = metric_status(metric["name"], metric["value"], findings)
+
+
 def _save_checked(output_dir, platform, report, json_text, schema, scores, bundle):
     """正式模式只發佈重新序列化的合格 JSON，失敗不覆寫上次成果。"""
     from data_protection import inspect_data, inspect_output
@@ -1651,7 +1718,7 @@ def _save_checked(output_dir, platform, report, json_text, schema, scores, bundl
         inspect_output(data)
         if not isinstance(data, dict) or output_verdict(data, schema, scores, bundle):
             raise ValueError("判定失敗")
-        data["executive_summary"]["verified_counts"] = report_counts(bundle, data)
+        attach_local_results(data, bundle)
         payload = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
     except (ValueError, RecursionError, OverflowError):
         print("[中止] 正式回覆驗證失敗，未更新輸出檔", file=sys.stderr)
@@ -1700,6 +1767,8 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
         if isinstance(data, dict):
             verdict = output_verdict(data, output_schema, scores, bundle)
             if not verdict:
+                if bundle is not None:
+                    attach_local_results(data, bundle)
                 serialized = json.dumps(data, ensure_ascii=False, indent=2)
     except RecursionError:
         raw_path.write_text(json_text, encoding="utf-8")
@@ -2197,6 +2266,8 @@ def _execute(adapter, args, audit):
         else:
             report_prompt = build_report_prompt(inputs, scores)
         json_prompt = build_json_prompt(output_schema_text, adapter.generated_by(args))
+        json_prompt += ("\n各指標 next_review 填每週，target 依下表原樣填入。省略 status、scope_counts 及 verified_counts。"
+                        "out_of_scope_excluded 填空陣列，排除紀錄由本機處理。\n" + json.dumps(METRIC_TARGETS, ensure_ascii=False))
         if len(report_prompt.encode()) > MAX_INPUT:
             raise Abort("[中止] 資料提示詞超過 512 KiB")
         if args.production:
@@ -2264,6 +2335,10 @@ def _execute(adapter, args, audit):
         if args.production and scores and bundle.get("topology"):
             aliases = {a["asset_id"]: b["asset_id"] for a, b in zip(original["assets"], bundle["assets"])}
             bundle["_local_path_basis"] = _path_basis(original, rules, aliases)
+        assets_before = next((f["data"] for f in inputs.files if f["category"] == "assets"), [])
+        outside, excluded = scope_audit(inputs.scope["authorized_scope"], assets_before)
+        if outside or excluded:
+            bundle["_local_audit"] = {"outside": len(outside), "excluded": len(excluded)}
         result = save_outputs(args.output_dir, adapter.platform, report, json_text, json.loads(output_schema_text),
                               scores, bundle, production=args.production)
         if args.production:
