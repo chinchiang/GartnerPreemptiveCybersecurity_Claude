@@ -108,11 +108,11 @@ function fixture(committed, produced) {
   for (const [name, png] of Object.entries(produced)) writeFileSync(join(runDir, 'verify-screenshots', name), png);
   return { repo, runDir };
 }
-function runCli({ repo, runDir }) {
+function runCli({ repo, runDir }, ...args) {
   const summaryFile = join(repo, 'summary.md');
-  const r = spawnSync(process.execPath, [CLI, runDir], {
+  const r = spawnSync(process.execPath, [CLI, runDir, ...args], {
     cwd: repo, encoding: 'utf8',
-    env: { ...process.env, GITHUB_STEP_SUMMARY: summaryFile, GITHUB_RUN_ID: '4242', GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'owner/repo' },
+    env: { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summaryFile, GITHUB_RUN_ID: '4242', GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'owner/repo' },
   });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, summary: readFileSync(summaryFile, 'utf8') };
 }
@@ -231,4 +231,16 @@ test('CLI：位元組不同但像素相同的截圖也列出（交叉比對要�
     `| alpha.png | ${md5(png.rgb)} | ${md5(png.rgba)} | 像素相同，只有編碼不同 | — | — |`,
     `| filter.png | ${md5(png.filters)} | ${md5(png.noFilter)} | 像素相同，只有編碼不同 | — | — |`,
   ]);
+});
+
+test('CLI：僅明確指定 --annotate 時將差異紀錄送至工作註記', t => {
+  const png = encodePng(3, 5, pattern(3, 5));
+  const dirs = fixture({ 'same.png': png }, { 'same.png': png, 'added.png': png });
+  t.after(() => rmSync(dirs.repo, { recursive: true, force: true }));
+  const r = runCli(dirs, '--annotate');
+  assert.equal(r.status, 0, r.stderr);
+  const line = r.stdout.split(/\r?\n/).find(s => s.startsWith('::notice::visual '));
+  const evidence = JSON.parse(readFileSync(join(dirs.runDir, 'visual-results.json'), 'utf8'));
+  assert.equal(evidence.files[0].name, 'added.png');
+  assert.deepEqual(JSON.parse(line.slice('::notice::visual '.length)), evidence.files[0]);
 });

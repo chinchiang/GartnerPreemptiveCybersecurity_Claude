@@ -155,7 +155,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const rows = compareScreenshots(committed, produced);
   const evidence = visualEvidence(committed, produced, rows);
   writeFileSync(join(runDir, 'visual-results.json'), JSON.stringify(evidence, null, 2));
-  if (process.env.GITHUB_ACTIONS) {
+  if (process.argv[3] === '--annotate') {
     // 透過檢查註記保留兩次執行都能讀到的證據，即使 ZIP 已過期。
     for (const f of evidence.files.filter(f => f.difference)) {
       const line = JSON.stringify(f).replaceAll('%', '%25');
