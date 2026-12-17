@@ -29,7 +29,15 @@ jobs:
         # 非 UTC 的時區：runner 是 UTC，誤用執行環境時區（getHours() 等）的程式碼在那裡結果剛好相同而測不出來
         env:
           TZ: America/New_York
-        run: npm test
+        run: node scripts/ci-unit.mjs
+      - name: Preserve unit counts and skipped tests
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-${{ matrix.os }}-${{ matrix.node }}-${{ github.run_attempt }}
+          path: unit-results.json
+          if-no-files-found: error
+          retention-days: 14
 
   real-sdk:
     # 真 SDK 冒煙測試（#162）：各平臺用鎖定檔（== 加 --hash）裝 SDK，以真的回覆型別跑 adapter 的每條 API 路徑
@@ -170,7 +178,6 @@ jobs:
         # 截圖偶爾有零星的反鋸齒雜訊，不讓 job 失敗，只列出：一行 warning，job summary 放每張的 md5 與像素差異（#265）
         # 比對執行目錄與 HEAD 已提交的版本，不看工作樹；判定是不是雜訊見 docs/agents/workflow.md 的截圖交叉比對
         if: ${{ steps.verification.outcome == 'success' }}
-        continue-on-error: true
         env:
           RUN_DIRECTORY: ${{ steps.verification.outputs.run-directory }}
         run: node scripts/screenshot-diff.mjs "$RUN_DIRECTORY"
@@ -191,4 +198,5 @@ jobs:
           path: |
             ${{ steps.verification.outputs.run-directory }}/verify-report.md
             ${{ steps.verification.outputs.run-directory }}/verify-screenshots/
+            ${{ steps.verification.outputs.run-directory }}/visual-results.json
           retention-days: 14

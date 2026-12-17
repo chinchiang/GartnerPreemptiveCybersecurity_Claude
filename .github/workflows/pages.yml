@@ -17,11 +17,15 @@ concurrency:
 jobs:
   build:
     outputs:
+      fingerprint: ${{ steps.assemble.outputs.fingerprint }}
+      attempt: ${{ steps.proof.outputs.attempt }}
       digest: ${{ steps.proof.outputs.digest }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
@@ -30,10 +34,13 @@ jobs:
       - name: Smoke test (static checks)
         run: npm run verify:static
       - name: Assemble and verify final Pages files and archives
+        id: assemble
         run: node scripts/verify-publish.mjs _site "$(git log -1 --format=%cI)" "/${GITHUB_REPOSITORY#*/}/" --sign
       - name: Record signed provenance digest
         id: proof
-        run: echo "digest=sha256:$(sha256sum _site/downloads/provenance.json | cut -d " " -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "digest=sha256:$(sha256sum _site/downloads/provenance.json | cut -d " " -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
@@ -52,6 +59,8 @@ jobs:
           subject-digest: ${{ needs.build.outputs.digest }}
           create-storage-record: false
   deploy:
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     needs: [build, attest]
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' &&
@@ -70,3 +79,24 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  verify-live:
+    needs: [build, deploy]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Verify deployed Pages files against this build
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+          PROOF_DIGEST: ${{ needs.build.outputs.digest }}
+          BUILD_FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
+        run: node scripts/verify-live.mjs "$(git log -1 --format=%cI)"

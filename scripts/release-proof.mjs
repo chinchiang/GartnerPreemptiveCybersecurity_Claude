@@ -30,6 +30,8 @@ export function releaseProof(manifest, env, sbom) {
 export function verifyProof(proof, fingerprint, manifest) {
   const { publicKey, signature, payload } = JSON.parse(proof);
   const der = Buffer.from(publicKey, 'base64');
+  if (typeof payload !== 'string' || der.toString('base64') !== publicKey ||
+      Buffer.from(signature, 'base64').toString('base64') !== signature) throw Error('簽章編碼不符');
   if (hash(der) !== fingerprint) throw Error('公鑰指紋不符');
   const key = createPublicKey({ key: der, format: 'der', type: 'spki' });
   if (key.asymmetricKeyType !== 'ed25519' || !verify(null, Buffer.from(payload), key, Buffer.from(signature, 'base64')))
@@ -51,7 +53,8 @@ export function verifyDownload(file, fingerprint, expected = {}) {
   if (hash(JSON.stringify(packages)) !== version || new Set(packages.map(p => p.name)).size !== packages.length)
     throw Error('下載清單版本不符');
   const target = packages.find(p => p.name === basename(file));
-  if (!target || target.sha256 !== hash(readFileSync(file))) throw Error('下載檔不符');
+  const bytes = readFileSync(file);
+  if (!target || target.bytes !== bytes.length || target.sha256 !== hash(bytes)) throw Error('下載檔不符');
   return source;
 }
 
