@@ -224,6 +224,16 @@ const SCENARIOS = [
     ok('案例：規則卡由示範引擎的規則資料渲染', rulesCard === rulesExpected && missingAnchors.length === 0,
       rulesCard !== rulesExpected ? `卡片與 DEMO.rulesSummary() 不同：${rulesCard.slice(0, 60)}…`
         : missingAnchors.length ? `卡片缺少預設規則：${missingAnchors.join('、')}` : '與 DEMO.rulesSummary() 相同，且含預設門檻與無發現節點取值');
+    for (const [label, evidence] of [
+      ['核對來源與試算', '相關訊號只取最高項 → 72.1'],
+      ['核對拓樸與必要條件', '核對帳號有效性'],
+      ['變更與追蹤', '相依服務']
+    ]) {
+      const toggle = page.locator('#case-output summary').filter({ hasText: label }).first();
+      await toggle.click();
+      ok('案例：展開' + label, (await toggle.locator('..').innerText()).includes(evidence));
+      await toggle.click();
+    }
     await page.uncheck('input[data-input="threatIntel"]'); await page.waitForTimeout(100);
     const warn = await page.textContent('#case-output .callout');
     ok('案例：移除情資後顯示缺漏警示', warn.includes('威脅情資'));

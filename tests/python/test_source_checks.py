@@ -68,6 +68,23 @@ class SourceChecks(unittest.TestCase):
         verdict = aw.output_verdict(BASE, OUTPUT, TABLE, data)
         self.assertIn("topology_mismatch", verdict["problems"])
 
+    def test_sensitivity_matches_demo(self):
+        findings = aw.score_findings(aw.scoring_bundle(INPUTS))
+        self.assertEqual([f["sensitivity"] for f in findings],
+                         [f["sensitivity"] for f in BASE["exposure_priorities"]["items"]])
+
+    def test_unsupported_entry(self):
+        for change in ("exposed", "data"):
+            data = copy.deepcopy(BUNDLE)
+            if change == "exposed":
+                data["assets"][0]["internet_exposed"] = False
+            else:
+                data["topology"]["edges"][0]["trust"] = "data"
+            findings = aw.score_findings(aw._scoring_data(data))
+            first = next(f for f in findings if f["finding_id"] == "F001")
+            self.assertFalse(any("入口" in s for s in first["factors"]))
+            self.assertIn("topology_mismatch", aw.source_problems(BASE, TABLE, data))
+
     def test_authorization(self):
         for name, fields, production, ok in CHECKS["gate"]:
             with self.subTest(name=name):

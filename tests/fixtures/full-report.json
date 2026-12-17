@@ -89,6 +89,20 @@
         "title": "VPN appliance pre-auth RCE (synthetic)",
         "priority": "P1",
         "score": 86,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 72.1,
+            "priority": "P1"
+          },
+          "without_credit": {
+            "score": 86,
+            "priority": "P1"
+          },
+          "raw_likelihood": 14.6,
+          "raw_impact": 8.6,
+          "signal_sum": 9.2,
+          "control_credit": 0.5
+        },
         "likelihood": 10,
         "impact": 8.6,
         "factors": [
@@ -115,6 +129,20 @@
         "title": "SynthMES unauthenticated API (synthetic)",
         "priority": "P1",
         "score": 72.5,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 46,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 72.5,
+            "priority": "P1"
+          },
+          "raw_likelihood": 7.3,
+          "raw_impact": 12,
+          "signal_sum": 4.7,
+          "control_credit": 0
+        },
         "likelihood": 7.3,
         "impact": 10,
         "factors": [
@@ -137,6 +165,20 @@
         "title": "SynthCMS file upload leads to RCE (synthetic)",
         "priority": "P1",
         "score": 68.7,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 50.9,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 84.1,
+            "priority": "P1"
+          },
+          "raw_likelihood": 7.2,
+          "raw_impact": 9.6,
+          "signal_sum": 3.9,
+          "control_credit": 1.6
+        },
         "likelihood": 7.2,
         "impact": 9.6,
         "factors": [
@@ -160,6 +202,20 @@
         "title": "Object storage bucket policy allows anonymous list (synthetic)",
         "priority": "P1",
         "score": 64.4,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 64.4,
+            "priority": "P1"
+          },
+          "without_credit": {
+            "score": 64.4,
+            "priority": "P1"
+          },
+          "raw_likelihood": 6.4,
+          "raw_impact": 10.6,
+          "signal_sum": 0.9,
+          "control_credit": 0
+        },
         "likelihood": 6.4,
         "impact": 10,
         "factors": [
@@ -181,6 +237,20 @@
         "title": "Mail gateway auth bypass (synthetic)",
         "priority": "P1",
         "score": 63.4,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 46.5,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 63.4,
+            "priority": "P1"
+          },
+          "raw_likelihood": 8.8,
+          "raw_impact": 7.2,
+          "signal_sum": 4.4,
+          "control_credit": 0
+        },
         "likelihood": 8.8,
         "impact": 7.2,
         "factors": [
@@ -202,6 +272,20 @@
         "title": "Kerberos ticket handling weakness (synthetic)",
         "priority": "P2",
         "score": 54.8,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 30.8,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 69.2,
+            "priority": "P1"
+          },
+          "raw_likelihood": 5.5,
+          "raw_impact": 10,
+          "signal_sum": 4.4,
+          "control_credit": 1.4
+        },
         "likelihood": 5.5,
         "impact": 10,
         "factors": [
@@ -223,6 +307,20 @@
         "title": "PostgreSQL privilege escalation (synthetic)",
         "priority": "P2",
         "score": 52.8,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 46.8,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 57.6,
+            "priority": "P2"
+          },
+          "raw_likelihood": 5.3,
+          "raw_impact": 12,
+          "signal_sum": 2.6,
+          "control_credit": 0.5
+        },
         "likelihood": 5.3,
         "impact": 10,
         "factors": [
@@ -244,6 +342,20 @@
         "title": "VPN admin panel weak session handling (synthetic)",
         "priority": "P2",
         "score": 48.3,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 48.3,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 52.5,
+            "priority": "P2"
+          },
+          "raw_likelihood": 5.6,
+          "raw_impact": 8.6,
+          "signal_sum": 0.2,
+          "control_credit": 0.5
+        },
         "likelihood": 5.6,
         "impact": 8.6,
         "factors": [
@@ -266,6 +378,20 @@
         "title": "CI runner exposes token in build logs (synthetic)",
         "priority": "P3",
         "score": 36.1,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 36.1,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 39.5,
+            "priority": "P3"
+          },
+          "raw_likelihood": 5,
+          "raw_impact": 7.2,
+          "signal_sum": 0.5,
+          "control_credit": 0.5
+        },
         "likelihood": 5,
         "impact": 7.2,
         "factors": [
@@ -287,6 +413,20 @@
         "title": "Nginx outdated version (synthetic)",
         "priority": "P3",
         "score": 32.5,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 32.5,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 47.9,
+            "priority": "P2"
+          },
+          "raw_likelihood": 3.4,
+          "raw_impact": 9.6,
+          "signal_sum": 0.1,
+          "control_credit": 1.6
+        },
         "likelihood": 3.4,
         "impact": 9.6,
         "factors": [
@@ -308,6 +448,20 @@
         "title": "SSO app lacks MFA enforcement for admins (synthetic)",
         "priority": "P3",
         "score": 28.5,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 28.5,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 31.5,
+            "priority": "P3"
+          },
+          "raw_likelihood": 4.6,
+          "raw_impact": 6.2,
+          "signal_sum": 0.2,
+          "control_credit": 0.5
+        },
         "likelihood": 4.6,
         "impact": 6.2,
         "factors": [
@@ -328,6 +482,20 @@
         "title": "SMB signing not enforced (synthetic)",
         "priority": "P4",
         "score": 15.3,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 13.4,
+            "priority": "P4"
+          },
+          "without_credit": {
+            "score": 21.2,
+            "priority": "P3"
+          },
+          "raw_likelihood": 2.5,
+          "raw_impact": 6.2,
+          "signal_sum": 2.3,
+          "control_credit": 1
+        },
         "likelihood": 2.5,
         "impact": 6.2,
         "factors": [
@@ -347,6 +515,20 @@
         "title": "SynthERP deserialization RCE (synthetic)",
         "priority": "P4",
         "score": 0,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 0,
+            "priority": "P4"
+          },
+          "without_credit": {
+            "score": 11.6,
+            "priority": "P4"
+          },
+          "raw_likelihood": -0.3,
+          "raw_impact": 10,
+          "signal_sum": 0.4,
+          "control_credit": 1.4
+        },
         "likelihood": 0,
         "impact": 10,
         "factors": [
@@ -364,6 +546,20 @@
         "title": "RDP exposed to user VLAN without MFA (synthetic)",
         "priority": "P4",
         "score": 0,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 0,
+            "priority": "P4"
+          },
+          "without_credit": {
+            "score": 1,
+            "priority": "P4"
+          },
+          "raw_likelihood": -1.4,
+          "raw_impact": 6.6,
+          "signal_sum": 0.2,
+          "control_credit": 1.6
+        },
         "likelihood": 0,
         "impact": 6.6,
         "factors": [
@@ -408,11 +604,17 @@
           "ad-dc-01 → erp-db-01（svc-erp-sync 憑證；identity）"
         ],
         "feasibility": 6.4,
-        "blocking_controls": [
-          "Central logging / SIEM",
-          "EDR",
-          "Patch SLA",
-          "Network segmentation"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A04）VPN/郵件閘道與 OT 主機無 EDR",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A01、A04）成效待查",
+          "Patch SLA（A04）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A04（network）：核對路由、防火牆規則與目的服務",
+          "A04 → A06（identity）：核對帳號有效性、權限範圍與 MFA"
         ],
         "status": "hypothesis"
       },
@@ -442,11 +644,18 @@
           "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
         ],
         "feasibility": 5.2,
-        "blocking_controls": [
-          "Central logging / SIEM",
-          "EDR",
-          "Patch SLA",
-          "Network segmentation"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A04、A05）VPN/郵件閘道與 OT 主機無 EDR",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A01、A04、A05）成效待查",
+          "Patch SLA（A04、A05）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A04（network）：核對路由、防火牆規則與目的服務",
+          "A04 → A05（identity）：核對帳號有效性、權限範圍與 MFA",
+          "A05 → A06（misconfig）：核對設定偏差是否仍存在且適用"
         ],
         "status": "hypothesis"
       },
@@ -476,10 +685,17 @@
           "file-srv-01 → mes-srv-01（OT-DMZ 未隔離 / SMB；network）"
         ],
         "feasibility": 4.9,
-        "blocking_controls": [
-          "Central logging / SIEM",
-          "EDR",
-          "Patch SLA"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A04、A08）VPN/郵件閘道與 OT 主機無 EDR",
+          "Central logging / SIEM（A01、A04）成效待查",
+          "Patch SLA（A04、A08）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A04（network）：核對路由、防火牆規則與目的服務",
+          "A04 → A08（identity）：核對帳號有效性、權限範圍與 MFA",
+          "A08 → A07（network）：核對路由、防火牆規則與目的服務"
         ],
         "status": "hypothesis"
       },
@@ -503,8 +719,13 @@
           "s3-backup-bucket → erp-db-01（備份內含 DB dump（資料外洩路徑）；data）"
         ],
         "feasibility": 4.2,
-        "blocking_controls": [
-          "Network segmentation"
+        "blocking_controls": [],
+        "control_coverage": [
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離"
+        ],
+        "prerequisites": [
+          "internet → A10（exposed）：確認服務確實對外且版本受影響",
+          "A10 → A06（data）：僅代表資料可能外洩，須核對複本內容與讀取權限，不能推定主機可達"
         ],
         "status": "hypothesis"
       },
@@ -531,9 +752,15 @@
           "file-srv-01 → mes-srv-01（OT-DMZ 未隔離 / SMB；network）"
         ],
         "feasibility": 3.9,
-        "blocking_controls": [
-          "EDR",
-          "Patch SLA"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A08）VPN/郵件閘道與 OT 主機無 EDR",
+          "Patch SLA（A08）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A03（exposed）：確認服務確實對外且版本受影響",
+          "A03 → A08（user-pivot）：須另有使用者互動證據",
+          "A08 → A07（network）：核對路由、防火牆規則與目的服務"
         ],
         "status": "hypothesis"
       },
@@ -560,11 +787,17 @@
           "jump-host-01 → mes-srv-01（跳板機可達 OT-DMZ；network）"
         ],
         "feasibility": 3.8,
-        "blocking_controls": [
-          "Central logging / SIEM",
-          "EDR",
-          "MFA",
-          "Patch SLA"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A09）VPN/郵件閘道與 OT 主機無 EDR",
+          "MFA（A09）VPN 群組 12% 未啟用；OT 共用帳號無 MFA",
+          "Central logging / SIEM（A01、A09）成效待查",
+          "Patch SLA（A09）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A09（network）：核對路由、防火牆規則與目的服務",
+          "A09 → A07（network）：核對路由、防火牆規則與目的服務"
         ],
         "status": "hypothesis"
       },
@@ -591,12 +824,18 @@
           "jump-host-01 → erp-db-01（DBA 由跳板機管理；network）"
         ],
         "feasibility": 3.8,
-        "blocking_controls": [
-          "Central logging / SIEM",
-          "EDR",
-          "MFA",
-          "Patch SLA",
-          "Network segmentation"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A09）VPN/郵件閘道與 OT 主機無 EDR",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "MFA（A09）VPN 群組 12% 未啟用；OT 共用帳號無 MFA",
+          "Central logging / SIEM（A01、A09）成效待查",
+          "Patch SLA（A09）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A09（network）：核對路由、防火牆規則與目的服務",
+          "A09 → A06（network）：核對路由、防火牆規則與目的服務"
         ],
         "status": "hypothesis"
       },
@@ -623,12 +862,18 @@
           "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
         ],
         "feasibility": 3.4,
-        "blocking_controls": [
-          "EDR",
-          "WAF",
-          "Central logging / SIEM",
-          "Patch SLA",
-          "Network segmentation"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A02、A05）VPN/郵件閘道與 OT 主機無 EDR",
+          "WAF（A02）僅偵測模式，未啟用阻擋",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A02、A05）成效待查",
+          "Patch SLA（A02、A05）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A02（exposed）：確認服務確實對外且版本受影響",
+          "A02 → A05（app-trust）：核對應用程式信任方向與授權範圍",
+          "A05 → A06（misconfig）：核對設定偏差是否仍存在且適用"
         ],
         "status": "hypothesis"
       },
@@ -658,12 +903,19 @@
           "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
         ],
         "feasibility": 2.7,
-        "blocking_controls": [
-          "Patch SLA",
-          "EDR",
-          "WAF",
-          "Central logging / SIEM",
-          "Network segmentation"
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A02、A05）VPN/郵件閘道與 OT 主機無 EDR",
+          "WAF（A02）僅偵測模式，未啟用阻擋",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A02、A05）成效待查",
+          "Patch SLA（A11、A02、A05）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A11（exposed）：確認服務確實對外且版本受影響",
+          "A11 → A02（identity）：核對帳號有效性、權限範圍與 MFA",
+          "A02 → A05（app-trust）：核對應用程式信任方向與授權範圍",
+          "A05 → A06（misconfig）：核對設定偏差是否仍存在且適用"
         ],
         "status": "hypothesis"
       }
@@ -682,18 +934,32 @@
         "action": "套用修補（SYN-2026-0101）並驗證版本",
         "owner": "Network Team",
         "effort": "中",
-        "verify": "修補後以授權的外部驗證確認服務版本／不可利用",
-        "approval_level": "一般變更流程"
+        "verify": "比對資產清冊與廠商公告，確認版本已修正，確認業務服務正常",
+        "approval_level": "一般變更流程",
+        "plan": {
+          "kind": "根本修正",
+          "impact": "修補或重啟可能中斷服務",
+          "dependency": "確認相依服務與變更窗口，保留回復設定",
+          "compensation": "審查最小存取權限與異常告警覆蓋範圍",
+          "residual": "保留驗收證據並重算風險，未達標時回復並重新排程"
+        }
       },
       {
         "finding_id": "F009",
         "asset_name": "mes-srv-01",
         "priority": "P1",
-        "action": "確認無修補：套用廠商緩解措施、限制存取來源、加強監控",
+        "action": "確認無修補：查核廠商緩解措施，經核准後限制存取來源並加強監控",
         "owner": "Plant IT",
         "effort": "高（需維護窗口／OT 變更審查）",
-        "verify": "修補後以內部弱掃或設定檢查確認",
-        "approval_level": "需變更委員會／OT 負責人／系統擁有者核准"
+        "verify": "僅使用獲准的唯讀紀錄，禁止主動測試；核對限制規則及既有紀錄，確認未授權來源受限，列管未修補風險，確認業務服務正常",
+        "approval_level": "需變更委員會／OT 負責人／系統擁有者核准",
+        "plan": {
+          "kind": "暫時緩解",
+          "impact": "產線可能中斷，須協調生產排程",
+          "dependency": "先取得 OT 工程同意、廠商相容性確認及停機窗口，備妥復原方案",
+          "compensation": "由 OT 工程審查區段隔離與既有告警紀錄",
+          "residual": "保留原發現，指定複查期限並追蹤廠商修正"
+        }
       },
       {
         "finding_id": "F003",
@@ -702,28 +968,49 @@
         "action": "套用修補（SYN-2026-0210）並驗證版本",
         "owner": "Digital Team",
         "effort": "中",
-        "verify": "修補後以授權的外部驗證確認服務版本／不可利用",
-        "approval_level": "一般變更流程"
+        "verify": "比對資產清冊與廠商公告，確認版本已修正，確認業務服務正常",
+        "approval_level": "一般變更流程",
+        "plan": {
+          "kind": "根本修正",
+          "impact": "修補或重啟可能中斷服務",
+          "dependency": "確認相依服務與變更窗口，保留回復設定",
+          "compensation": "審查最小存取權限與異常告警覆蓋範圍",
+          "residual": "保留驗收證據並重算風險，未達標時回復並重新排程"
+        }
       },
       {
         "finding_id": "F012",
         "asset_name": "s3-backup-bucket",
         "priority": "P1",
-        "action": "修正設定：Object storage bucket policy allows anonymous list (synthetic)",
+        "action": "移除匿名列出儲存桶的權限，保留核准的業務存取",
         "owner": "IT Ops",
         "effort": "低",
-        "verify": "修補後以授權的外部驗證確認服務版本／不可利用",
-        "approval_level": "一般變更流程"
+        "verify": "核對儲存桶政策，確認匿名列出權限已移除，確認業務服務正常",
+        "approval_level": "一般變更流程",
+        "plan": {
+          "kind": "根本修正",
+          "impact": "權限調整可能影響合法存取",
+          "dependency": "確認相依服務與變更窗口，保留回復設定",
+          "compensation": "審查最小存取權限與異常告警覆蓋範圍",
+          "residual": "保留驗收證據並重算風險，未達標時回復並重新排程"
+        }
       },
       {
         "finding_id": "F005",
         "asset_name": "mail-gw-01",
         "priority": "P1",
-        "action": "確認無修補：套用廠商緩解措施、限制存取來源、加強監控",
+        "action": "確認無修補：查核廠商緩解措施，經核准後限制存取來源並加強監控",
         "owner": "IT Ops",
         "effort": "中",
-        "verify": "修補後以授權的外部驗證確認服務版本／不可利用",
-        "approval_level": "一般變更流程"
+        "verify": "核對限制規則及既有紀錄，確認未授權來源受限，列管未修補風險，確認業務服務正常",
+        "approval_level": "一般變更流程",
+        "plan": {
+          "kind": "暫時緩解",
+          "impact": "來源限制可能中斷既有介接",
+          "dependency": "確認相依服務與變更窗口，保留回復設定",
+          "compensation": "審查最小存取權限與異常告警覆蓋範圍",
+          "residual": "保留原發現，指定複查期限並追蹤廠商修正"
+        }
       },
       {
         "finding_id": "F006",
@@ -732,8 +1019,15 @@
         "action": "套用修補（SYN-2025-0500）並驗證版本",
         "owner": "IT Ops",
         "effort": "中",
-        "verify": "修補後以內部弱掃或設定檢查確認",
-        "approval_level": "需變更委員會／OT 負責人／系統擁有者核准"
+        "verify": "比對資產清冊與廠商公告，確認版本已修正，確認業務服務正常",
+        "approval_level": "需變更委員會與系統擁有者核准",
+        "plan": {
+          "kind": "根本修正",
+          "impact": "修補或重啟可能中斷服務",
+          "dependency": "先確認相依服務、備援切換、維護窗口與回復方案",
+          "compensation": "審查最小存取權限與異常告警覆蓋範圍",
+          "residual": "保留驗收證據並重算風險，未達標時回復並重新排程"
+        }
       },
       {
         "finding_id": "F008",
@@ -742,8 +1036,15 @@
         "action": "套用修補（SYN-2024-0810）並驗證版本",
         "owner": "DBA Team",
         "effort": "中",
-        "verify": "修補後以內部弱掃或設定檢查確認",
-        "approval_level": "需變更委員會／OT 負責人／系統擁有者核准"
+        "verify": "比對資產清冊與廠商公告，確認版本已修正，確認業務服務正常",
+        "approval_level": "需變更委員會與系統擁有者核准",
+        "plan": {
+          "kind": "根本修正",
+          "impact": "修補或重啟可能中斷服務",
+          "dependency": "先確認相依服務、備援切換、維護窗口與回復方案",
+          "compensation": "審查最小存取權限與異常告警覆蓋範圍",
+          "residual": "保留驗收證據並重算風險，未達標時回復並重新排程"
+        }
       },
       {
         "finding_id": "F002",
@@ -752,8 +1053,15 @@
         "action": "套用修補（SYN-2025-0342）並驗證版本",
         "owner": "Network Team",
         "effort": "中",
-        "verify": "修補後以授權的外部驗證確認服務版本／不可利用",
-        "approval_level": "一般變更流程"
+        "verify": "比對資產清冊與廠商公告，確認版本已修正，確認業務服務正常",
+        "approval_level": "一般變更流程",
+        "plan": {
+          "kind": "根本修正",
+          "impact": "修補或重啟可能中斷服務",
+          "dependency": "確認相依服務與變更窗口，保留回復設定",
+          "compensation": "審查最小存取權限與異常告警覆蓋範圍",
+          "residual": "保留驗收證據並重算風險，未達標時回復並重新排程"
+        }
       }
     ],
     "compensating_controls": [

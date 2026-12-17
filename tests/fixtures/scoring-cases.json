@@ -590,11 +590,11 @@
         "topology": { "crown_jewels": ["A02"], "edges": [
           { "from": "internet", "to": "A01", "trust": "exposed" },
           { "from": "A01", "to": "A02", "trust": "network" },
-          { "from": "internet", "to": "A02", "trust": "exposed" }
+          { "from": "internet", "to": "A02", "trust": "network" }
         ] }
       },
       "why": {
-        "F2": "internet → A02 一跳就到 crown jewel，A02 是入口：影響 5×1.4 + 3 + crown jewel 2 + 入口 2 = 14，夾到 10；分數仍是 5.7 → P4，因子多了入口（排在 crown jewel 後面）",
+        "F2": "internet → A02 為間接網路入口（未宣稱直接對外），一跳就到 crown jewel，A02 是入口：影響 5×1.4 + 3 + crown jewel 2 + 入口 2 = 14，夾到 10；分數仍是 5.7 → P4，因子多了入口（排在 crown jewel 後面）",
         "其他": "F1、F3、F4 同第一案"
       },
       "expected": [

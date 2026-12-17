@@ -57,3 +57,14 @@ test('平行邊的信任類型衝突時拒收', () => {
   data.topology.edges.push({ ...data.topology.edges[0], trust: 'identity' });
   assert.ok(outputVerdict(baseline, schema, table, data).problems.includes('topology_mismatch'));
 });
+
+test('來源核對拒絕直接曝露矛盾及資料邊中繼', () => {
+  for (const change of ['exposed', 'data']) {
+    const data = structuredClone(bundle);
+    if (change === 'exposed') data.assets[0].internet_exposed = false;
+    else data.topology.edges[0].trust = 'data';
+    const output = structuredClone(baseline);
+    for (const path of output.attack_path_hypotheses.items) path.edges = path.edges.map(s => s.split('（')[0]);
+    assert.ok(outputVerdict(output, schema, table, data).problems.includes('topology_mismatch'));
+  }
+});
