@@ -4,7 +4,7 @@ import { appendFileSync, lstatSync, readdirSync, readFileSync, writeFileSync, mk
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { buildOutputs, inputFilesFrom } from './build-outputs.mjs';
+import { buildOutputs, inputFilesFrom, lockedSpecs } from './build-outputs.mjs';
 import { stampLastUpdated } from './stamp-last-updated.mjs';
 import { buildZip } from './zip-util.mjs';
 
@@ -31,12 +31,14 @@ export function scanText(bytes, path) {
 
 // 僅接受本專案固定格式的無壓縮 ZIP。逐筆檢查後重建，連中央目錄、CRC、尾端都須完全一致。
 export function inspectArchive(bytes) {
+  if (bytes.length > 64 * 1024 * 1024) throw Error('ZIP 過大');
   const entries = [], seen = new Set();
   let pos = 0;
   while (pos + 30 <= bytes.length && bytes.readUInt32LE(pos) === 0x04034b50) {
     const size = bytes.readUInt32LE(pos + 18), start = pos + 30;
     const end = start + bytes.readUInt16LE(pos + 26);
     const name = bytes.toString('utf8', start, end);
+    if (entries.length >= 512 || size > 8 * 1024 * 1024) throw Error('ZIP 項目超限');
     if (!approved.has(name) || (name !== 'docs/guides/data-protection.md' && !/^(skills|examples)\//.test(name)) || seen.has(name) || end + size > bytes.length)
       throw Error('ZIP 項目不在允許清單、重複或不完整');
     seen.add(name);
@@ -89,8 +91,10 @@ function expectedFiles(iso, base) {
 
 export function verifyPublish(dir, expected) {
   const signed = expected.has('downloads/provenance.json');
-  checkTree(dir, '', signed ? [...paths, 'downloads/provenance.json'] : paths);
+  checkTree(dir, '', signed ? [...paths, 'downloads/provenance.json', 'downloads/sbom.cdx.json'] : paths);
   if (signed) {
+    if (!readFileSync(join(dir, 'downloads/sbom.cdx.json')).equals(expected.get('downloads/sbom.cdx.json')))
+      throw Error('軟體物料清單不符');
     const proof = readFileSync(join(dir, 'downloads/provenance.json'));
     if (!proof.equals(expected.get('downloads/provenance.json'))) throw Error('來源證明不符');
   }
@@ -112,12 +116,36 @@ export function verifyPublish(dir, expected) {
       readFileSync(join(dir, 'downloads/SHA256SUMS.txt'), 'utf8') !== sums.join('')) throw Error('摘要清單不符');
 }
 
+// 只盤點使用者下載包中 Python 鎖定檔涵蓋的相依套件，依平臺分開記錄。
+export function softwareBill(commit) {
+  const components = [];
+  for (const path of [...approved].filter(p => p.endsWith('/requirements.txt')).sort()) {
+    const platform = path.split('/')[1];
+    const lock = readFileSync(join(root, path), 'utf8');
+    if (lock !== readFileSync(join(root, '.github/model-acceptance', platform + '-requirements.txt'), 'utf8'))
+      throw Error('下載包與驗收鎖定檔不一致');
+    for (const spec of lockedSpecs(lock, path)) {
+      const [raw, version] = spec.split(/\s+/)[0].split('==');
+      const name = raw.split('[')[0].toLowerCase().replace(/[-_.]+/g, '-');
+      const purl = 'pkg:pypi/' + name + '@' + encodeURIComponent(version);
+      components.push({ type: 'library', name, version, purl, 'bom-ref': platform + '/' + name,
+        properties: [{ name: 'pea:platform', value: platform }, { name: 'pea:lockSHA256', value: hash(lock) }] });
+    }
+  }
+  if (new Set(components.map(c => c['bom-ref'])).size !== components.length) throw Error('重複的套件識別碼');
+  return Buffer.from(JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', version: 1,
+    metadata: { component: { type: 'application', name: 'PEA Python workflows', version: commit } },
+    components }, null, 2) + '\n');
+}
+
 export function assemble(dir, iso, base = '/', release = null) {
   const expected = expectedFiles(iso, base);
   let fingerprint;
   if (release) {
     const manifest = expected.get('downloads/manifest.json');
-    const signed = releaseProof(manifest, release);
+    const sbom = softwareBill(release.GITHUB_SHA);
+    expected.set('downloads/sbom.cdx.json', sbom);
+    const signed = releaseProof(manifest, release, sbom);
     fingerprint = signed.fingerprint;
     verifyProof(signed.proof, fingerprint, manifest);
     expected.set('downloads/provenance.json', Buffer.from(signed.proof));

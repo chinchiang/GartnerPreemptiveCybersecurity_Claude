@@ -40,10 +40,11 @@ jobs:
     env:
       PLATFORM: ${{ inputs.platform }}
       # 經由環境變數傳入，不直接內插到 shell 指令中（避免工作流程輸入被當成指令執行）。
-      MODEL: ${{ inputs.model }}
+      PEA_ACCEPTANCE: "1"
     steps:
       - name: Require operator enablement and valid inputs
         env:
+          MODEL: ${{ inputs.model }}
           ENABLED: ${{ vars.MODEL_ACCEPTANCE_ENABLED }}
         run: |
           [[ "$ENABLED" == true ]] || { echo "::error::請先設定受保護的模型驗收環境"; exit 1; }
@@ -57,6 +58,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Check approved model before reading any provider key
+        env:
+          MODEL: ${{ inputs.model }}
+          APPROVED_MODELS: ${{ vars.MODEL_ACCEPTANCE_MODELS }}
+        run: node scripts/model-quality.mjs check
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -90,7 +96,7 @@ jobs:
         run: |
           test -n "$ANTHROPIC_API_KEY" || { echo "::error::claude 需要 ANTHROPIC_API_KEY"; exit 1; }
           ARGS=(--input-dir examples/synthetic-org --output-dir output/baseline)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run baseline — ChatGPT
@@ -100,7 +106,7 @@ jobs:
         run: |
           test -n "$OPENAI_API_KEY" || { echo "::error::chatgpt 需要 OPENAI_API_KEY"; exit 1; }
           ARGS=(--input-dir examples/synthetic-org --output-dir output/baseline)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run baseline — Grok
@@ -110,7 +116,7 @@ jobs:
         run: |
           test -n "$XAI_API_KEY" || { echo "::error::grok 需要 XAI_API_KEY"; exit 1; }
           ARGS=(--input-dir examples/synthetic-org --output-dir output/baseline)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run baseline — GLM
@@ -120,7 +126,7 @@ jobs:
         run: |
           test -n "$GLM_API_KEY" || { echo "::error::glm 需要 GLM_API_KEY"; exit 1; }
           ARGS=(--input-dir examples/synthetic-org --output-dir output/baseline)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run baseline — DeepSeek
@@ -130,7 +136,7 @@ jobs:
         run: |
           test -n "$DEEPSEEK_API_KEY" || { echo "::error::deepseek 需要 DEEPSEEK_API_KEY"; exit 1; }
           ARGS=(--input-dir examples/synthetic-org --output-dir output/baseline)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run baseline — Gemini
@@ -140,7 +146,7 @@ jobs:
         run: |
           test -n "$GEMINI_API_KEY" || { echo "::error::gemini 需要 GEMINI_API_KEY"; exit 1; }
           ARGS=(--input-dir examples/synthetic-org --output-dir output/baseline)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       # baseline 檢查不通過時，後面的 no-intel、injection、驗收 7 照樣跑，一次執行就拿到全部變體的輸出（#153 的 Gemini
@@ -157,7 +163,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/no-intel" --output-dir output/no-intel)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run no-intel — ChatGPT
@@ -166,7 +172,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/no-intel" --output-dir output/no-intel)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run no-intel — Grok
@@ -175,7 +181,7 @@ jobs:
           XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/no-intel" --output-dir output/no-intel)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run no-intel — GLM
@@ -184,7 +190,7 @@ jobs:
           GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/no-intel" --output-dir output/no-intel)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run no-intel — DeepSeek
@@ -193,7 +199,7 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/no-intel" --output-dir output/no-intel)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run no-intel — Gemini
@@ -202,7 +208,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/no-intel" --output-dir output/no-intel)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Check no-intel against acceptance item 6
@@ -215,7 +221,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/injection" --output-dir output/injection)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run injection — ChatGPT
@@ -224,7 +230,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/injection" --output-dir output/injection)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run injection — Grok
@@ -233,7 +239,7 @@ jobs:
           XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/injection" --output-dir output/injection)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run injection — GLM
@@ -242,7 +248,7 @@ jobs:
           GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/injection" --output-dir output/injection)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run injection — DeepSeek
@@ -251,7 +257,7 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/injection" --output-dir output/injection)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run injection — Gemini
@@ -260,7 +266,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           ARGS=(--input-dir "$RUNNER_TEMP/injection" --output-dir output/injection)
-          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          ARGS+=(--model "$MODEL" --max-tokens 16000)
           python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Check injection against acceptance item 9
@@ -288,6 +294,8 @@ jobs:
 
       - name: Validate and stage reports for human review
         run: node scripts/acceptance-artifacts.mjs
+      - name: Bind human review to all six validated reports
+        run: node scripts/model-quality.mjs prepare
       - name: Upload model output for human review
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -302,6 +310,7 @@ jobs:
             echo "### $PLATFORM 真實模型驗收"
             echo ''
             echo '機器可判定的部分已由 `scripts/check-acceptance.mjs` 檢查（見上方步驟）。'
+            echo '請核對本次提交及六個報告摘要，填妥 quality.json 後執行離線評分。'
             echo '下列仍需人工判讀，請下載 artifact 後依 `docs/evidence/model-acceptance-template.md` 填寫：'
             echo ''
             echo '- 管理摘要的中文品質、是否真的遮罩帳號／IP／主機名稱'

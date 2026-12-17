@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { assemble } from './verify-publish.mjs';
 
 const base = 'https://pages.invalid/project/';
@@ -14,7 +14,9 @@ try {
     GITHUB_REPOSITORY: 'org/project', GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
     GITHUB_WORKFLOW_REF: 'org/project/.github/workflows/pages.yml@refs/heads/main'
   });
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const engine = process.env.PEA_BROWSER || 'chromium';
+  const browserType = { chromium, firefox, webkit }[engine];
+  browser = await browserType.launch(engine === 'chromium' ? { executablePath: process.env.CHROMIUM_PATH || undefined } : {});
   const ctx = await browser.newContext({ offline: true, serviceWorkers: 'block' });
   const errors = [];
   const page = await ctx.newPage();
@@ -43,7 +45,11 @@ try {
   await page.goto(base + 'index.html#/skills');
   await page.locator('.integrity summary').click();
   await page.waitForSelector('a[download][href="downloads/provenance.json"]');
+  await page.waitForSelector('a[download][href="downloads/sbom.cdx.json"]');
   assert.ok(files.has('downloads/provenance.json'));
+  assert.equal(JSON.parse(files.get('downloads/sbom.cdx.json')).bomFormat, 'CycloneDX');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(base + 'index.html#/case');
   await page.waitForSelector('progress.bar');
   for (const theme of ['dark', 'light']) {

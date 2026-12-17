@@ -17,11 +17,13 @@ platform: ""
 
 ### 確認簽章與建置來源
 
-在正式站的「Skills 專區」展開核對區，將 ZIP、`manifest.json`、`provenance.json` 放在同一資料夾。從對應的 GitHub Actions Pages 建置摘要取得該次 **公鑰指紋**（64 碼 SHA-256），另核對提交、執行編號及重試次數。無儲存庫權限時請由維護者透過已驗證的獨立管道提供指紋。請使用可信任的專案版本及 Node.js 22 以上版本執行：
+在正式站的「Skills 專區」展開核對區，將 ZIP、`manifest.json`、`provenance.json` 與 `sbom.cdx.json` 放在同一資料夾。從對應的 GitHub Actions Pages 建置摘要取得該次 **公鑰指紋**（64 碼 SHA-256），另核對提交、執行編號及重試次數。無儲存庫權限時請由維護者透過已驗證的獨立管道提供指紋。請使用可信任的專案版本及 Node.js 22 以上版本執行：
 
 ```sh
-node scripts/release-proof.mjs downloads/skills-chatgpt.zip "$FINGERPRINT"
+node scripts/release-proof.mjs downloads/skills-chatgpt.zip "$FINGERPRINT" "$REPOSITORY" "$COMMIT" "$RUN_ID" "$ATTEMPT"
 ```
+
+從可信任的工作流程紀錄取得 REPOSITORY（擁有者/儲存庫）、COMMIT（完整 40 碼）、RUN_ID 和 ATTEMPT。若只提供檔案與指紋，請手動核對輸出的來源欄位。新版本簽章還涵蓋 CycloneDX 1.6 軟體物料清單（SBOM），列出六份 Python 鎖定檔的直接與間接相依套件、平臺及鎖定檔摘要。這份清單不涵蓋作業系統或開發工具，也無法證明套件沒有漏洞。舊版簽章未綁定 SBOM 時，只能核對該版下載清單。
 
 驗證器會檢查 Ed25519 簽章、清單與檔案摘要。每次發布以記憶體內新金鑰簽署，私鑰不寫入網站。只有從可信任管道核對指紋才能判定來源。舊版有效簽章不代表最新版，請比對預期提交。此證明涵蓋下載包，不涵蓋整個網站或執行程式的電腦。
 

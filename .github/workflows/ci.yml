@@ -123,6 +123,28 @@ jobs:
             echo "$p：缺 scope 已中止（exit 1）"
           done
 
+  compatibility:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Verify signed Pages navigation and mobile layout
+        env:
+          PEA_BROWSER: ${{ matrix.engine }}
+        run: |
+          npm ci
+          npx playwright install --with-deps "$PEA_BROWSER"
+          npm run build
+          node scripts/check-static-site.mjs
+
   browser:
     runs-on: ubuntu-latest
     needs: [unit, verify]
