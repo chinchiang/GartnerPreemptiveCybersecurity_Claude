@@ -24,6 +24,50 @@ TABLE = aw.precomputed_scores(INPUTS, aw.load_scoring_rules())
 
 
 class SourceChecks(unittest.TestCase):
+    def test_policy_duplicate_keys(self):
+        import usage_ledger
+        from unittest.mock import patch
+        with patch.dict("os.environ", RETENTION_POLICY='{"reports":1,"audit":90,"hold":true,"hold":false}'):
+            with self.assertRaisesRegex(ValueError, "重複"):
+                usage_ledger.retention()
+        with self.assertRaisesRegex(ValueError, "重複"):
+            usage_ledger._read_json('{"rates":{"input":2,"input":1}}')
+
+    def test_local_path_basis_uses_projected_ids(self):
+        aliases = {a["asset_id"]: "masked-" + a["asset_id"] for a in BUNDLE["assets"]}
+        _, levels, edges = aw._path_basis(BUNDLE, aw.load_scoring_rules(), aliases)
+        self.assertEqual(levels["masked-A01"], 10)
+        self.assertNotIn("A01", levels)
+        self.assertIn(("internet", "masked-A01"), edges)
+
+    def test_projected_path_without_raw_annotations(self):
+        from data_protection import project, protected_prompt
+        projected, scores = project(BUNDLE, TABLE)
+        prompt = protected_prompt(projected, scores)
+        self.assertNotIn("vpn-gw-01", prompt)
+        self.assertNotIn("VPN 443/tcp", prompt)
+        ids = {a["asset_id"]: b["asset_id"] for a, b in zip(BUNDLE["assets"], projected["assets"])}
+        projected["_local_path_basis"] = aw._path_basis(BUNDLE, aw.load_scoring_rules(), ids)
+        output = copy.deepcopy(BASE)
+        path = output["attack_path_hypotheses"]["items"][0]
+        output["attack_path_hypotheses"]["items"] = [path]
+        nodes = [ids[k] for k in path["node_ids"]]
+        path.update(nodes=nodes, node_ids=nodes, entry=nodes[0], entry_id=nodes[0],
+                    target=nodes[-1], target_id=nodes[-1],
+                    edges=[f"{a} → {b}" for a, b in zip(nodes, nodes[1:])])
+        # 只核對路徑，其他區塊仍是未去識別化的合成資料。
+        errors = aw.source_problems(output, scores, projected)
+        self.assertNotIn("feasibility_mismatch", errors)
+        self.assertNotIn("topology_mismatch", errors)
+        path["feasibility"] = 0
+        self.assertIn("feasibility_mismatch", aw.source_problems(output, scores, projected))
+
+    def test_ambiguous_edges(self):
+        data = copy.deepcopy(BUNDLE)
+        data["topology"]["edges"].append(dict(data["topology"]["edges"][0], trust="identity"))
+        verdict = aw.output_verdict(BASE, OUTPUT, TABLE, data)
+        self.assertIn("topology_mismatch", verdict["problems"])
+
     def test_authorization(self):
         for name, fields, production, ok in CHECKS["gate"]:
             with self.subTest(name=name):
@@ -45,6 +89,8 @@ class SourceChecks(unittest.TestCase):
                     parent[key].pop()
                 elif value == "repeat":
                     parent[key].append(parent[key][0])
+                elif value == "reverse":
+                    parent[key].reverse()
                 else:
                     parent[key] = value
                 verdict = aw.output_verdict(output, OUTPUT, TABLE, BUNDLE)

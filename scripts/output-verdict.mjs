@@ -1,6 +1,8 @@
 /**
  * output-verdict.mjs — 輸出判定：模型輸出依序對照 output schema、內容一致性與分數表（#275）；schema 不支援的關鍵字明確拒絕。
  */
+import demo from '../assets/demo.js';
+
 export function outputProblems(value, schema, root = schema, path = '$') {
   const supported = new Set(['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'required', 'properties', 'items', 'allOf', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength', 'minItems']);
   for (const key of Object.keys(schema)) if (!supported.has(key)) throw new Error(`不支援的輸出 schema 規則：${key}`);
@@ -119,6 +121,7 @@ function sourceProblems(output, table, bundle) {
   const block = output.exposure_priorities;
   if (table && ['P1', 'P2', 'P3'].some(k => block.thresholds[k] !== table.thresholds[k])) issues.add('threshold_mismatch');
   if (expected.size !== source.length) issues.add('duplicate_finding');
+  if (block.items.some((f, i) => i > 0 && f.score > block.items[i - 1].score)) issues.add('ranking_mismatch');
   const seen = new Map();
   for (const f of block.items) {
     const id = f.finding_id, original = expected.get(id), score = scores.get(id);
@@ -127,6 +130,7 @@ function sourceProblems(output, table, bundle) {
     if (!original || !nonBlank(id)) { issues.add('unknown_finding'); continue; }
     if (f.asset_id !== original.asset_id || f.asset_name !== assets.get(original.asset_id).name) issues.add('asset_mismatch');
     if (f.vuln_id !== original.vuln_id) issues.add('vulnerability_mismatch');
+    if (score && JSON.stringify(f.factors) !== JSON.stringify(score.factors)) issues.add('factor_mismatch');
     if (table && (!score || f.likelihood !== score.likelihood || f.impact !== score.impact)) issues.add('score_detail_mismatch');
   }
   for (const id of expected.keys()) if (!seen.has(id)) issues.add('missing_finding');
@@ -138,23 +142,36 @@ function sourceProblems(output, table, bundle) {
     for (const key of [id, asset.name]) if (typeof key === 'string' && key)
       aliases.set(key, aliases.has(key) && aliases.get(key) !== id ? null : id);
   }
-  const edges = new Set(rows(bundle.topology?.edges).map(e => JSON.stringify([e.from, e.to])));
+  const edges = demo.indexPathEdges(rows(bundle.topology?.edges));
   const paths = output.attack_path_hypotheses.items;
+  const scorer = paths.length && table ? demo.sourcePathScorer(bundle) : null;
+  const targets = new Set(bundle.topology?.crown_jewels || []);
+  const pathIds = new Set(), trails = new Set();
   for (const path of paths) {
+    if (!nonBlank(path.id) || pathIds.has(path.id)) issues.add('duplicate_path');
+    pathIds.add(path.id);
     const nodes = path.nodes.map(n => aliases.get(n));
     const ids = nodes[0] === 'internet' ? nodes.slice(1) : nodes;
+    const trail = JSON.stringify(ids);
+    if (trails.has(trail)) issues.add('duplicate_path');
+    trails.add(trail);
+    const links = ids.map((to, i) => edges.get(JSON.stringify([i ? ids[i-1] : 'internet', to])));
     if (path.status !== 'hypothesis') issues.add('unverified_evidence');
     if (nodes.length < 2 || new Set(nodes).size !== nodes.length || !ids.length || ids.some(n => !n || !assets.has(n)) ||
         aliases.get(path.entry) !== ids[0] || aliases.get(path.target) !== ids.at(-1) ||
         ('entry_id' in path && path.entry_id !== ids[0]) || ('target_id' in path && path.target_id !== ids.at(-1)) ||
         ('node_ids' in path && (!Array.isArray(path.node_ids) || path.node_ids.length !== ids.length || ids.some((id, i) => id !== path.node_ids[i]))) ||
         path.edges.length !== nodes.length - 1 ||
-        nodes.slice(1).some((to, i) => !edges.has(JSON.stringify([nodes[i], to])))) {
+        ids.length > demo.RULES.feasibility.maxHops || !targets.has(ids.at(-1)) ||
+        ids.slice(0, -1).some(id => targets.has(id)) || links.some(e => !e)) {
       issues.add('topology_mismatch');
       continue;
     }
+    if (!scorer || path.feasibility !== scorer(ids, links)) issues.add('feasibility_mismatch');
     for (const [i, edge] of path.edges.entries()) {
       const pair = edge.split('（', 1)[0].trim().split(/\s*(?:→|->)\s*/u);
+      const link = links[i + (nodes[0] === 'internet' ? 0 : 1)];
+      if (edge.includes('（') && edge.slice(edge.indexOf('（')) !== `（${link.via}；${link.trust}）`) issues.add('topology_mismatch');
       if (pair.length !== 2 || aliases.get(pair[0]) !== nodes[i] || aliases.get(pair[1]) !== nodes[i+1]) issues.add('topology_mismatch');
     }
   }

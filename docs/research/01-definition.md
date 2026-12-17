@@ -6,7 +6,7 @@ summary: Gartner 明確提出的定義、能力類別、數字預測與「取代
 
 ## 1.1 Gartner 的定義（Gartner 明確陳述）
 
-Gartner 在 2025 年 9 月 18 日的新聞稿中給出目前最常被引用的定義 [G1]（多來源逐字）：
+Gartner 在 2025 年 9 月 18 日的新聞稿中提出以下定義 [G1]（多來源逐字）：
 
 > "Preemptive cybersecurity technologies use advanced AI and machine learning (ML) to anticipate and neutralize threats before they materialize. It includes capabilities such as predictive threat intelligence, advanced deception and automated moving target defense."
 
