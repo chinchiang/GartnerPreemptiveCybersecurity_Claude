@@ -221,6 +221,22 @@ const SCENARIOS = [
     const page = await open('#/case', { ...DESK, clipboard: true, downloads: true }); await page.waitForTimeout(200);
     // 規則卡：頁面上的文字等於引擎產生的文字（接線），且含預設規則的字面值錨點（規則刻意變更時，這裡和快照一起更新）
     const rulesCard = await page.textContent('#rules-card p');
+    await page.check('[data-remedy][value="F001"]');
+    await page.check('[data-remedy][value="F009"]');
+    const [trial] = await Promise.all([page.waitForEvent('download'), page.click('#dl-comparison')]);
+    const simulation = JSON.parse(readFileSync(await trial.path(), 'utf8'));
+    const [original] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
+    const baseline = JSON.parse(readFileSync(await original.path(), 'utf8'));
+    ok('案例：改善試算保留暫時緩解的發現，原始報告不變',
+      simulation.verified === false && simulation.estimated.count === 13 &&
+      simulation.residual.some(f => f.finding_id === 'F009') && baseline.executive_summary.verified_counts.findings === 14 &&
+      !('residual' in baseline) && (await page.innerText('#comparison-result')).includes('52.5'));
+    await page.click('#clear-remedies');
+    await page.check('[data-remedy][value="F001"]');
+    await page.fill('#inv', '0');
+    await page.dispatchEvent('#inv', 'input');
+    ok('案例：清冊變更時清除試算與下載', !(await page.locator('#dl-comparison').count()));
+    await page.click('#reset');
     const rulesExpected = await page.evaluate(() => window.DEMO.rulesSummary().join(''));
     const missingAnchors = ['平衡胃納 P1 ≥ 60、P2 ≥ 40、P3 ≥ 20', '無任何發現的節點取 3'].filter(a => !rulesCard.includes(a));
     ok('案例：規則卡由示範引擎的規則資料渲染', rulesCard === rulesExpected && missingAnchors.length === 0,
