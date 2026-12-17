@@ -24,7 +24,7 @@ try {
   page.setDefaultTimeout(5000);
   page.on('pageerror', e => errors.push(e.name));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await ctx.route('**/*', route => {
+  await ctx.route(/^https?:/, route => {
     const url = route.request().url().split('#')[0];
     const path = url.startsWith(base) ? url.slice(base.length) : '';
     const name = path === 'missing/nested' ? '404.html' : path;
