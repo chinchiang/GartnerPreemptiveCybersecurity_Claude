@@ -1030,7 +1030,13 @@ class WorkflowRunTest(unittest.TestCase):
         totals = json.loads(saved.read_bytes())["executive_summary"]["verified_counts"]
         self.assertEqual((totals["P1"], totals["paths"], totals["findings"]), (5, 0, 14))
         result["data_quality"]["inventory_basis"] = {"mode": "unknown", "authorized_assets": 12, "analyzed_assets": 12}
-        result["executive_summary"]["verified_counts"] = totals
+        summary = json.loads(saved.read_bytes())["executive_summary"]
+        self.assertEqual(summary["audience"], ["Reviewer"])
+        self.assertIn("14 項發現，14 種弱點", summary["text"])
+        self.assertIn("0 條攻擊路徑假設", summary["text"])
+        self.assertNotIn("依本機計分", summary["text"])
+        self.assertEqual(summary["basis"], "本機核對授權清冊、發現、路徑及改善清單")
+        result["executive_summary"] = summary
         for metric, expected in zip(result["metrics"]["items"], [
                 "目前未達門檻", "待比對前週", "待核對阻斷證據", "目前未達門檻", "資料不足", "目前未達門檻"]):
             metric["status"] = expected
@@ -1062,8 +1068,14 @@ class WorkflowRunTest(unittest.TestCase):
     def test_outputs_are_written_and_paths_printed_to_stdout(self):
         code, out, err = self.run_main(FakeAdapter(["# 報告", "```json\n" + json.dumps(VALID_OUTPUT) + "\n```"]))
         self.assertEqual(code, 0, err)
-        self.assertEqual((self.out / "fake-report.md").read_text(encoding="utf-8"), "# 報告")
-        self.assertEqual(json.loads((self.out / "fake-output.json").read_text(encoding="utf-8")), VALID_OUTPUT)
+        markdown = (self.out / "fake-report.md").read_text(encoding="utf-8")
+        self.assertTrue(markdown.endswith("# 報告"))
+        saved = json.loads((self.out / "fake-output.json").read_text(encoding="utf-8"))
+        summary = saved["executive_summary"]
+        self.assertIn(summary["text"], markdown)
+        self.assertIn("14 項發現，14 種弱點", summary["text"])
+        self.assertEqual(summary["verified_counts"], VALID_OUTPUT["executive_summary"]["verified_counts"])
+        self.assertEqual(saved, {**VALID_OUTPUT, "executive_summary": summary})
         self.assertIn(str(self.out / "fake-report.md"), out)
         self.assertIn(str(self.out / "fake-output.json"), out)
         self.assertNotIn("assets.csv", out)  # 筆數等資訊在 stderr

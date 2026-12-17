@@ -107,7 +107,12 @@ class Scenarios(unittest.TestCase):
                     code = aw.save_outputs(out, "test", report["executive_summary"]["text"],
                                            json.dumps(report), self.output_schema, scores, bundle)
                 self.assertEqual(code, 0)
-                self.assertEqual(json.loads((out / "test-output.json").read_bytes()), report)
+                saved = json.loads((out / "test-output.json").read_bytes())
+                summary = saved["executive_summary"]
+                self.assertEqual(summary["verified_counts"], report["executive_summary"]["verified_counts"])
+                self.assertEqual(saved, {**report, "executive_summary": summary})
+                self.assertIsNone(aw.output_verdict(saved, self.output_schema, scores, bundle))
+                self.assertIn(summary["text"], (out / "test-report.md").read_text(encoding="utf-8"))
                 report["executive_summary"]["text"] = "P1 共 999 筆"
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     code = aw.save_outputs(out, "test", "合成測試", json.dumps(report),

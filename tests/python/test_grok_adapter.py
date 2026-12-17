@@ -68,7 +68,10 @@ class GrokAdapterTest(unittest.TestCase):
         self.assertEqual([role for role, _ in json_chat["messages"]], ["system", "user", "assistant", "user"])
         self.assertEqual(json_chat["messages"][2], ("assistant", "# 報告"))
         self.assertIn("xAI API（xai_sdk）/ grok-4.6 /", json_chat["messages"][-1][1])  # generated_by
-        self.assertEqual((self.out / "grok-report.md").read_text(encoding="utf-8"), "# 報告")
+        markdown = (self.out / "grok-report.md").read_text(encoding="utf-8")
+        self.assertTrue(markdown.startswith("## 管理摘要（本機產生）"))
+        self.assertIn("14 項發現，14 種弱點", markdown)
+        self.assertTrue(markdown.endswith("# 報告"))
         self.assertTrue((self.out / "grok-output.json").exists())
 
     def test_xai_sdk_model_from_env_and_flag(self):

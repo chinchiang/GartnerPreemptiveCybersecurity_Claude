@@ -496,6 +496,7 @@
     if (excludedByList.length) missingSummary.push(`依排除清單排除：${excludedByList.join('、')}`);
 
     // S7 管理摘要（O5）：依 reporting.mask_identifiers 決定是否遮罩主機名稱；含「決策請求」與「限制」
+    const totals = reportCounts(rows.assets.filter(a => !hidden.includes(a)), findings, hypotheses, recs);
     const p1List = findings.filter(f => f.priority === 'P1');
     const ext = p1List.filter(f => f.asset.internet_exposed);
     const top = hypotheses[0];
@@ -521,7 +522,7 @@
         : level >= 2 ? `internet → ${(top.nodes.length > 2 ? [top.nodes[0], '…', top.target] : top.nodes).map(n => (n === '…' ? n : pathNode(n))).join(' → ')}（${top.hops} 跳，可行性 ${top.feasibility}/10，未驗證）。`
         : `internet → ${top.nodes.map(pathNode).join(' → ')}（可行性 ${top.feasibility}/10，未驗證），待查身分與網段控制成效。`;
       const limit = level >= 3 ? (missingSummary.length ? `資料缺漏 ${missingSummary.length} 項，詳見資料品質` : '無重大資料缺漏') : limitNote;
-      return `1. 現況：${findings.length} 項發現，${p1List.length} 項 P1（${ext.length} 項對外曝露）${urgent}。
+      return `1. 現況：${countLine(totals)}，${p1List.length} 項 P1（${ext.length} 項對外曝露）${urgent}。
 2. 最可能路徑：${path}
 3. 決策請求：${decisions.map((d, i) => `（${i + 1}）${d}`).join('；')}。
 4. 限制：${limit}；所有路徑為假設，模型未驗證實際曝險。`;
@@ -608,8 +609,18 @@
   }
 
   function reportCounts(assets, findings, paths, recommendations) {
-    return { assets: assets.length, findings: findings.length, paths: paths.length, recommendations: recommendations.length,
+    const ids = findings.map(f => typeof f.vuln_id === 'string' ? f.vuln_id.trim() : '');
+    const missing = ids.filter(id => !id).length;
+    return { assets: new Set(assets.map(a => a.asset_id)).size, findings: findings.length,
+      affected_assets: new Set(findings.map(f => f.asset_id)).size,
+      unique_vulnerabilities: missing ? null : new Set(ids).size, missing_vuln_ids: missing,
+      paths: paths.length, recommendations: recommendations.length,
       ...Object.fromEntries(['P1', 'P2', 'P3', 'P4'].map(key => [key, findings.filter(f => f.priority === key).length])) };
+  }
+
+  function countLine(c) {
+    const vulnerabilities = c.unique_vulnerabilities == null ? '弱點數待核對' : c.unique_vulnerabilities + ' 種弱點';
+    return c.findings + ' 項發現，' + vulnerabilities + '，' + c.assets + ' 筆資產中有 ' + c.affected_assets + ' 筆受影響資產';
   }
 
   function toSchema(R, data, generatedBy = 'demo-engine (assets/demo.js) / skill 1.0.0') {

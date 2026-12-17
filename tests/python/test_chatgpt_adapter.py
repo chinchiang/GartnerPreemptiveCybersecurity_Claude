@@ -75,7 +75,10 @@ class ChatGptAdapterTest(unittest.TestCase):
         self.assertEqual(json_call["input"][1]["content"], "# 報告")
         self.assertIn("output-schema.json", json_call["input"][-1]["content"])
         self.assertIn("ChatGPT API（Responses API）/ gpt-6-astra /", json_call["input"][-1]["content"])  # generated_by
-        self.assertEqual((self.out / "chatgpt-report.md").read_text(encoding="utf-8"), "# 報告")
+        markdown = (self.out / "chatgpt-report.md").read_text(encoding="utf-8")
+        self.assertTrue(markdown.startswith("## 管理摘要（本機產生）"))
+        self.assertIn("14 項發現，14 種弱點", markdown)
+        self.assertTrue(markdown.endswith("# 報告"))
         self.assertTrue((self.out / "chatgpt-output.json").exists())
 
     def test_text_is_collected_from_output_items_when_output_text_is_empty(self):
@@ -88,7 +91,10 @@ class ChatGptAdapterTest(unittest.TestCase):
         openai, record = fake_openai_responses([response, VALID_OUTPUT])
         code, out, err = self.run_main(modules={"openai": openai})
         self.assertEqual(code, 0, err)
-        self.assertEqual((self.out / "chatgpt-report.md").read_text(encoding="utf-8"), "# 報告\n第二段")
+        markdown = (self.out / "chatgpt-report.md").read_text(encoding="utf-8")
+        self.assertTrue(markdown.startswith("## 管理摘要（本機產生）"))
+        self.assertIn("14 項發現，14 種弱點", markdown)
+        self.assertTrue(markdown.endswith("# 報告\n第二段"))
         self.assertEqual(record["calls"][1]["input"][1]["content"], "# 報告\n第二段")
 
     def test_reply_without_any_text_exits_1(self):

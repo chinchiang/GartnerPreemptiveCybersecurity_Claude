@@ -39,6 +39,34 @@ test('以本機清冊設定驗證六個邊界，報告不能自行選擇比例',
   for (const value of [-1, 101, null, 79.5, '80', true]) assert.throws(() => demo.inventoryView([], value));
 });
 
+test('同一弱點跨資產去重，缺少編號時保留發現並將弱點數標為未知', () => {
+  const input = structuredClone(ctx.window.CASE_DATA);
+  const first = input.vulnerabilities[0];
+  const other = input.vulnerabilities.find(f => f.asset_id !== first.asset_id);
+  other.vuln_id = first.vuln_id;
+  const report = () => demo.toSchema(demo.analyze(input), input).executive_summary;
+  const counts = report().verified_counts;
+  assert.deepEqual([counts.assets, counts.affected_assets, counts.findings, counts.unique_vulnerabilities], [12, 12, 14, 13]);
+  assert.match(report().text, /14 項發現，13 種弱點/);
+  other.vuln_id = ' ';
+  assert.equal(report().verified_counts.unique_vulnerabilities, null);
+  assert.equal(report().verified_counts.missing_vuln_ids, 1);
+  assert.match(report().text, /弱點數待核對/);
+  const empty = demo.reportCounts(input.assets, [], [], []);
+  assert.equal(empty.affected_assets, 0);
+  assert.equal(empty.unique_vulnerabilities, 0);
+});
+
+test('新版統計欄位可整組省略，但不可挑選性提供', () => {
+  const legacy = structuredClone(baseline);
+  const counts = legacy.executive_summary.verified_counts;
+  delete counts.missing_vuln_ids;
+  assert.ok(outputVerdict(legacy, schema, table, bundle).problems.includes('summary_mismatch'));
+  delete counts.affected_assets;
+  delete counts.unique_vulnerabilities;
+  assert.equal(outputVerdict(legacy, schema, table, bundle), null);
+});
+
 test('舊版報告可省略本機衍生欄位，新欄位若提供須符合規格', () => {
   const report = structuredClone(baseline);
   delete report.executive_summary.verified_counts;

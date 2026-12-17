@@ -75,7 +75,10 @@ class GeminiAdapterTest(unittest.TestCase):
         # JSON 段只是把報告轉成 JSON，思考等級設 low，把上限留給輸出（gemini-3.8-flash 不支援 minimal）
         self.assertEqual(json_call["generation_config"], {"max_output_tokens": 32768, "thinking_level": "low"})
         self.assertEqual({k: v for k, v in json_call["response_format"].items() if k != "schema"}, JSON_MIME)
-        self.assertEqual((self.out / "gemini-report.md").read_text(encoding="utf-8"), "# 報告")
+        markdown = (self.out / "gemini-report.md").read_text(encoding="utf-8")
+        self.assertTrue(markdown.startswith("## 管理摘要（本機產生）"))
+        self.assertIn("14 項發現，14 種弱點", markdown)
+        self.assertTrue(markdown.endswith("# 報告"))
         self.assertTrue((self.out / "gemini-output.json").exists())
 
     def test_each_stage_prints_its_token_usage_against_the_limit(self):
@@ -141,6 +144,8 @@ class GeminiAdapterTest(unittest.TestCase):
         self.assertEqual(quality["properties"]["confidence"]["enum"], ["高", "中", "低"])
         self.assertTrue({"confidence", "basis", "missing_inputs", "requires_human", "files"} <= set(quality["required"]))
         self.assertEqual(schema["properties"]["human_review_points"]["type"], "array")
+        self.assertNotIn("verified_counts", schema["properties"]["executive_summary"]["properties"])
+        self.assertNotIn("inventory_basis", schema["properties"]["data_quality"]["properties"])
         # #213：結構化輸出會省略選填欄位；每次都要回報的欄位必須以 required 送出，Gemini 才會寫出空陣列而不是整欄省略
         self.assertEqual(quality["properties"]["files"]["items"]["required"], ["name", "records", "missing_fields", "anomalies"])
         self.assertIn("blocking_controls", schema["properties"]["attack_path_hypotheses"]["properties"]["items"]["items"]["required"])
