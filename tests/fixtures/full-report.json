@@ -73,6 +73,11 @@
       }
     ],
     "out_of_scope_excluded": [],
+    "inventory_basis": {
+      "mode": "simulation",
+      "authorized_assets": 12,
+      "analyzed_assets": 12
+    },
     "inventory_completeness_estimate": 100
   },
   "exposure_priorities": {

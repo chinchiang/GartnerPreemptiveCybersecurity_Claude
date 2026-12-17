@@ -404,7 +404,7 @@
           <div class="card">
             <h2 class="case-title">1. 輸入資料（可切換以觀察影響）</h2>
             <div id="input-toggles">${[['exposures', '外部曝險（EASM）'], ['epss', 'EPSS／KEV 利用可能性'], ['identities', '身分與權限'], ['misconfig', '設定基準偏差'], ['controls', '既有控制措施'], ['threatIntel', '威脅情資'], ['topology', '網路拓樸／信任關係（攻擊路徑）']].map(([k, l]) => `<label class="checkbox-row"><input type="checkbox" data-input="${k}" ${params.inputs[k] ? 'checked' : 'disabled'}> ${l}</label>`).join('')}</div>
-            <div class="range-row"><label for="inv">資產清冊完整度</label><input type="range" id="inv" min="30" max="100" step="10" value="100"><span id="inv-v">100%</span></div>
+            <div class="range-row"><label for="inv">模擬資產清冊完整度</label><input type="range" id="inv" min="0" max="100" step="1" value="100"><span id="inv-v">100%</span></div>
             <label class="checkbox-row">風險胃納 <select id="appetite"><option value="strict">嚴格</option><option value="balanced" selected>平衡</option><option value="tolerant">寬鬆</option></select></label>
             <details><summary>權重（進階）</summary>${Object.keys(params.weights).map(k => `<div class="range-row"><label for="w-${k}">${WEIGHT_LABEL[k]}</label><input type="range" id="w-${k}" data-weight="${k}" min="0" max="2" step="0.1" value="${params.weights[k]}"><span id="w-${k}-v">${params.weights[k]}</span></div>`).join('')}</details>
             <div class="btn-row"><button class="btn small secondary" id="reset">重設</button><button class="btn small secondary" id="dl-json">下載輸出 JSON（output-schema 格式）</button><button class="btn small secondary" id="copy-md">複製報告 Markdown</button></div>
@@ -431,8 +431,10 @@
         $('#case-output').innerHTML = `<p role="alert" class="callout danger">${esc(R.reason)}</p>`;
         return;
       }
+      const inventory = window.DEMO.inventoryView(R.rows.assets, R.params.inventoryCompleteness).basis;
       $('#case-output').innerHTML = `
-        ${R.missingSummary.length ? `<div class="callout warn"><strong>資料缺漏影響：</strong>${R.missingSummary.map(esc).join('；')}。資料齊備程度已相應下修，輸出應視為「初步」。</div>` : '<div class="callout ok">所有輸入類別皆提供；仍須人工審查與授權驗證。</div>'}
+        <p id="inventory-summary">模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${inventory.authorized_assets} 筆，本次納入 ${inventory.analyzed_assets} 筆。${inventory.analyzed_assets ? '' : '沒有可分析的資產，無法判斷風險。'}</p>
+        ${R.missingSummary.length ? `<div class="callout warn"><strong>資料缺漏影響：</strong>${R.missingSummary.map(esc).join('；')}。請依各筆發現的資料齊備程度判讀，輸出應視為「初步」。</div>` : '<div class="callout ok">所有輸入類別皆提供；仍須人工審查與授權驗證。</div>'}
         <div class="card"><h2 class="card-h">2. 曝險優先序（輸出 O1）</h2>
         <p class="small">分數用於比較處理順序。資料齊備程度只反映輸入缺漏，不能表示事件發生機率或證據真實性。請由資產負責人複核。</p>
         <div class="table-wrap"><table><thead><tr><th>優先序</th><th>資產</th><th>發現</th><th>分數</th><th>可能性</th><th>影響</th><th>資料齊備程度</th><th>判斷依據</th></tr></thead>
@@ -459,7 +461,7 @@
         <h3>後續追蹤（示範時間軸）</h3><div class="timeline">${[['T+0', '產出初版優先序與假設；提交人工審查'], ['T+2 天', '系統擁有者確認 P1 排序；CISO 決定是否授權外部驗證'], ['T+7 天', '對外曝露 P1 完成修補或緩解；重新執行分析比較差異'], ['T+14 天', '完成授權驗證；更新攻擊路徑狀態（已阻斷／仍可行）'], ['每週', '追蹤指標更新；範圍與資料品質再確認']].map(([t, d]) => `<div class="ev"><strong>${t}</strong> ${d}</div>`).join('')}</div></div>`;
     }
     function reportMd(R) {
-      return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n${R.summary.text}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map(f => `| ${f.priority} | ${f.asset.name} | ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${f.factors.join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${R.hypotheses.map((h) => `${h.id}. internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map(r => `- [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
+      return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map(f => `| ${f.priority} | ${f.asset.name} | ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${f.factors.join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${R.hypotheses.map((h) => `${h.id}. internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map(r => `- [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
     }
     const setParamsFromUI = () => {
       $$('[data-input]', el).forEach(c => { params.inputs[c.dataset.input] = c.checked; });

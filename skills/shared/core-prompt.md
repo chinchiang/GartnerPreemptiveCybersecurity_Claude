@@ -96,3 +96,7 @@ metrics.items 逐一使用下列名稱，不得增刪、改名或重複。
 管理摘要的 requires_human 必須為 true。核對摘要、決策與指標依據，不得自行宣稱已達標或改善完成。無法核實的數值請省略並註明待人工複核。只收到授權篩選後的資料時，out_of_scope_excluded 填空陣列。省略本機產生的 scope_counts 及指標 status。
 
 上列六項指標的 target 依序為「每週下降」、「0（7 天內）」、「每條路徑至少一個已驗證阻斷點」、「≥ 80%」、「≥ 95%」、「0」。各項 next_review 固定填「每週」。這些是本專案示範目標，企業採用前應另行核准。
+
+### 清冊完整度與輸出責任
+
+只按本機提供的模擬比例填寫 inventory_completeness_estimate。正式模式缺少獨立清冊基準，填 null，對應的模擬指標填「未知」。未納入分析的資產與授權排除分開記錄。沒有可分析資產時註明無法判斷風險。省略 inventory_basis、scope_counts、verified_counts 與指標 status，路徑 status 仍須填 hypothesis。

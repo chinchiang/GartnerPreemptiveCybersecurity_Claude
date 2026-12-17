@@ -153,3 +153,9 @@ path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or
 - 摘要、決策及指標依據中的常見總數表達均與本機清單比對。摘要保留人工複核要求。無法核實的文字或數字應交由審查者確認。
 - out_of_scope_excluded 只能列出所提供清冊實際排除的識別碼，不得重複。腳本先篩選再送出資料，模型必須填空陣列。原清冊有排除紀錄時，本機另附 data_quality.scope_counts 的 outside 與 excluded 筆數。排除清單優先，未列冊的對外資產另計。
 - 指標名稱、target、next_review 及數值均須符合核心提示詞的定義。模型省略 status，本機依未四捨五入的比例或目前值判定門檻。趨勢與阻斷成效仍須人員核對。
+
+### 清冊與報告格式（P2-27、P2-28）
+
+先依授權範圍篩選，再依本機模擬設定計算可見資產。0 至 100 的整數百分比乘以授權清冊筆數，四捨五入後依輸入順序取前幾筆。低於 80% 的發現標示低齊備程度。未滿 95% 時模擬清冊指標未達門檻。實際完整度需要另有可核對的獨立清冊，正式模式沒有該基準時保持未知。
+
+六平臺共用 output-schema.json。提示詞只提供模型要填的規格，本機在核對後加上 data_quality.inventory_basis、必要時的 scope_counts、executive_summary.verified_counts 及各項指標 status。舊版可省略這些欄位。有提供時須符合欄位型別、必填子欄位及本機重算結果。

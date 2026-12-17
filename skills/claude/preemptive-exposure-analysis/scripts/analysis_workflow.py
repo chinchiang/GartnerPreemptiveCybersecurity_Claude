@@ -853,6 +853,18 @@ def data_fence(text: str) -> str:
     return "`" * max(3, max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
 
 
+def model_output_schema(schema_text):
+    """六平臺共用。提示詞只列模型要填的欄位，本機使用完整規格核對存檔。"""
+    schema = json.loads(schema_text)
+    blocks = schema["properties"]
+    blocks["executive_summary"]["properties"].pop("verified_counts", None)
+    quality = blocks["data_quality"]["properties"]
+    for key in ("scope_counts", "inventory_basis"):
+        quality.pop(key, None)
+    blocks["metrics"]["properties"]["items"]["items"]["properties"].pop("status", None)
+    return json.dumps(schema, ensure_ascii=False)
+
+
 def build_json_prompt(output_schema_text: str, generated_by: str) -> str:
     """第二段 user 訊息：延續同一對話，只輸出符合 output-schema.json 的單一 JSON 物件。
     明確寫出「json」字樣：部分平臺的 JSON 模式要求提示詞裡出現這個字。"""
@@ -1184,11 +1196,11 @@ def _supported_edge(edge, assets, targets):
             and (edge.get("trust") != "data" or edge.get("to") in targets))
 
 
-def _path_basis(bundle, rules, aliases=None):
+def _path_basis(bundle, rules, aliases=None, inventory=100):
     """僅在本機使用未捨入分數與原始邊，不把信任類型或原始識別碼附加至提示詞。"""
     names = aliases or {}
     levels = {}
-    for row in score_findings(_scoring_data(bundle), rules=rules):
+    for row in score_findings(_scoring_data(bundle), rules=rules, inventory=inventory):
         key = names.get(row["asset_id"], row["asset_id"])
         levels[key] = max(levels.get(key, 0), row["likelihood"])
     edges = {}
@@ -1338,7 +1350,7 @@ METRIC_TARGETS = {
 
 def metric_status(name, value, findings):
     """依目前值核對門檻，對應示範引擎 metricStatus。"""
-    if value in ("未知", "-"):
+    if value in ("未知", "-") or (not findings and name in ("對外曝露且 P1 的發現數", "P1/P2 發現總數")):
         return "資料不足"
     if name == "P1/P2 發現總數":
         return "待比對前週"
@@ -1372,11 +1384,21 @@ def same_labels(values, expected):
             and len(values) == len(expected) and set(values) == expected)
 
 
-def report_counts(bundle, output):
+def inventory_view(assets, percent):
+    """先套用授權範圍。模擬比例來自本機設定，正式模式未知時仍分析全部授權資料。"""
+    rows = object_list(assets)
+    if percent is not None and (type(percent) is not int or not 0 <= percent <= 100):
+        raise ValueError("模擬清冊完整度須為 0 至 100 的整數")
+    size = len(rows) if percent is None else (len(rows) * percent + 50) // 100
+    return rows[:size], {"mode": "unknown" if percent is None else "simulation",
+                         "authorized_assets": len(rows), "analyzed_assets": size}
+
+
+def report_counts(bundle, output, percent=100):
     """通過來源核對後，由本機產生管理摘要的數值欄位。"""
     findings = output["exposure_priorities"]["items"]
     counts = Counter(f["priority"] for f in findings)
-    return {"assets": len(object_list(bundle.get("assets"))), "findings": len(findings),
+    return {"assets": inventory_view(bundle.get("assets"), percent)[1]["analyzed_assets"], "findings": len(findings),
             "paths": len(output["attack_path_hypotheses"]["items"]), "recommendations": len(output["remediation"]["items"]),
             **{key: counts[key] for key in ("P1", "P2", "P3", "P4")}}
 
@@ -1393,6 +1415,8 @@ def quality_facts(bundle, details, assets):
         targets = bundle.get("topology", {}).get("crown_jewels", [])
         rejected, pairs = 0, {}
         for edge in _records(bundle, "topology", "edges"):
+            if edge.get("to") not in assets or (edge.get("from") != "internet" and edge.get("from") not in assets):
+                continue
             if not _supported_edge(edge, assets, targets):
                 rejected += 1
                 continue
@@ -1406,7 +1430,7 @@ def quality_facts(bundle, details, assets):
     return files, missing
 
 
-def source_problems(output, scores, bundle):
+def source_problems(output, scores, bundle, inventory=100):
     """以送出前保留的資料核對完整報告，對應 scripts/output-verdict.mjs 的 sourceProblems。"""
     issues = {}
 
@@ -1456,7 +1480,9 @@ def source_problems(output, scores, bundle):
                 or not restrictions.issubset(plan["scope_exclusions"])):
             reject("authorization_mismatch")
 
-    assets = {a["asset_id"]: a for a in object_list(bundle.get("assets"))}
+    percent = None if bundle.get("_projected") else inventory
+    visible, basis = inventory_view(bundle.get("assets"), percent)
+    assets = {a["asset_id"]: a for a in visible}
     source = [v for v in object_list(bundle.get("vulnerabilities")) if v["asset_id"] in assets]
     expected = {v.get("finding_id"): v for v in source if isinstance(v.get("finding_id"), str)}
     table = {f["finding_id"]: f for f in scores["findings"]} if scores else {}
@@ -1493,16 +1519,21 @@ def source_problems(output, scores, bundle):
     if bundle.get("_projected"):
         details = {key: {"confidence": "低"} for key in expected}
     else:
-        details = {row["finding_id"]: row for row in score_findings(_scoring_data(bundle), rules=rules)}
+        details = {row["finding_id"]: row for row in score_findings(_scoring_data(bundle), rules=rules, inventory=inventory)}
     levels = {row["confidence"] for row in details.values()}
     level = "低" if not levels or "低" in levels else "中" if "中" in levels else "高"
     files, missing = quality_facts(bundle, details, assets)
+    hidden = basis["authorized_assets"] - basis["analyzed_assets"]
+    if hidden:
+        missing.add(f"資產清冊不完整：{hidden} 筆資產未納入分析")
     for section in REPORT_BLOCKS:
         if output[section]["confidence"] != level:
             reject("confidence_mismatch")
         if not same_labels(output[section]["missing_inputs"], missing):
             reject("missing_mismatch")
     quality = output["data_quality"]
+    if "inventory_basis" in quality and not same_details(quality["inventory_basis"], basis):
+        reject("inventory_mismatch")
     outside, excluded = scope_audit(auth, bundle.get("assets"))
     audit = bundle.get("_local_audit", {"outside": len(outside), "excluded": len(excluded)})
     if "scope_counts" in quality and not same_details(quality["scope_counts"], audit):
@@ -1512,7 +1543,7 @@ def source_problems(output, scores, bundle):
     for file in quality["files"]:
         if files.pop(file["name"], None) != file["records"]:
             reject("file_mismatch")
-    if files or quality.get("inventory_completeness_estimate") != (None if bundle.get("_projected") else 100):
+    if files or not same_details(quality.get("inventory_completeness_estimate"), percent):
         reject("file_mismatch")
     for f in items:
         local = details.get(f["finding_id"], {})
@@ -1558,7 +1589,7 @@ def source_problems(output, scores, bundle):
         reject("feasibility_mismatch")
         paths = []
     if paths:
-        rule, levels, edges = bundle.get("_local_path_basis") or _path_basis(bundle, load_scoring_rules())
+        rule, levels, edges = bundle.get("_local_path_basis") or _path_basis(bundle, load_scoring_rules(), inventory=inventory)
     for path in paths:
         nodes = [aliases.get(n) for n in path["nodes"]]
         ids = nodes[1:] if nodes[:1] == ["internet"] else nodes
@@ -1602,7 +1633,7 @@ def source_problems(output, scores, bundle):
                 reject("topology_mismatch")
 
     if "verified_counts" in output["executive_summary"] and not same_details(
-            output["executive_summary"]["verified_counts"], report_counts(bundle, output)):
+            output["executive_summary"]["verified_counts"], report_counts(bundle, output, percent)):
         reject("summary_mismatch")
     counts = Counter(f["priority"] for f in items)
     counts.update({"發現": len(items), "資產": len(assets), "改善建議": len(planned),
@@ -1631,6 +1662,12 @@ def source_problems(output, scores, bundle):
                 reject("summary_mismatch")
             return ""
 
+        def omitted(match):
+            if (match[1].lstrip("0") or "0") != str(hidden):
+                reject("summary_mismatch")
+            return ""
+
+        text = re.sub(r"([0-9]+)\s*筆資產未納入分析", omitted, text)
         text = re.sub(r"P1\s*/\s*P2\s*(?:分別為|為|:)?\s*([0-9]+)\s*/\s*([0-9]+)", pair, text, flags=re.I)
         text = re.sub(r"(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露)\s*(?:的\s*)?(?:總數|總計|合計|件數|筆數|數量|總共有|共有|共計|總共|數|共|有|為|:)\s*(?:為|是|:)?\s*([0-9]+)(?![0-9]|[.,][0-9])\s*[項筆件條個台部]?", total, text)
         text = re.sub(r"(P[1-4])\s*(?:共計|共有|共|有|為|:)?\s*([0-9]+)\s*[項筆件]\s*(?:發現)?", priority, text, flags=re.I)
@@ -1648,7 +1685,7 @@ def source_problems(output, scores, bundle):
         "對外曝露且 P1 的發現數": str(counts["對外曝露"]),
         "可達 crown jewel 的攻擊路徑假設數": str(len(paths)),
         "資料齊備程度為高的比例": f"{ratio}%為高" if details else "-",
-        "資產清冊完整度（模擬）": "未知" if bundle.get("_projected") else "100%",
+        "資產清冊完整度（模擬）": "未知" if percent is None else f"{percent}%",
         "未納入清冊的對外資產": str(bundle.get("unlisted_count", unlisted if "exposures" in bundle else "未知")),
     }
     for metric in output["metrics"]["items"]:
@@ -1667,7 +1704,7 @@ def source_problems(output, scores, bundle):
     return list(issues)
 
 
-def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle=None):
+def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle=None, inventory=100):
     """輸出判定（GLOSSARY.md）：依序對照 output schema、內容一致性、分數表及送出前的 bundle，回報第一層失敗。
     通過回傳 None；失敗回傳 {"kind", "problems"}，kind 是 output_schema_invalid、output_inconsistent 或 score_table_mismatch，
     前兩種的 problems 是字串清單，score_table_mismatch 是 score_table_problems 的結構化紀錄。scores 是 None 時不對照分數表。
@@ -1683,7 +1720,7 @@ def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle
     if problems:
         return {"kind": "score_table_mismatch", "problems": problems}
     if bundle is not None:
-        problems = source_problems(data, scores, bundle)
+        problems = source_problems(data, scores, bundle, inventory)
         if problems:
             return {"kind": "output_inconsistent", "problems": problems}
     return None
@@ -1700,7 +1737,9 @@ def _unique_fields(pairs):
 
 def attach_local_results(data, bundle):
     """驗證通過後再寫入本機統計。排除的資產只保留分類筆數。"""
-    data["executive_summary"]["verified_counts"] = report_counts(bundle, data)
+    percent = None if bundle.get("_projected") else 100
+    data["data_quality"]["inventory_basis"] = inventory_view(bundle.get("assets"), percent)[1]
+    data["executive_summary"]["verified_counts"] = report_counts(bundle, data, percent)
     if "_local_audit" in bundle:
         data["data_quality"]["scope_counts"] = bundle["_local_audit"]
     findings = data["exposure_priorities"]["items"]
@@ -1937,7 +1976,7 @@ def control_effects(controls, asset):
             [g["name"] for g in groups.values() if g["covered"] and g["gap"]])
 
 
-def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = None, risk_appetite: str = "balanced") -> list:
+def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = None, risk_appetite: str = "balanced", inventory=100) -> list:
     """示範引擎 analyze() 的 S3 曝險評分：回傳每項發現的 likelihood、impact、score、priority、factors，依分數由高到低。
     data 是示範引擎的資料形狀（scoring_bundle 的結果，已經篩選過授權範圍）；inputs 是開關，沒寫的視為 True；
     分數表（score_table）不傳開關、一律用預設值（#255），目前只有共用評分案例會傳，用來對照示範引擎網站上的開關。
@@ -1955,7 +1994,7 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
     rows = scoring_rows(data)
     assets_list = rows["assets"]
     assets = {a.get("asset_id"): a for a in assets_list}
-    visible = [a.get("asset_id") for a in assets_list]   # 清冊完整度固定 100%：全部看得到
+    visible = [a.get("asset_id") for a in inventory_view(assets_list, inventory)[0]]
     controls = rows["controls"]["controls"]
     identity_rows, misconfig_rows = rows["identities"], rows["misconfigurations"]
     effects = {}
@@ -2019,6 +2058,10 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
             absent.append("EPSS/KEV（改用 CVSS 近似）")
         missing = len(absent)
         completeness = "低" if missing >= rules["confidence"]["lowMissing"] else "中" if missing else "高"
+        threshold = rules["confidence"]["inventoryThreshold"]
+        if inventory < threshold:
+            completeness = "低"
+            absent.append(f"資產清冊完整度 {inventory}% < {threshold}%")
         if has_signals:
             signals.extend([L["epss"] * epss * W["exploit"], L["kev"] * W["exploit"] if raw_kev else 0])
             likelihood += signals[1]
@@ -2117,7 +2160,7 @@ def _js_value(value):
     return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
-def score_table(bundle: dict, rules: dict) -> dict | None:
+def score_table(bundle: dict, rules: dict, inventory=100) -> dict | None:
     """分數表（ADR 0010、#229、#230）：依示範規則與平衡胃納算出每項發現的分數。bundle 是授權範圍篩選後、以 input-schema 的鍵為鍵的資料。
     likelihood、impact 跟示範引擎 toSchema 一樣取到小數一位。缺資產清冊或弱點時沒有分數可算，回傳 None。
     分數不是有限數字（例如 business_criticality 不是數字；示範引擎在這裡是 NaN／P4）或 finding_id 重複、缺少時，
@@ -2129,7 +2172,7 @@ def score_table(bundle: dict, rules: dict) -> dict | None:
     findings = [{"finding_id": f["finding_id"], "asset_id": f["asset_id"], "vuln_id": f["vuln_id"],
                  "likelihood": _js_value(round1(f["likelihood"])), "impact": _js_value(round1(f["impact"])),
                  "score": _js_value(f["score"]), "priority": f["priority"], "factors": f["factors"]}
-                for f in score_findings(data, rules=rules)]
+                for f in score_findings(data, rules=rules, inventory=inventory)]
     not_finite = [str(f["finding_id"]) for f in findings if not all(math.isfinite(f[k]) for k in ("likelihood", "impact", "score"))]
     if not_finite:
         raise UnscorableInputs(f"{'、'.join(not_finite)} 的分數不是有限數字（輸入有非數值的欄位）")
@@ -2266,8 +2309,8 @@ def _execute(adapter, args, audit):
             inspect_data(report_prompt, "all")
         else:
             report_prompt = build_report_prompt(inputs, scores)
-        json_prompt = build_json_prompt(output_schema_text, adapter.generated_by(args))
-        json_prompt += ("\n各指標 next_review 填每週，target 依下表原樣填入。省略 status、scope_counts 及 verified_counts。"
+        json_prompt = build_json_prompt(model_output_schema(output_schema_text), adapter.generated_by(args))
+        json_prompt += ("\n各指標 next_review 填每週，target 依下表原樣填入。省略指標 status、scope_counts、inventory_basis 及 verified_counts。"
                         "out_of_scope_excluded 填空陣列，排除紀錄由本機處理。\n" + json.dumps(METRIC_TARGETS, ensure_ascii=False))
         if len(report_prompt.encode()) > MAX_INPUT:
             raise Abort("[中止] 資料提示詞超過 512 KiB")

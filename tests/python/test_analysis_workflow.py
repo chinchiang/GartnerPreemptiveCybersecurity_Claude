@@ -987,6 +987,7 @@ class WorkflowRunTest(unittest.TestCase):
         result["data_quality"]["files"] = [
             dict(name=name, records=n, anomalies=[], missing_fields=[]) for name, n in
             [("scope.json", 1), ("assets.csv", 12), ("vulnerabilities.csv", 14), ("topology.json", 19)]]
+        result["data_quality"].pop("inventory_basis")
         result["data_quality"]["inventory_completeness_estimate"] = None
         for block in aw.REPORT_BLOCKS:
             result[block]["confidence"] = "低"
@@ -1028,6 +1029,7 @@ class WorkflowRunTest(unittest.TestCase):
         saved = self.out / "fake-output.json"
         totals = json.loads(saved.read_bytes())["executive_summary"]["verified_counts"]
         self.assertEqual((totals["P1"], totals["paths"], totals["findings"]), (5, 0, 14))
+        result["data_quality"]["inventory_basis"] = {"mode": "unknown", "authorized_assets": 12, "analyzed_assets": 12}
         result["executive_summary"]["verified_counts"] = totals
         for metric, expected in zip(result["metrics"]["items"], [
                 "目前未達門檻", "待比對前週", "待核對阻斷證據", "目前未達門檻", "資料不足", "目前未達門檻"]):

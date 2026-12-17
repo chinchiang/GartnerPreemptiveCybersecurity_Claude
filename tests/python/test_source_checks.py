@@ -139,6 +139,25 @@ class SourceChecks(unittest.TestCase):
         report["validation_plan"]["items"][0]["method"] = "人工核對既有紀錄"
         self.assertIsNone(aw.output_verdict(report, OUTPUT, TABLE, BUNDLE))
 
+    def test_local_fields_and_legacy_report(self):
+        projected = json.loads(aw.model_output_schema(json.dumps(OUTPUT)))["properties"]
+        self.assertNotIn("verified_counts", projected["executive_summary"]["properties"])
+        for field in ("inventory_basis", "scope_counts"):
+            self.assertNotIn(field, projected["data_quality"]["properties"])
+        self.assertNotIn("status", projected["metrics"]["properties"]["items"]["items"]["properties"])
+        self.assertIn("status", projected["attack_path_hypotheses"]["properties"]["items"]["items"]["properties"])
+        legacy = copy.deepcopy(BASE)
+        del legacy["executive_summary"]["verified_counts"]
+        del legacy["data_quality"]["inventory_basis"]
+        for metric in legacy["metrics"]["items"]:
+            del metric["status"]
+        self.assertIsNone(aw.output_verdict(legacy, OUTPUT, TABLE, BUNDLE))
+        legacy["executive_summary"]["verified_counts"] = {"P1": -1}
+        self.assertEqual(aw.output_verdict(legacy, OUTPUT, TABLE, BUNDLE)["kind"], "output_schema_invalid")
+        for value in (-1, 101, 79.5, "80", True):
+            with self.assertRaises(ValueError):
+                aw.inventory_view([], value)
+
     def test_local_audit_and_status(self):
         data = copy.deepcopy(BUNDLE)
         auth = data["scope"]["authorized_scope"]

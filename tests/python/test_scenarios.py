@@ -62,6 +62,26 @@ class Scenarios(unittest.TestCase):
         cls.input_schema = read("skills/shared/input-schema.json")
         cls.output_schema = read("skills/shared/output-schema.json")
 
+    def test_inventory_reports(self):
+        script = """
+        import demo from './assets/demo.js';
+        import { prepare, scenarios } from './scripts/scenarios.mjs';
+        const { data } = prepare(scenarios.find(s => s.id === 'enterprise'));
+        console.log(JSON.stringify([0, 50, 79, 80, 95, 100].map(inventoryCompleteness =>
+          demo.toSchema(demo.analyze(data, { inventoryCompleteness }), data))));
+        """
+        reports = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", script], cwd=ROOT, timeout=30))
+        inputs = aw.load_inputs(ROOT / "examples/synthetic-org", frozenset(), self.input_schema)
+        bundle = aw.scoring_input_bundle(inputs)
+        for report, percent, count in zip(reports, (0, 50, 79, 80, 95, 100), (0, 6, 9, 10, 11, 12)):
+            with self.subTest(percent=percent):
+                scores = aw.score_table(bundle, aw.load_scoring_rules(), inventory=percent)
+                self.assertEqual(report["executive_summary"]["verified_counts"]["assets"], count)
+                self.assertIsNone(aw.output_verdict(report, self.output_schema, scores, bundle, inventory=percent))
+                report["data_quality"]["inventory_basis"]["analyzed_assets"] += 1
+                bad = aw.output_verdict(report, self.output_schema, scores, bundle, inventory=percent)
+                self.assertIn("inventory_mismatch", bad["problems"])
+
     def test_cross_language(self):
         for spec in self.specs:
             with self.subTest(case=spec["id"]), tempfile.TemporaryDirectory() as tmp:

@@ -178,7 +178,7 @@ function sameLabels(values, expected) {
     new Set(values).size === values.length && values.every(v => expected.has(v));
 }
 
-function checkQuality(output, bundle, level, missing, issues) {
+function checkQuality(output, bundle, level, missing, issues, inventory, percent) {
   const files = new Map();
   for (const key of gate.INPUT_CATEGORIES) {
     if (!Object.hasOwn(bundle, key)) continue;
@@ -196,7 +196,9 @@ function checkQuality(output, bundle, level, missing, issues) {
     if (files.get(file.name) !== file.records) issues.add('file_mismatch');
     files.delete(file.name);
   }
-  if (files.size || quality.inventory_completeness_estimate !== 100) issues.add('file_mismatch');
+  if (inventory.hidden.length) missing.add('資產清冊不完整：' + inventory.hidden.length + ' 筆資產未納入分析');
+  if ('inventory_basis' in quality && !isDeepStrictEqual(quality.inventory_basis, inventory.basis)) issues.add('inventory_mismatch');
+  if (files.size || quality.inventory_completeness_estimate !== percent) issues.add('file_mismatch');
   for (const key of ['data_quality', 'exposure_priorities', 'attack_path_hypotheses', 'remediation',
     'validation_plan', 'executive_summary', 'metrics']) {
     if (output[key].confidence !== level) issues.add('confidence_mismatch');
@@ -204,7 +206,7 @@ function checkQuality(output, bundle, level, missing, issues) {
   }
 }
 
-function sourceProblems(output, table, bundle) {
+function sourceProblems(output, table, bundle, percent) {
   const issues = new Set(evidenceProblems(output, bundle));
   const auth = bundle.scope.authorized_scope;
   if (output.meta.organization !== bundle.scope.organization || output.meta.analysis_date !== bundle.scope.analysis_date ||
@@ -235,7 +237,8 @@ function sourceProblems(output, table, bundle) {
   }
 
   const rows = v => Array.isArray(v) ? v.filter(isObject) : [];
-  const assets = new Map(rows(bundle.assets).map(a => [a.asset_id, a]));
+  const inventory = demo.inventoryView(rows(bundle.assets), percent);
+  const assets = new Map(inventory.visible.map(a => [a.asset_id, a]));
   const source = rows(bundle.vulnerabilities).filter(v => assets.has(v.asset_id));
   const expected = new Map(source.map(v => [v.finding_id, v]));
   const scores = new Map((table?.findings ?? []).map(f => [f.finding_id, f]));
@@ -255,7 +258,7 @@ function sourceProblems(output, table, bundle) {
     if (table && (!score || f.likelihood !== score.likelihood || f.impact !== score.impact)) issues.add('score_detail_mismatch');
   }
   for (const id of expected.keys()) if (!seen.has(id)) issues.add('missing_finding');
-  const facts = demo.scoreFacts(bundle);
+  const facts = demo.scoreFacts(bundle, percent);
   const details = new Map(facts.findings.map(f => [f.finding_id, f]));
   const levels = new Set([...details.values()].map(f => f.confidence));
   const level = !levels.size || levels.has('低') ? '低' : levels.has('中') ? '中' : '高';
@@ -263,7 +266,7 @@ function sourceProblems(output, table, bundle) {
   if (facts.excludedEdges) missing.add('排除 ' + facts.excludedEdges + ' 條與對外狀態矛盾或無法支持後續移動的資料關係');
   if ([...demo.indexPathEdges(facts.edges ?? []).values()].includes(null))
     missing.add('相同起訖的拓樸描述有衝突，僅計入可達性，不列入路徑假設');
-  checkQuality(output, bundle, level, missing, issues);
+  checkQuality(output, bundle, level, missing, issues, inventory, percent);
   for (const f of block.items) {
     const local = details.get(f.finding_id);
     if ('missing' in f && !sameLabels(f.missing, new Set(local?.missing))) issues.add('missing_mismatch');
@@ -292,7 +295,7 @@ function sourceProblems(output, table, bundle) {
   }
   const edges = demo.indexPathEdges(rows(bundle.topology?.edges));
   const paths = output.attack_path_hypotheses.items;
-  const scorer = paths.length && table ? demo.sourcePathScorer(bundle) : null;
+  const scorer = paths.length && table ? demo.sourcePathScorer(bundle, percent) : null;
   const targets = new Set(bundle.topology?.crown_jewels || []);
   const pathIds = new Set(), trails = new Set();
   for (const path of paths) {
@@ -331,7 +334,7 @@ function sourceProblems(output, table, bundle) {
   const count = level => block.items.filter(f => f.priority === level).length;
   const p1 = count('P1'), p2 = count('P2');
   if ('verified_counts' in output.executive_summary && !isDeepStrictEqual(output.executive_summary.verified_counts,
-    demo.reportCounts(rows(bundle.assets), block.items, paths, output.remediation.items))) issues.add('summary_mismatch');
+    demo.reportCounts(inventory.visible, block.items, paths, output.remediation.items))) issues.add('summary_mismatch');
   const exposed = block.items.filter(f => f.priority === 'P1' && assets.get(f.asset_id)?.internet_exposed === true).length;
   const counts = new Map([['發現', block.items.length], ['資產', assets.size], ['改善建議', planned.size],
     ['攻擊路徑假設', paths.length], ['攻擊路徑', paths.length], ['路徑假設', paths.length],
@@ -340,6 +343,10 @@ function sourceProblems(output, table, bundle) {
     const text = countText(line).replace(/弱點發現|風險發現/gu, '發現').replace(/改善措施/gu, '改善建議');
     if (/已達標|無(?:須|需)改善|已完成改善|改善(?:已)?完成|已達成目標|已全數修復/u.test(text.replace(/\s/g, ''))) issues.add('metric_mismatch');
     const normalized = text
+      .replace(/([0-9]+)\s*筆資產未納入分析/gu, (_, n) => {
+        if (+n !== inventory.hidden.length) issues.add('summary_mismatch');
+        return '';
+      })
       .replace(/P1\s*\/\s*P2\s*(?:分別為|為|:)?\s*(\d+)\s*\/\s*(\d+)/giu, (_, first, second) => {
         if (+first !== p1 || +second !== p2) issues.add('summary_mismatch');
         return '';
@@ -365,7 +372,7 @@ function sourceProblems(output, table, bundle) {
     ['對外曝露且 P1 的發現數', String(exposed)],
     ['可達 crown jewel 的攻擊路徑假設數', String(paths.length)],
     ['資料齊備程度為高的比例', details.size ? (high / details.size * 100).toFixed(0) + '%為高' : '-'],
-    ['資產清冊完整度（模擬）', '100%'],
+    ['資產清冊完整度（模擬）', percent + '%'],
     ['未納入清冊的對外資產', 'exposures' in bundle ? String(rows(bundle.exposures?.exposures).filter(gate.isUnlistedExposure).length) : '未知']
   ]);
   for (const metric of output.metrics.items) {
@@ -389,7 +396,7 @@ function sourceProblems(output, table, bundle) {
  * schema 驗證是遞迴的，但陣列沒有 items 限制時不逐項檢查，深度只受 schema 的結構限制（#281）；schema 用了不支援的關鍵字會丟出例外，這裡不攔。
  * Python 核心的 output_verdict 是同一個判定，由共用案例 tests/fixtures/verdict-cases.json 守住。
  */
-export function outputVerdict(output, schema, table, bundle = null) {
+export function outputVerdict(output, schema, table, bundle = null, inventoryCompleteness = 100) {
   let problems = outputProblems(output, schema);
   if (problems.length) return { kind: 'output_schema_invalid', problems };
   problems = outputConsistencyProblems(output);
@@ -399,6 +406,6 @@ export function outputVerdict(output, schema, table, bundle = null) {
     if (problems.length) return { kind: 'score_table_mismatch', problems };
   }
   if (!bundle) return null;
-  problems = sourceProblems(output, table, bundle);
+  problems = sourceProblems(output, table, bundle, inventoryCompleteness);
   return problems.length ? { kind: 'output_inconsistent', problems } : null;
 }

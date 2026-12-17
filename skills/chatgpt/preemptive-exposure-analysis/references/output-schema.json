@@ -37,8 +37,52 @@
       "required": ["files"],
       "properties": {
         "files": { "type": "array", "items": { "type": "object", "required": ["name", "records", "missing_fields", "anomalies"], "description": "每個檔案都要回報；沒有缺欄位或異常時寫空陣列。", "properties": { "name": { "type": "string" }, "records": { "type": "integer" }, "missing_fields": { "type": "array", "items": { "type": "string" } }, "anomalies": { "type": "array", "items": { "type": "string" } } } } },
+        "scope_counts": {
+          "type": "object",
+          "description": "本機產生，模型省略。依原清冊與授權清單計算的兩類排除筆數。",
+          "required": [
+            "outside",
+            "excluded"
+          ],
+          "properties": {
+            "outside": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "excluded": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "inventory_basis": {
+          "type": "object",
+          "description": "本機產生，模型省略。授權後的來源筆數與納入分析筆數。simulation 為模擬設定，unknown 表示缺少獨立清冊基準。",
+          "required": [
+            "authorized_assets",
+            "analyzed_assets",
+            "mode"
+          ],
+          "properties": {
+            "authorized_assets": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "analyzed_assets": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "simulation",
+                "unknown"
+              ]
+            }
+          }
+        },
         "out_of_scope_excluded": { "type": "array", "items": { "type": "string" } },
-        "inventory_completeness_estimate": { "type": ["number", "null"] }
+        "inventory_completeness_estimate": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "模擬百分比由本機指定。正式模式缺少實測基準，填 null。" }
       }
     },
     "exposure_priorities": {
@@ -74,12 +118,61 @@
     "executive_summary": {
       "allOf": [{ "$ref": "#/$defs/block" }],
       "required": ["text"],
-      "properties": { "audience": { "type": "array", "items": { "type": "string" } }, "text": { "type": "string", "maxLength": 300, "description": "正文 ≤ 300 字（含標點；對象／日期列另放 audience 與 meta）。正文本身要寫出限制與「所有路徑為假設」；帳號、IP、主機名稱整段遮罩，不保留網段、前綴或部分字元" }, "decisions_requested": { "type": "array", "items": { "type": "string" } } }
+      "properties": {
+        "verified_counts": {
+          "type": "object",
+          "description": "本機產生，模型省略。assets 只計入分析的資產，P1 至 P4 合計為 findings。",
+          "required": [
+            "assets",
+            "findings",
+            "paths",
+            "recommendations",
+            "P1",
+            "P2",
+            "P3",
+            "P4"
+          ],
+          "properties": {
+            "assets": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "findings": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "paths": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "recommendations": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "P1": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "P2": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "P3": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "P4": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "audience": { "type": "array", "items": { "type": "string" } }, "text": { "type": "string", "maxLength": 300, "description": "正文 ≤ 300 字（含標點；對象／日期列另放 audience 與 meta）。正文本身要寫出限制與「所有路徑為假設」；帳號、IP、主機名稱整段遮罩，不保留網段、前綴或部分字元" }, "decisions_requested": { "type": "array", "items": { "type": "string" } } }
     },
     "metrics": {
       "allOf": [{ "$ref": "#/$defs/block" }],
       "required": ["items"],
-      "properties": { "items": { "type": "array", "minItems": 6, "items": { "type": "object", "required": ["name", "value", "target", "next_review"], "properties": { "name": { "type": "string" }, "value": {}, "target": { "type": "string" }, "next_review": { "type": "string" } } } } }
+      "properties": { "items": { "type": "array", "minItems": 6, "items": { "type": "object", "required": ["name", "value", "target", "next_review"], "properties": { "name": { "type": "string" }, "value": {}, "target": { "type": "string" }, "next_review": { "type": "string" }, "status": { "type": "string", "description": "本機產生，模型省略。", "enum": ["目前符合門檻", "目前未達門檻", "待比對前週", "待核對阻斷證據", "資料不足"] } } } } }
     },
     "human_review_points": {
       "type": "array",
