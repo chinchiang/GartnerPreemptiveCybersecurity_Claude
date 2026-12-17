@@ -17,6 +17,38 @@ const bundle = gate.scopedBundle({ ...data, threat_intel: threatIntel });
 const table = demo.scoreTable(bundle);
 const baseline = JSON.parse(read('tests/fixtures/full-report.json'));
 
+test('以本機清冊設定驗證六個邊界，報告不能自行選擇比例', () => {
+  for (const [inventoryCompleteness, count] of [[0, 0], [50, 6], [79, 9], [80, 10], [95, 11], [100, 12]]) {
+    const input = structuredClone(ctx.window.CASE_DATA);
+    const result = demo.analyze(input, { inventoryCompleteness });
+    const report = demo.toSchema(result, input);
+    const table = demo.scoreTable(bundle, inventoryCompleteness);
+    const verdict = () => outputVerdict(report, schema, table, bundle, inventoryCompleteness);
+    assert.equal(verdict(), null);
+    assert.equal(report.data_quality.inventory_basis.analyzed_assets, count);
+    assert.equal(report.executive_summary.verified_counts.assets, count);
+    assert.equal(report.exposure_priorities.confidence, inventoryCompleteness < 80 ? '低' : '高');
+    assert.equal(report.metrics.items[4].status, inventoryCompleteness < 95 ? '目前未達門檻' : '目前符合門檻');
+    if (!count) {
+      assert.equal(report.metrics.items[0].status, '資料不足');
+      assert.match(report.executive_summary.text, /無法判斷風險/);
+    }
+    report.data_quality.inventory_completeness_estimate = inventoryCompleteness ? 0 : 100;
+    assert.ok(verdict().problems.includes('file_mismatch'));
+  }
+  for (const value of [-1, 101, null, 79.5, '80', true]) assert.throws(() => demo.inventoryView([], value));
+});
+
+test('舊版報告可省略本機衍生欄位，新欄位若提供須符合規格', () => {
+  const report = structuredClone(baseline);
+  delete report.executive_summary.verified_counts;
+  delete report.data_quality.inventory_basis;
+  for (const m of report.metrics.items) delete m.status;
+  assert.equal(outputVerdict(report, schema, table, bundle), null);
+  report.executive_summary.verified_counts = { P1: -1 };
+  assert.equal(outputVerdict(report, schema, table, bundle).kind, 'output_schema_invalid');
+});
+
 for (const [name, fields, production, ok] of checks.gate) test('授權資料：' + name, () => {
   const scope = structuredClone(bundle.scope);
   Object.assign(scope.authorized_scope, fields);

@@ -242,6 +242,17 @@ const SCENARIOS = [
     await page.uncheck('input[data-input="topology"]'); await page.waitForTimeout(100);
     ok('案例：移除拓樸後無路徑假設', (await page.textContent('#case-output')).includes('未提供拓樸資料'));
     await page.check('input[data-input="topology"]'); await page.check('input[data-input="threatIntel"]');
+    for (const [percent, count] of [[0, 0], [50, 6], [79, 9], [80, 10], [95, 11], [100, 12]]) {
+      await page.fill('#inv', String(percent));
+      await page.dispatchEvent('#inv', 'input');
+      const text = await page.innerText('#inventory-summary');
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
+      const report = JSON.parse(readFileSync(await download.path(), 'utf8'));
+      if (!text.includes(percent + '%') || !text.includes('本次納入 ' + count + ' 筆') ||
+          report.data_quality.inventory_completeness_estimate !== percent ||
+          report.data_quality.inventory_basis.analyzed_assets !== count ||
+          report.executive_summary.verified_counts.assets !== count) throw Error(text);
+    }
     await page.fill('#inv', '70'); await page.dispatchEvent('#inv', 'input'); await page.waitForTimeout(100);
     ok('案例：清冊完整度調整', (await page.textContent('#case-output')).includes('資產清冊不完整'));
     // 切換風險胃納的前一刻才量，這一項只受風險胃納影響（前面改清冊完整度也會改變 P1 數，#104）；

@@ -18,7 +18,14 @@ const args = process.argv.slice(2);
 const params = { inputs: {}, inventoryCompleteness: 100, riskAppetite: 'balanced' };
 const flags = { '--no-intel': 'threatIntel', '--no-topology': 'topology', '--no-identities': 'identities', '--no-controls': 'controls', '--no-misconfig': 'misconfig', '--no-epss': 'epss', '--no-exposures': 'exposures' };
 for (const [flag, key] of Object.entries(flags)) if (args.includes(flag)) params.inputs[key] = false;
-const inv = args.indexOf('--inventory'); if (inv >= 0) params.inventoryCompleteness = Number(args[inv + 1]);
+const inv = args.indexOf('--inventory');
+if (inv >= 0) {
+  if (!/^(?:100|[1-9]?[0-9])$/.test(args[inv + 1])) {
+    console.error('--inventory 請填入 0 至 100 的整數');
+    process.exit(2);
+  }
+  params.inventoryCompleteness = Number(args[inv + 1]);
+}
 const app = args.indexOf('--appetite'); if (app >= 0) params.riskAppetite = args[app + 1];
 const data = args.includes('--no-scope') ? { ...ctx.window.CASE_DATA, scope: undefined } : ctx.window.CASE_DATA;
 const R = ctx.window.DEMO.analyze(data, params);
