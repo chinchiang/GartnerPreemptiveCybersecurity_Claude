@@ -1,0 +1,90 @@
+// release-evidence.test.mjs — 正式站來源、跨系統測試與截圖證據驗收
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { verifyLive } from './verify-live.mjs';
+import { verifyProof } from './release-proof.mjs';
+import { assemble, expectedFiles, softwareBill } from './verify-publish.mjs';
+import { evidence } from './ci-unit.mjs';
+import { visualEvidence } from './screenshot-diff.mjs';
+
+test('回讀完整正式站，拒絕錯版、重導、缺檔、超量、竄改與錯誤的建置身分', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'live-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const iso = '2026-01-02T00:00:00Z';
+  const env = { GITHUB_REPOSITORY: 'org/Site', GITHUB_SHA: 'c'.repeat(40), GITHUB_RUN_ID: '41',
+    GITHUB_RUN_ATTEMPT: '2', GITHUB_OUTPUT: join(root, 'out'), BUILD_ATTEMPT: '2',
+    GITHUB_WORKFLOW_REF: 'org/Site/.github/workflows/pages.yml@refs/heads/main',
+    PAGE_URL: 'https://org.github.io/Site/' };
+  const site = assemble(join(root, 'site'), iso, '/Site/', env);
+  const proof = site.get('downloads/provenance.json');
+  env.BUILD_FINGERPRINT = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().split('=')[1];
+  env.PROOF_DIGEST = 'sha256:' + createHash('sha256').update(proof).digest('hex');
+  const expected = expectedFiles(iso, '/Site/', true);
+  expected.set('downloads/sbom.cdx.json', softwareBill(env.GITHUB_SHA));
+  const calls = new Set();
+  const mock = (path, status, replacement) => (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.ok(url.href.startsWith(env.PAGE_URL));
+    const name = url.href.slice(env.PAGE_URL.length);
+    calls.add(name);
+    return name === path ? new Response(replacement, { status }) : new Response(site.get(name || 'index.html'));
+  };
+  assert.equal(await verifyLive(env, expected, mock()), site.size - 1);
+  assert.deepEqual(calls, new Set(['', ...[...site.keys()].filter(p => p !== '.nojekyll')]));
+  for (const [key, wrong] of Object.entries({ PAGE_URL: 'https://other.invalid/', BUILD_ATTEMPT: '1',
+    GITHUB_RUN_ID: '99', GITHUB_SHA: 'd'.repeat(40), PROOF_DIGEST: '', BUILD_FINGERPRINT: '0'.repeat(64) }))
+    await assert.rejects(verifyLive({ ...env, [key]: wrong }, expected, mock()), /不符|非預期/);
+  for (const [name, status, body] of [['', 200, 'old'], ['index.html', 302], ['assets/demo.js', 404],
+    ['downloads/skills-glm.zip', 200, 'bad'], ['downloads/SHA256SUMS.txt', 200, 'bad'],
+    ['downloads/sbom.cdx.json', 200, 'bad']])
+    await assert.rejects(verifyLive(env, expected, mock(name, status, body)), /不符|讀取失敗/);
+  await assert.rejects(verifyLive(env, expected, mock('downloads/provenance.json', 200, 'x'.repeat(16385))), /超過預期大小/);
+  const parsed = JSON.parse(proof);
+  parsed.signature += '!';
+  assert.throws(() => verifyProof(JSON.stringify(parsed), env.BUILD_FINGERPRINT, site.get('downloads/manifest.json')), /編碼/);
+  expected.set('downloads/sbom.cdx.json', Buffer.from('{}'));
+  await assert.rejects(verifyLive(env, expected, mock()), /物料清單摘要/);
+});
+
+test('測試證據保留 Windows 略過原因，拒絕零測試、非零結束碼與不完整計數', () => {
+  const tap = 'ok 1 - A\r\nok 2 - B # SKIP reason\r\n# tests 2\n# pass 1\n# fail 0\n# skipped 1\n# cancelled 0\n# todo 0\n';
+  assert.deepEqual(evidence(tap, 0).skipped, ['B # reason']);
+  assert.ok(evidence(tap, 0).ok);
+  assert.ok(!evidence(tap, 1).ok);
+  for (const text of ['', tap.replace('SKIP', 'missing'), tap.replace('tests 2', 'tests 3'),
+    tap.replace('tests 2', 'tests 0').replace('pass 1', 'pass 0').replace('skipped 1', 'skipped 0').slice(tap.indexOf('# tests'))])
+    assert.ok(!evidence(text, 0).ok);
+});
+
+test('視覺證據包含相同、新增及消失的圖與執行身分', () => {
+  const old = new Map([['old', 'x'], ['same', 'y']]);
+  const now = new Map([['new', 'z'], ['same', 'y']]);
+  const result = visualEvidence(old, now, [['new', '-', '-', '新增']], { GITHUB_RUN_ID: '7' });
+  assert.equal(result.run, '7');
+  const [added, gone, same] = result.files;
+  assert.equal(added.baseline, null);
+  assert.deepEqual(added.difference, ['新增']);
+  assert.equal(gone.current, null);
+  assert.equal(same.baseline, same.current);
+  assert.equal(same.current.length, 64);
+});
+
+test('部署後工作僅讀取建置證據，測試與截圖失敗時仍保留可用紀錄', () => {
+  const read = name => readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');
+  const pages = read('pages');
+  const live = pages.split('\n  verify-live:\n')[1];
+  assert.match(live, /needs: \[build, deploy\]/);
+  assert.match(live, /permissions:\s+contents: read/);
+  assert.doesNotMatch(live, /: write|secrets\./);
+  for (const field of ['needs.build.outputs.digest', 'needs.build.outputs.fingerprint',
+    'needs.build.outputs.attempt', 'needs.deploy.outputs.page_url', 'persist-credentials: false',
+    'needs.deploy.result == \'success\'', 'node scripts/verify-live.mjs']) assert.ok(live.includes(field), field);
+  const ci = read('ci');
+  for (const field of ['node scripts/ci-unit.mjs', 'path: unit-results.json', '/visual-results.json',
+    'node scripts/check-static-site.mjs --file']) assert.ok(ci.includes(field), field);
+  assert.ok(!ci.split('List screenshots')[1].split('run: node scripts/screenshot-diff')[0].includes('continue-on-error'));
+});

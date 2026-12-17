@@ -2,6 +2,10 @@
 
 這份是本 repo 環境裡查不到、卻會讓結果出錯的做法。指令本身以 `package.json` 的 `scripts` 與 `.github/workflows/` 為準。
 
+## CI 單元測試證據
+
+各系統執行 node scripts/ci-unit.mjs，以 TAP 計數並記錄略過原因。檢查註記可讀到各環境計數，完整內容見工作摘要或 unit-results.json。Windows 測試若因檔案系統不支援而略過，須保留該原因。工作成功不代表沒有略過。
+
 ## 執行測試與建置：直接用 `node`／`python3`
 
 在 WSL 下，`npm` 會解析到 Windows 版，`npm test` 會顯示 0 個測試、看起來像通過。所以一律直接呼叫，與 `package.json` 的 scripts 和 CI 的步驟等價：
@@ -54,7 +58,7 @@ curl -fsSLO "https://nodejs.org/dist/latest-v22.x/$f" && grep " $f\$" SHASUMS256
 
 ### 截圖交叉比對
 
-CI 的 browser job 在完整驗證成功後，用 `scripts/screenshot-diff.mjs` 比對這次產生的截圖與 `HEAD` 已提交的版本：有不同時印一行 warning，job summary 列出每張的 md5、不同像素數、最大單一色彩通道差與差異範圍，也列出新增、尺寸不同、已提交但這次沒有產生、像素相同只有編碼不同，以及解不開的截圖。這一步不讓 job 失敗，也不判定是不是雜訊：單次執行分不出雜訊，所以仍要照下面的方式交叉比對兩次執行。本機不跑這個比對（字型跟 CI 不同）。
+CI 的 browser job 在完整驗證成功後，用 `scripts/screenshot-diff.mjs` 比對這次產生的截圖與 `HEAD` 已提交的版本：有不同時印一行 warning，job summary 列出每張的 md5、不同像素數、最大單一色彩通道差與差異範圍，也列出新增、尺寸不同、已提交但這次沒有產生、像素相同只有編碼不同，以及解不開的截圖。圖片差異只警告，比對程式執行失敗則會讓工作失敗。產物 visual-results.json 保留本次與基準 SHA-256 及差異範圍。無法下載時可查看 browser 的檢查註記，逐張核對 visual 訊息中的雜湊。缺少圖片時無法判斷的差異須保留待查。單次執行分不出雜訊，所以仍要照下面的方式交叉比對兩次執行。本機不跑這個比對（字型跟 CI 不同）。
 
 網站畫面有變時，用 PR 最後一個 commit 的兩次 CI 執行（push 與 pull_request）交叉比對，把雜訊排除掉，再決定要換哪些截圖（本機的截圖字型不同，照舊一律還原）。pull_request 那次跑的是 PR 跟 `main` 合併後的結果（`refs/pull/<n>/merge`），不是 commit 本身；比對之前，分支要先跟上 `main`（例如 `git merge main` 後再 push），否則兩次執行的差異可能是真的內容不同，不是雜訊：
 

@@ -6,9 +6,9 @@
 // 有不同時印一行 ::warning::，job summary（$GITHUB_STEP_SUMMARY；沒有設定時印到 stdout）放每張的 md5 與像素差異。
 // 只印數字，不判定是不是雜訊：同一個 commit 的截圖偶爾有零星的反鋸齒差異，判定方式見 docs/agents/workflow.md 的截圖交叉比對。
 // 只在 CI 跑：本機字型跟 CI 不同，比出來沒有意義。
-// 結束碼：比對完就是 0，某張截圖解不開也是（原因寫進那一列）；參數有誤是 2；讀不到 git 或執行目錄時非零（CI 那一步設 continue-on-error）。
+// 結束碼：比對完就是 0，某張截圖解不開也是（原因寫進那一列）；參數有誤是 2；讀不到 git 或執行目錄時非零（CI 須產出差異紀錄）。
 // PNG 用 node:zlib 解碼（#265）：unit job 只有 Node 內建模組，沒有 Playwright。
-import { readdirSync, readFileSync, appendFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -134,13 +134,37 @@ export function renderSummary(rows, env = process.env) {
   ].join('\n');
 }
 
+export function visualEvidence(committed, produced, rows, env = process.env) {
+  const digest = data => data ? createHash('sha256').update(data).digest('hex') : null;
+  const changes = new Map(rows.map(([name, , , ...diff]) => [name, diff]));
+  const files = [...new Set([...committed.keys(), ...produced.keys()])].sort().map(name => ({
+    name, baseline: digest(committed.get(name)), current: digest(produced.get(name)),
+    difference: changes.get(name) ?? null
+  }));
+  return { commit: env.GITHUB_SHA, run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
+    event: env.GITHUB_EVENT_NAME, image: env.ImageVersion, files };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const runDir = process.argv[2];
   if (!runDir || !existsSync(join(runDir, DIR))) {
     console.error(`用法：node scripts/screenshot-diff.mjs <執行目錄>（底下要有 ${DIR}/）`);
     process.exit(2);
   }
-  const rows = compareScreenshots(readCommitted(process.cwd()), readProduced(runDir));
+  const committed = readCommitted(process.cwd()), produced = readProduced(runDir);
+  const rows = compareScreenshots(committed, produced);
+  const evidence = visualEvidence(committed, produced, rows);
+  writeFileSync(join(runDir, 'visual-results.json'), JSON.stringify(evidence, null, 2));
+  if (process.argv[3] === '--annotate') {
+    // 透過檢查註記保留兩次執行都能讀到的證據，即使 ZIP 已過期。
+    // GitHub 每步最多顯示十則 notice，將本次差異平均分組。
+    const changes = evidence.files.filter(f => f.difference);
+    const batch = Math.max(1, Math.ceil(changes.length / 10));
+    for (let i = 0; i < changes.length; i += batch) {
+      const line = JSON.stringify(changes.slice(i, i + batch)).replaceAll('%', '%25');
+      console.log('::notice::visual ' + line);
+    }
+  }
   const summary = renderSummary(rows);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   else process.stdout.write(summary);
