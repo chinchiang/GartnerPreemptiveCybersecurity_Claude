@@ -1154,6 +1154,12 @@ VERDICT_HEADINGS = {
 }
 
 
+def _supported_edge(edge, assets, targets):
+    return (not (edge.get("from") == "internet" and edge.get("trust") == "exposed"
+                 and assets.get(edge.get("to"), {}).get("internet_exposed") is False)
+            and (edge.get("trust") != "data" or edge.get("to") in targets))
+
+
 def _path_basis(bundle, rules, aliases=None):
     """僅在本機使用未捨入分數與原始邊，不把信任類型或原始識別碼附加至提示詞。"""
     names = aliases or {}
@@ -1162,11 +1168,13 @@ def _path_basis(bundle, rules, aliases=None):
         key = names.get(row["asset_id"], row["asset_id"])
         levels[key] = max(levels.get(key, 0), row["likelihood"])
     edges = {}
+    assets = {a["asset_id"]: a for a in object_list(bundle.get("assets"))}
+    targets = bundle.get("topology", {}).get("crown_jewels", [])
     for e in object_list(bundle.get("topology", {}).get("edges")):
         pair = tuple(names.get(e[k], e[k]) for k in ("from", "to"))
         detail = (e.get("trust"), e.get("via"))
         # 平行邊的信任類型不一致時不能任選一條計分。
-        if pair in edges and edges[pair] != detail:
+        if not _supported_edge(e, assets, targets) or (pair in edges and edges[pair] != detail):
             edges[pair] = None
         else:
             edges[pair] = detail
@@ -1228,9 +1236,16 @@ def source_problems(output, scores, bundle):
             reject("score_detail_mismatch")
     if expected.keys() - seen.keys():
         reject("missing_finding")
+    planned = set()
     for r in output["remediation"]["items"]:
-        if seen.get(r["finding_id"], {}).get("priority") != r["priority"]:
+        finding = seen.get(r["finding_id"], {})
+        if (finding.get("priority") != r["priority"] or r["finding_id"] in planned
+                or ("asset_name" in r and r["asset_name"] != finding.get("asset_name"))
+                or not all(re.search(NON_BLANK_PATTERN, r[k]) for k in ("action", "owner", "effort", "verify", "approval_level"))):
             reject("remediation_mismatch")
+        planned.add(r["finding_id"])
+    if any(f["priority"] in ("P1", "P2") and key not in planned for key, f in seen.items()):
+        reject("missing_remediation")
 
     aliases = {"internet": "internet"}
     for asset_id, asset in assets.items():
@@ -1589,7 +1604,8 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
 
     crown_jewels = rows["topology"]["crown_jewels"] if on["topology"] else []
     edges = [e for e in rows["topology"]["edges"]
-             if (e.get("from") == "internet" or e.get("from") in visible) and e.get("to") in visible] if on["topology"] else []
+             if (e.get("from") == "internet" or e.get("from") in visible) and e.get("to") in visible
+             and _supported_edge(e, assets, crown_jewels)] if on["topology"] else []
     entry_nodes = reachable_entries(edges, crown_jewels, F["maxHops"])
 
     findings = []
@@ -1610,18 +1626,21 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         raw_epss = v.get("epss") if v.get("epss") is not None else v.get("epss_sim")
         raw_kev = v.get("kev") if v.get("kev") is not None else v.get("kev_sim")
         epss = _js_num(raw_epss if raw_epss is not None else 0)
+        signals = [L["exploitPublic"] * W["exploit"] if v.get("exploit_public") is True else 0]
         if v.get("exploit_public") is True:
-            likelihood += L["exploitPublic"] * W["exploit"]
+            likelihood += signals[0]
             factors.append("公開利用程式")
         if on["epss"] and _is_js_number(raw_epss) and math.isfinite(epss) and 0 <= epss <= 1 and isinstance(raw_kev, bool):
-            likelihood += L["epss"] * epss * W["exploit"]
+            signals.extend([L["epss"] * epss * W["exploit"], L["kev"] * W["exploit"] if raw_kev else 0])
+            likelihood += signals[1]
             if epss >= 0.5:
                 factors.append(f"模擬 EPSS {js_number(epss)}")
             if raw_kev is True:
-                likelihood += L["kev"] * W["exploit"]
+                likelihood += signals[2]
                 factors.append("模擬 KEV（已知遭利用）")
         else:
-            likelihood += (_js_num(v.get("cvss_base", _UNDEFINED)) / 10) * L["cvssFallback"] * W["exploit"]
+            signals.append((_js_num(v.get("cvss_base", _UNDEFINED)) / 10) * L["cvssFallback"] * W["exploit"])
+            likelihood += signals[1]
         ids = identity_issues(v.get("asset_id"))
         if ids:
             likelihood += min(L["identity"]["cap"], len(ids)) * W["identity"]
@@ -1631,8 +1650,9 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
             likelihood += min(L["misconfig"]["cap"], len(mc) * L["misconfig"]["perItem"]) * W["control"]
             factors.append(f"設定偏差 ×{len(mc)}")
         ctl, gaps = controls_of(v.get("asset_id")), gaps_of(v.get("asset_id"))
+        credit = min(L["controls"]["cap"], len(ctl) * L["controls"]["perItem"]) * W["control"]
         if ctl:
-            likelihood -= min(L["controls"]["cap"], len(ctl) * L["controls"]["perItem"]) * W["control"]
+            likelihood -= credit
             factors.append(f"既有控制：{'、'.join(map(str, ctl))}")
         if gaps:
             likelihood += min(L["gaps"]["cap"], len(gaps) * L["gaps"]["perItem"]) * W["control"]
@@ -1641,9 +1661,12 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         if hits:
             # confidence 不是字串（缺少、陣列等）時以 low 計，因子寫「未標信心」（#237，示範引擎照同一條規則）
             confidence = lambda h: h["confidence"] if isinstance(h.get("confidence"), str) else None   # noqa: E731
-            likelihood += max(L["intel"].get(confidence(h), L["intel"]["low"]) for h in hits) * W["intel"]
+            intel = max(L["intel"].get(confidence(h), L["intel"]["low"]) for h in hits) * W["intel"]
+            signals.append(intel)
+            likelihood += intel
             names = "、".join(f"{h.get('name')}（{confidence(h) or '未標信心'}）" for h in hits)
             factors.append(f"威脅情資命中：{names}")
+        raw_likelihood = likelihood
         likelihood = clamp(likelihood, L["range"])
         data_weight = I["dataWeight"].get(a.get("data_classification"), I["dataWeight"]["Internal"])
         impact = (_js_num(a.get("business_criticality", _UNDEFINED)) * I["criticality"] + data_weight) * W["impact"]
@@ -1653,12 +1676,29 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         if v.get("asset_id") in entry_nodes:
             impact += I["entry"] * W["impact"]
             factors.append("可達 crown jewel 之入口（blast radius）")
+        raw_impact = impact
         impact = clamp(impact, I["range"])
         score = round1(likelihood * impact)
-        priority = "P1" if score >= th[0] else "P2" if score >= th[1] else "P3" if score >= th[2] else "P4"
+        def tier(n):
+            return "P1" if n >= th[0] else "P2" if n >= th[1] else "P3" if n >= th[2] else "P4"
+
+        def scenario(raw):
+            value = round1(clamp(raw, L["range"]) * impact)
+            return {"score": value, "priority": tier(value)}
+
+        priority = tier(score)
+        total = 0.0
+        for signal in signals:
+            total += signal  # 與 JavaScript 的加法順序一致
+        sensitivity = {
+            "strongest_only": scenario(raw_likelihood - (total - max(signals))),
+            "without_credit": scenario(raw_likelihood + credit),
+            "raw_likelihood": round1(raw_likelihood), "raw_impact": round1(raw_impact),
+            "signal_sum": round1(total), "control_credit": round1(credit)
+        }
         findings.append({"finding_id": v.get("finding_id"), "asset_id": v.get("asset_id"), "asset_name": a.get("name"),
                          "vuln_id": v.get("vuln_id"), "title": v.get("title"), "likelihood": likelihood, "impact": impact,
-                         "score": score, "priority": priority, "factors": factors})
+                         "score": score, "priority": priority, "factors": factors, "sensitivity": sensitivity})
     return sorted(findings, key=lambda f: -f["score"])   # sorted 是穩定排序，同分照原順序，跟 JS 的 sort 一樣
 
 

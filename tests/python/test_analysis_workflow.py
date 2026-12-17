@@ -975,6 +975,10 @@ class WorkflowRunTest(unittest.TestCase):
             result[block]["items"] = []
         result["exposure_priorities"]["items"] = [
             dict(row, asset_name="Host-" + row["asset_id"], confidence="低") for row in payload["scores"]["findings"]]
+        result["remediation"]["items"] = [
+            dict(finding_id=row["finding_id"], priority=row["priority"], action="依本機核准基準修正",
+                 owner="資產負責人", effort="待估", verify="核對設定差異及服務狀態", approval_level="變更委員會")
+            for row in payload["scores"]["findings"] if row["priority"] in ("P1", "P2")]
         result["executive_summary"]["text"] = "依本機計分，待人工核對"
         result["metrics"]["items"] = [dict(name=f"缺漏{i}", value=None, target="待補", next_review="每週")
                                       for i in range(6)]

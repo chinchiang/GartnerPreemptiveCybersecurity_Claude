@@ -8,7 +8,7 @@ import demo from '../assets/demo.js';
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const context = { window: {} };
 for (const file of ['sources', 'case']) vm.runInNewContext(read('data/' + file + '.js'), context);
-const analyze = params => demo.analyze(context.window.CASE_DATA, params);
+const analyze = params => demo.analyze(structuredClone(context.window.CASE_DATA), params);
 
 test('核對 Gartner 來源、證據分級與長引文（離線）', () => {
   const chapters = readdirSync(new URL('../docs/research/', import.meta.url))
@@ -74,4 +74,53 @@ test('重複的連線只產生一組路徑，資訊相衝突時須先釐清', ()
   const result = demo.analyze(data);
   assert.ok(result.missingSummary.some(s => s.includes('衝突')));
   assert.ok(result.hypotheses.length < 9);
+});
+
+test('敏感度情境由未截斷的可能性重算，基準分級不變', () => {
+  const base = analyze({});
+  const report = JSON.parse(read('tests/fixtures/full-report.json'));
+  assert.deepEqual(base.findings.map(f => f.sensitivity), report.exposure_priorities.items.map(f => f.sensitivity));
+  for (const [id, expected] of [['F001',[86,72.1,86]],['F009',[72.5,46,72.5]],['F006',[54.8,30.8,69.2]],['F007',[0,0,11.6]]]) {
+    const f = base.findings.find(row => row.finding_id === id);
+    assert.deepEqual([f.score, f.sensitivity.strongest_only.score, f.sensitivity.without_credit.score], expected);
+  }
+  const fallback = analyze({ inputs: { epss: false } }).findings.find(f => f.finding_id === 'F001');
+  assert.equal(fallback.sensitivity.signal_sum, 5.0);
+  assert.ok(fallback.missing.some(x => x.includes('CVSS')));
+});
+
+test('直接公開與清冊矛盾、資料複本當成中繼時，排除路徑與入口加分', () => {
+  for (const change of ['exposed','data']) {
+    const data = structuredClone(context.window.CASE_DATA);
+    if (change === 'exposed') data.assets.find(a => a.asset_id === 'A01').internet_exposed = false;
+    else data.topology.edges.find(e => e.to === 'A01').trust = 'data';
+    const result = demo.analyze(data);
+    assert.ok(!result.hypotheses.some(h => h.entry === 'A01'));
+    assert.ok(!result.findings.find(f => f.finding_id === 'F001').factors.some(s => s.includes('入口')));
+    assert.ok(result.missingSummary.some(s => s.includes('排除')));
+  }
+});
+
+test('缺身分與設定佐證時列未知，偵測覆蓋不能當成阻斷', () => {
+  const { hypotheses } = analyze({ inputs: { identities: false, misconfig: false } });
+  const conditions = hypotheses.flatMap(h => h.conditions).join(' ');
+  assert.match(conditions, /權限未知/);
+  assert.match(conditions, /適用性未知/);
+  assert.match(conditions, /不能推定主機可達/);
+  assert.ok(hypotheses.some(h => h.coverage.some(c => c.includes('WAF') && c.includes('偵測'))));
+  assert.ok(hypotheses.every(h => !h.blockingControls.length));
+});
+
+test('每個門檻的高優先項都有可驗收的改善，無修補與 OT 分開處理', () => {
+  for (const riskAppetite of ['strict', 'balanced', 'tolerant']) {
+    const { recs, findings } = analyze({ riskAppetite });
+    assert.deepEqual(recs.map(r => r.finding_id), findings.filter(f => ['P1','P2'].includes(f.priority)).map(f => f.finding_id));
+    assert.ok(recs.every(r => r.owner && r.verify && r.approval && Object.values(r.plan).every(Boolean)));
+    const ot = recs.find(r => r.finding_id === 'F009');
+    assert.match(ot.verify, /唯讀紀錄/);
+    assert.doesNotMatch(ot.verify, /弱掃|修補後/);
+    assert.equal(ot.plan.kind, '暫時緩解');
+    assert.match(ot.plan.residual, /複查期限/);
+  }
+  assert.match(analyze({}).recs.find(r => r.finding_id === 'F012').verify, /匿名列出權限已移除/);
 });

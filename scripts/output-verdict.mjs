@@ -134,7 +134,17 @@ function sourceProblems(output, table, bundle) {
     if (table && (!score || f.likelihood !== score.likelihood || f.impact !== score.impact)) issues.add('score_detail_mismatch');
   }
   for (const id of expected.keys()) if (!seen.has(id)) issues.add('missing_finding');
-  for (const r of output.remediation.items) if (seen.get(r.finding_id)?.priority !== r.priority) issues.add('remediation_mismatch');
+  const planned = new Set();
+  for (const r of output.remediation.items) {
+    const finding = seen.get(r.finding_id);
+    if (finding?.priority !== r.priority || planned.has(r.finding_id) ||
+        ('asset_name' in r && r.asset_name !== finding?.asset_name) ||
+        ![r.action, r.owner, r.effort, r.verify, r.approval_level].every(nonBlank)) issues.add('remediation_mismatch');
+    planned.add(r.finding_id);
+  }
+  for (const f of seen.values()) {
+    if (['P1', 'P2'].includes(f.priority) && !planned.has(f.finding_id)) issues.add('missing_remediation');
+  }
 
   // 節點可以寫名稱或 ID，但同名異義不能猜。方向以輸入的有向邊為準。
   const aliases = new Map([['internet', 'internet']]);
@@ -163,7 +173,7 @@ function sourceProblems(output, table, bundle) {
         ('node_ids' in path && (!Array.isArray(path.node_ids) || path.node_ids.length !== ids.length || ids.some((id, i) => id !== path.node_ids[i]))) ||
         path.edges.length !== nodes.length - 1 ||
         ids.length > demo.RULES.feasibility.maxHops || !targets.has(ids.at(-1)) ||
-        ids.slice(0, -1).some(id => targets.has(id)) || links.some(e => !e)) {
+        ids.slice(0, -1).some(id => targets.has(id)) || links.some(e => !e || !demo.supportedEdge(e, assets, [...targets]))) {
       issues.add('topology_mismatch');
       continue;
     }

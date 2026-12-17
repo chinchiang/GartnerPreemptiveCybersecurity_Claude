@@ -18,6 +18,11 @@
     ["雙授權缺憑據", {"active_testing_authorized":true,"external_scanning_authorized":true,"authorizer":""}, false, false]
   ],
   "output": [
+    ["漏列 P2 改善","remediation.items","pop","missing_remediation"],
+    ["重複改善","remediation.items","repeat","remediation_mismatch"],
+    ["缺負責角色","remediation.items.0.owner"," ","remediation_mismatch"],
+    ["缺驗收方式","remediation.items.1.verify"," ","remediation_mismatch"],
+    ["改善指向錯誤資產","remediation.items.0.asset_name","other","remediation_mismatch"],
     ["路徑可行性遭改寫","attack_path_hypotheses.items.0.feasibility",0,"feasibility_mismatch"],
     ["路徑編號重複","attack_path_hypotheses.items.0.id","H2","duplicate_path"],
     ["路徑重複","attack_path_hypotheses.items","repeat","duplicate_path"],
