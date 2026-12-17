@@ -68,3 +68,23 @@ test('來源核對拒絕直接曝露矛盾及資料邊中繼', () => {
     assert.ok(outputVerdict(output, schema, table, data).problems.includes('topology_mismatch'));
   }
 });
+
+test('中文筆數、內部驗證計畫及被動查核可同時通過', () => {
+  const report = structuredClone(baseline);
+  report.executive_summary.text = '十四筆發現，最高優先級共五筆';
+  report.remediation.items[0].verify = '請人工核對驗證計畫 [V1]';
+  report.validation_plan.items[0].method = '人工核對既有紀錄';
+  assert.equal(outputVerdict(report, schema, table, bundle), null);
+});
+
+test('直接分析原始清冊時，排除資產的專屬缺口與混合備註不外顯', () => {
+  const raw = structuredClone(ctx.window.CASE_DATA);
+  raw.scope.authorized_scope.excluded_assets = ['A10'];
+  raw.controls.controls.find(c => c.name === 'Central logging / SIEM').notes = '僅供排除資產查閱';
+  const result = demo.analyze(raw);
+  const report = demo.toSchema(result, raw);
+  assert.deepEqual(report.data_quality.out_of_scope_excluded, ['A10']);
+  assert.doesNotMatch(JSON.stringify(report), /s3-backup-bucket|F012|Immutable backups|僅供排除資產查閱/);
+  assert.doesNotMatch(JSON.stringify(result.compensating), /A10/);
+  assert.ok(raw.assets.some(a => a.asset_id === 'A10'));
+});

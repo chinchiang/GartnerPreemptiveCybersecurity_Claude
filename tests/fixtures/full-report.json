@@ -1101,7 +1101,7 @@
       {
         "id": "V1",
         "hypothesis": "H1：vpn-gw-01 → erp-db-01",
-        "method": "授權下的外部驗證（版本確認／安全 PoC）+ 內部 BAS 模擬橫向移動",
+        "method": "內部桌面演練 + 設定檢視 + 讀取式驗證",
         "authorization_required": "尚未授權主動測試：需 CISO 另行核准（含外部掃描授權）並排除 OT",
         "authorization_status": "尚未授權主動測試",
         "scope_exclusions": [
@@ -1112,7 +1112,7 @@
       {
         "id": "V2",
         "hypothesis": "H2：vpn-gw-01 → erp-db-01",
-        "method": "授權下的外部驗證（版本確認／安全 PoC）+ 內部 BAS 模擬橫向移動",
+        "method": "內部桌面演練 + 設定檢視 + 讀取式驗證",
         "authorization_required": "尚未授權主動測試：需 CISO 另行核准（含外部掃描授權）並排除 OT",
         "authorization_status": "尚未授權主動測試",
         "scope_exclusions": [
@@ -1123,7 +1123,7 @@
       {
         "id": "V3",
         "hypothesis": "H3：vpn-gw-01 → mes-srv-01",
-        "method": "授權下的外部驗證（版本確認／安全 PoC）+ 內部 BAS 模擬橫向移動（OT 端點只做讀取式驗證）",
+        "method": "內部桌面演練 + 設定檢視 + 讀取式驗證（OT 端點只做讀取式驗證）",
         "authorization_required": "尚未授權主動測試：需 CISO 另行核准（含外部掃描授權）並排除 OT",
         "authorization_status": "尚未授權主動測試",
         "scope_exclusions": [

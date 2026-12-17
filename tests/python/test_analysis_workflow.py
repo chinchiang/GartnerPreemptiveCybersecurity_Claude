@@ -999,6 +999,10 @@ class WorkflowRunTest(unittest.TestCase):
             code, out, err = approved_run(FakeAdapter(["# 合成", json.dumps(bad)]))
             self.assertNotEqual(code, 0)
             self.assertFalse(self.out.exists())
+        # 去識別化後的欄位不足，不能沿用原始清冊的高齊備程度。
+        self.assertNotEqual(approved_run(FakeAdapter(["# 合成", json.dumps(result)]))[0], 0)
+        self.assertFalse(self.out.exists())
+        result["exposure_priorities"]["confidence"] = "低"
         adapter = FakeAdapter(["# 合成", json.dumps(result)])
         code, out, err = approved_run(adapter)
         self.assertEqual(code, 0, err)

@@ -1,6 +1,7 @@
 /**
  * output-verdict.mjs — 輸出判定：模型輸出依序對照 output schema、內容一致性與分數表（#275）；schema 不支援的關鍵字明確拒絕。
  */
+import { isDeepStrictEqual } from 'node:util';
 import demo from '../assets/demo.js';
 
 export function outputProblems(value, schema, root = schema, path = '$') {
@@ -109,6 +110,7 @@ export function evidenceProblems(value, bundle) {
       for (const key of fields) if (typeof row?.[key] === 'string') allowed.add(row[key].toUpperCase());
     }
   }
+  const plans = new Set((value?.validation_plan?.items ?? []).map(plan => plan.id));
   const errors = new Set();
   const stack = [value];
   while (stack.length) {
@@ -122,7 +124,8 @@ export function evidenceProblems(value, bundle) {
     for (const [id] of text.matchAll(/(?<![A-Z0-9_-])(?:(?:CVE|SYN)-[0-9]{4}-[0-9]{4,}|[AFKT][0-9]{2,}|SYNTHETIC-(?:GROUP|OT)-[A-Z0-9-]+)(?![A-Z0-9_-])/giu)) {
       if (!allowed.has(id.toUpperCase())) errors.add('unknown_reference');
     }
-    if (/https?:\/\/|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]/iu.test(text)) errors.add('unsupported_citation');
+    const cited = text.replace(/\[(V[0-9]+)\]/gu, (ref, id) => plans.has(id) ? '' : ref);
+    if (/https?:\/\/|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]/iu.test(cited)) errors.add('unsupported_citation');
     if (/(?:路徑|阻斷點|控制措施)(?:已|均已|皆已)(?:通過驗證|驗證成功|證實有效|確認可行|實測成功)|已成功(?:入侵|利用漏洞)/u.test(text))
       errors.add('unverified_evidence');
   }
@@ -130,18 +133,42 @@ export function evidenceProblems(value, bundle) {
 }
 
 // 僅信任送出前保留的篩選結果。模型沒有可用來證明實際驗證的獨立紀錄。
+function unsafeMethod(value) {
+  const text = value.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/gu, '').replace(/禁止主動測試/gu, '');
+  return /主動(?:測試|驗證|掃描)|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC/iu.test(text);
+}
+
+// 只轉換筆數前的中文數字，避免改到資產名稱或一般敘述。
+function countText(summary) {
+  return summary.normalize('NFKC').replace(/最高優先(?:級|層級)/gu, 'P1')
+    .replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆])/gu, token => {
+      let total = 0, digit = 0;
+      for (const ch of token.replaceAll('兩', '二').replaceAll('〇', '零')) {
+        const unit = { 十: 10, 百: 100, 千: 1000, 萬: 10000 }[ch];
+        if (!unit) digit = digit * 10 + '零一二三四五六七八九'.indexOf(ch);
+        else {
+          total = unit === 10000 ? (total + digit || 1) * unit : total + (digit || 1) * unit;
+          digit = 0;
+        }
+      }
+      return String(total + digit);
+    });
+}
+
 function sourceProblems(output, table, bundle) {
   const issues = new Set(evidenceProblems(output, bundle));
   const auth = bundle.scope.authorized_scope;
   if (output.meta.organization !== bundle.scope.organization || output.meta.analysis_date !== bundle.scope.analysis_date ||
       output.meta.scope_reference !== (auth.authorization_reference ?? '')) issues.add('scope_mismatch');
   const authorized = auth.active_testing_authorized === true && auth.external_scanning_authorized === true;
+  const passiveOnly = !authorized || auth.excluded?.length || auth.excluded_assets?.length;
   const status = authorized ? '已授權' : '尚未授權主動測試';
   const summary = output.executive_summary.text;
   const contradicts = text => authorized ? text.includes('尚未授權主動測試') : /已(?:取得)?授權|已核准(?:主動測試|外部掃描)/u.test(text);
   if (contradicts(summary) || output.executive_summary.decisions_requested?.some(contradicts)) issues.add('authorization_mismatch');
   for (const plan of output.validation_plan.items) {
     const restrictions = new Set(plan.scope_exclusions);
+    if (passiveOnly && !/^(?:內部桌面演練 \+ 設定檢視 \+ 讀取式驗證(?:（OT 端點只做讀取式驗證）)?|人工核對既有紀錄)$/u.test(plan.method)) issues.add('authorization_mismatch');
     if (plan.authorization_status !== status || contradicts(plan.authorization_required) ||
         auth.excluded?.some(v => !restrictions.has(v))) issues.add('authorization_mismatch');
   }
@@ -167,12 +194,22 @@ function sourceProblems(output, table, bundle) {
     if (table && (!score || f.likelihood !== score.likelihood || f.impact !== score.impact)) issues.add('score_detail_mismatch');
   }
   for (const id of expected.keys()) if (!seen.has(id)) issues.add('missing_finding');
+  const details = new Map(demo.scoreDetails(bundle).map(f => [f.finding_id, f]));
+  const levels = new Set([...details.values()].map(f => f.confidence));
+  const level = !levels.size || levels.has('低') ? '低' : levels.has('中') ? '中' : '高';
+  if (block.confidence !== level) issues.add('confidence_mismatch');
+  for (const f of block.items) {
+    const local = details.get(f.finding_id);
+    if (f.confidence !== local?.confidence) issues.add('confidence_mismatch');
+    if ('sensitivity' in f && !isDeepStrictEqual(f.sensitivity, local?.sensitivity)) issues.add('sensitivity_mismatch');
+  }
   const planned = new Set();
   for (const r of output.remediation.items) {
     const finding = seen.get(r.finding_id);
     if (finding?.priority !== r.priority || planned.has(r.finding_id) ||
         ('asset_name' in r && r.asset_name !== finding?.asset_name) ||
         ![r.action, r.owner, r.effort, r.verify, r.approval_level].every(nonBlank)) issues.add('remediation_mismatch');
+    if (passiveOnly && [r.action, r.verify].some(unsafeMethod)) issues.add('authorization_mismatch');
     planned.add(r.finding_id);
   }
   for (const f of seen.values()) {
@@ -200,10 +237,8 @@ function sourceProblems(output, table, bundle) {
     trails.add(trail);
     const links = ids.map((to, i) => edges.get(JSON.stringify([i ? ids[i-1] : 'internet', to])));
     if (path.status !== 'hypothesis' || path.evidence != null) issues.add('unverified_evidence');
-    const covered = new Set(rows(bundle.controls?.controls)
-      .filter(c => Array.isArray(c.coverage_assets) && c.coverage_assets.some(id => ids.includes(id)))
-      .flatMap(c => [c.name, c.control_id]).filter(nonBlank));
-    if (path.blocking_controls.some(c => !covered.has(c))) issues.add('control_mismatch');
+    // 涵蓋不代表阻斷。輸入目前沒有獨立驗證紀錄。
+    if (path.blocking_controls.length) issues.add('control_mismatch');
     if (nodes.length < 2 || new Set(nodes).size !== nodes.length || !ids.length || ids.some(n => !n || !assets.has(n)) ||
         aliases.get(path.entry) !== ids[0] || aliases.get(path.target) !== ids.at(-1) ||
         ('entry_id' in path && path.entry_id !== ids[0]) || ('target_id' in path && path.target_id !== ids.at(-1)) ||
@@ -224,10 +259,11 @@ function sourceProblems(output, table, bundle) {
   }
   const count = level => block.items.filter(f => f.priority === level).length;
   const p1 = count('P1'), p2 = count('P2');
-  for (const match of summary.matchAll(/([0-9]+)\s*(?:項|筆)\s*(發現|P[1-4](?![0-9]|\s*\/))/gu)) {
+  const normalized = countText(summary);
+  for (const match of normalized.matchAll(/([0-9]+)\s*(?:項|筆)\s*(發現|P[1-4](?![0-9]|\s*\/))/gu)) {
     if (Number(match[1]) !== (match[2] === '發現' ? block.items.length : count(match[2]))) issues.add('summary_mismatch');
   }
-  for (const [, label, n] of summary.matchAll(/(P[1-4])\s*(?:共|有|為|:|：)\s*([0-9]+)\s*(?:項|筆)/gu)) {
+  for (const [, label, n] of normalized.matchAll(/(P[1-4])\s*(?:共|有|為|:|：)\s*([0-9]+)\s*(?:項|筆)/gu)) {
     if (Number(n) !== count(label)) issues.add('summary_mismatch');
   }
   const totals = new Map([

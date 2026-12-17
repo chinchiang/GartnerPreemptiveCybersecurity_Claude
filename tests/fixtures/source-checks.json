@@ -18,6 +18,14 @@
     ["雙授權缺憑據", {"active_testing_authorized":true,"external_scanning_authorized":true,"authorizer":""}, false, false]
   ],
   "output": [
+    ["中文摘要數量","executive_summary.text","本案有九十九筆最高優先級發現。","summary_mismatch"],
+    ["中文摘要反向","executive_summary.text","P1 共六筆","summary_mismatch"],
+    ["不存在的計畫引用","remediation.items.0.verify","核對 [V99]","unsupported_citation"],
+    ["OT 驗收違反限制","remediation.items.1.verify","對 OT 執行主動測試","authorization_mismatch"],
+    ["驗證方式違反限制","validation_plan.items.0.method","對 OT 執行主動測試","authorization_mismatch"],
+    ["僅偵測不能列為阻斷","attack_path_hypotheses.items.7.blocking_controls",["WAF"],"control_mismatch"],
+    ["單一訊號重算","exposure_priorities.items.0.sensitivity.strongest_only.score",0,"sensitivity_mismatch"],
+    ["齊備程度重算","exposure_priorities.items.0.confidence","低","confidence_mismatch"],
     ["低優先級筆數不符","executive_summary.text","共 77 筆 P4","summary_mismatch"],
     ["零寬字元隱藏參照","executive_summary.text","A\u200b99","unknown_reference"],
     ["虛構弱點代碼","remediation.items.0.action","修正 ＣＶＥ－２０９９－９９９９９","unknown_reference"],

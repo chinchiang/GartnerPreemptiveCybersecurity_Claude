@@ -74,4 +74,4 @@ likelihood、impact、score 與路徑可行性各依十進位值四捨五入到�
 
 ### 來源與未驗證結論
 
-兩段回覆只使用這次授權範圍內提供的識別碼及依據。不得自行添加外部網址、研究引用、弱點編號、資產、控制或情資。meta 的 organization、analysis_date 與 scope_reference 分別照錄本次 scope 的 organization、analysis_date 與 authorized_scope.authorization_reference；未提供授權文件編號時填空字串。去識別化後僅使用傳入代碼，不得還原原始識別碼。路徑沒有獨立驗證紀錄，禁止自行填寫 evidence。blocking_controls 只能列出涵蓋該路徑節點的既有控制名稱或代碼，若無佐證請填空陣列。摘要數量須與完整清單相同。若證據不足，列出缺漏及人工確認事項，禁止宣稱已實測或成功阻斷。
+兩段回覆只使用這次授權範圍內提供的識別碼及依據。不得自行添加外部網址、研究引用、弱點編號、資產、控制或情資。meta 的 organization、analysis_date 與 scope_reference 分別照錄本次 scope 的 organization、analysis_date 與 authorized_scope.authorization_reference；未提供授權文件編號時填空字串。去識別化後僅使用傳入代碼，不得還原原始識別碼。路徑沒有獨立驗證紀錄，禁止自行填寫 evidence。blocking_controls 固定填空陣列，涵蓋與候選控制另列於 control_coverage，不能推定已阻斷。任一授權旗標未開啟或有排除條款時，validation_plan 的 method 固定填「人工核對既有紀錄」，改善及驗收僅以被動方式查核。選填的 sensitivity 請省略，由本機重算核對。摘要數量須與完整清單相同。若證據不足，列出缺漏及人工確認事項，禁止宣稱已實測或成功阻斷。
