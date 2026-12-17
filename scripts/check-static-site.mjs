@@ -17,18 +17,19 @@ try {
   const engine = process.env.PEA_BROWSER || 'chromium';
   const browserType = { chromium, firefox, webkit }[engine];
   browser = await browserType.launch(engine === 'chromium' ? { executablePath: process.env.CHROMIUM_PATH || undefined } : {});
-  const ctx = await browser.newContext({ offline: true, serviceWorkers: 'block' });
+  // 所有引擎的網路請求均經攔截，僅由記憶體提供發布檔案。Chromium 另開啟離線模式。
+  const ctx = await browser.newContext({ offline: engine === 'chromium', serviceWorkers: 'block' });
   const errors = [];
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   page.on('pageerror', e => errors.push(e.name));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await ctx.route(/^https?:/, route => {
-    const url = route.request().url();
+  await ctx.route('**/*', route => {
+    const url = route.request().url().split('#')[0];
     const path = url.startsWith(base) ? url.slice(base.length) : '';
     const name = path === 'missing/nested' ? '404.html' : path;
     if (!files.has(name)) {
-      errors.push('非預期請求');
+      errors.push('非預期請求 ' + (path || '站外'));
       return route.abort();
     }
     const type = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' };
@@ -66,6 +67,12 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log('離線發布子目錄、錯誤頁、六平臺導覽及主題通過');
+} catch (error) {
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const detail = String(error.stack).slice(0, 1400).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+    console.error('::error file=scripts/check-static-site.mjs::' + detail);
+  }
+  throw error;
 } finally {
   await browser?.close();
   rmSync(temp, { recursive: true, force: true });
