@@ -94,6 +94,24 @@ test('直接分析原始清冊時，排除資產的專屬缺口與混合備註�
   assert.ok(raw.assets.some(a => a.asset_id === 'A10'));
 });
 
+test('摘要正確總數與並列分級可通過，狀態不得以上捨後的比例推定', () => {
+  const report = structuredClone(baseline);
+  report.executive_summary.text = '發現總數為十四筆，資產總計 12 台，P1/P2 為 5/3，攻擊路徑假設數為 9。';
+  assert.equal(outputVerdict(report, schema, table, bundle), null);
+  const findings = Array.from({ length: 201 }, (_, i) => ({ confidence: i < 160 ? '高' : '中' }));
+  assert.equal(demo.metricStatus('資料齊備程度為高的比例', '80% 為高', findings), '目前未達門檻');
+  assert.equal(demo.metricStatus('未納入清冊的對外資產', '未知', []), '資料不足');
+});
+
+test('原始清冊按排除優先分類，去重並偵測漏列', () => {
+  const raw = structuredClone(bundle);
+  raw.scope.authorized_scope.excluded_assets = ['A10'];
+  raw.scope.authorized_scope.in_scope_assets = raw.scope.authorized_scope.in_scope_assets.filter(id => id !== 'A02');
+  const auth = raw.scope.authorized_scope;
+  assert.deepEqual(gate.scopeAudit(auth, [...raw.assets, {asset_id: 'A10'}]), { outOfScope: ['A02'], excludedByList: ['A10'] });
+  assert.ok(outputVerdict(baseline, schema, table, raw).problems.includes('scope_mismatch'));
+});
+
 for (const [name, rows, credit, conflict] of checks.controls) test('控制計分：' + name, () => {
   const data = structuredClone(bundle);
   data.controls.controls = rows.map(row => ({ control_id: 'K01', name: 'EDR', coverage_assets: ['A04'], gaps: [], ...row }));

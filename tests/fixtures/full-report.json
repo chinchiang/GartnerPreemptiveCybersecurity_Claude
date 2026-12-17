@@ -1167,36 +1167,42 @@
         "name": "對外曝露且 P1 的發現數",
         "value": 4,
         "target": "0（7 天內）",
+        "status": "目前未達門檻",
         "next_review": "每週"
       },
       {
         "name": "P1/P2 發現總數",
         "value": "5 / 3",
         "target": "每週下降",
+        "status": "待比對前週",
         "next_review": "每週"
       },
       {
         "name": "可達 crown jewel 的攻擊路徑假設數",
         "value": 9,
         "target": "每條路徑至少一個已驗證阻斷點",
+        "status": "待核對阻斷證據",
         "next_review": "每週"
       },
       {
         "name": "資料齊備程度為高的比例",
         "value": "100% 為高",
         "target": "≥ 80%",
+        "status": "目前符合門檻",
         "next_review": "每週"
       },
       {
         "name": "資產清冊完整度（模擬）",
         "value": "100%",
         "target": "≥ 95%",
+        "status": "目前符合門檻",
         "next_review": "每週"
       },
       {
         "name": "未納入清冊的對外資產",
         "value": 1,
         "target": "0",
+        "status": "目前未達門檻",
         "next_review": "每週"
       }
     ]

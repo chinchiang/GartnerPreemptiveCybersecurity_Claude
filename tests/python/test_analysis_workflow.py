@@ -995,6 +995,7 @@ class WorkflowRunTest(unittest.TestCase):
         result["exposure_priorities"]["confidence"] = "高"
         for metric, value in zip(result["metrics"]["items"], [4, "5 / 3", 0, "0% 為高", "未知", 1]):
             metric["value"] = value
+            metric.pop("status")
         fabricated = FakeAdapter(["# 已發現 CVE-2099-99999", json.dumps(result)])
         self.assertEqual(approved_run(fabricated)[0], 1)
         self.assertEqual(len(fabricated.calls), 1)
@@ -1028,6 +1029,9 @@ class WorkflowRunTest(unittest.TestCase):
         totals = json.loads(saved.read_bytes())["executive_summary"]["verified_counts"]
         self.assertEqual((totals["P1"], totals["paths"], totals["findings"]), (5, 0, 14))
         result["executive_summary"]["verified_counts"] = totals
+        for metric, expected in zip(result["metrics"]["items"], [
+                "目前未達門檻", "待比對前週", "待核對阻斷證據", "目前未達門檻", "資料不足", "目前未達門檻"]):
+            metric["status"] = expected
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
         self.assertEqual(approved_run(FakeAdapter(["# 未通過", "{}"]))[0], 4)
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)

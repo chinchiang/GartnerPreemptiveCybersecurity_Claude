@@ -146,3 +146,9 @@ path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or
 本機用篩選後的清冊、發現、路徑與改善清單產生 executive_summary.verified_counts，包含 assets、findings、paths、recommendations 與 P1 至 P4。核對摘要與決策請求中的常見數量寫法，六項指標的名稱及計算方式見核心提示詞。自由文字仍需人工複核。
 
 各區塊共用缺漏清單與最低齊備等級。檔案筆數以送出內容為準。正式模式僅列出去識別化後提供的資料，標示「原始評分欄位未外傳」，清冊完整度估計填 null。涉及排除資產時，身分和控制措施只保留必要欄位，移除備註，保留僅偵測的狀態。
+
+### 管理決策核對（P2-24 至 P2-26）
+
+- 摘要、決策及指標依據中的常見總數表達均與本機清單比對。摘要保留人工複核要求。無法核實的文字或數字應交由審查者確認。
+- out_of_scope_excluded 只能列出所提供清冊實際排除的識別碼，不得重複。腳本先篩選再送出資料，模型必須填空陣列。原清冊有排除紀錄時，本機另附 data_quality.scope_counts 的 outside 與 excluded 筆數。排除清單優先，未列冊的對外資產另計。
+- 指標名稱、target、next_review 及數值均須符合核心提示詞的定義。模型省略 status，本機依未四捨五入的比例或目前值判定門檻。趨勢與阻斷成效仍須人員核對。
