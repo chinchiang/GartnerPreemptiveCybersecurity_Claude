@@ -20,7 +20,7 @@
 
 用法
   python3 skills/chatgpt/api-workflow.py --dry-run            # 只跑流程、印出提示詞，不呼叫 API、不需 SDK
-  python3 skills/chatgpt/api-workflow.py                      # 需 pip install -r skills/chatgpt/requirements.txt
+  python3 skills/chatgpt/api-workflow.py                      # 需 pip install --require-hashes --only-binary=:all: -r skills/chatgpt/requirements.txt
   python3 skills/chatgpt/api-workflow.py --input-dir <dir>    # 自己的資料夾
   python3 skills/chatgpt/api-workflow.py --dry-run --exclude threat_intel   # 模擬缺漏（驗收第 6 項）
   python3 skills/chatgpt/api-workflow.py --dry-run --exclude scope          # 模擬缺 scope（驗收第 7 項，應中止）
@@ -39,6 +39,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -67,7 +68,7 @@ class ChatGptAdapter:
         self._client = None
 
     def add_arguments(self, parser):
-        pass
+        parser.add_argument("--max-tokens", type=int, default=argparse.SUPPRESS, help="每段回應的最大輸出 token")
 
     def describe(self, args):
         return ["OpenAI Responses API（client.responses.create）；未啟用任何工具"]
@@ -82,7 +83,7 @@ class ChatGptAdapter:
         # Responses API：system 放 instructions，其餘訊息依序放 input。
         # 照搬原本的設定：不傳 tools（不需要 web search / code interpreter / function calling），也不指定 temperature。
         response = analysis_workflow.single_attempt(self._openai_client(), args).responses.create(model=args.model, instructions=messages[0]["content"],
-                                                          input=messages[1:], **analysis_workflow.token_cap(args, "max_output_tokens"))
+                                                          input=messages[1:], store=False, **analysis_workflow.token_cap(args, "max_output_tokens"))
         analysis_workflow.record_usage(args, stage, response)
         analysis_workflow.require_complete("responses", _finish_reason(response), stage, args)
         text = _response_text(response)
@@ -95,7 +96,7 @@ class ChatGptAdapter:
             try:
                 from openai import OpenAI  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install -r skills/chatgpt/requirements.txt") from exc
+                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install --require-hashes --only-binary=:all: -r skills/chatgpt/requirements.txt") from exc
             if not os.environ.get("OPENAI_API_KEY"):
                 raise analysis_workflow.Abort("[錯誤] 未設定環境變數 OPENAI_API_KEY（請勿把金鑰寫進程式或檔案）。")
             self._client = OpenAI()   # 自動讀取 OPENAI_API_KEY；可選 OPENAI_BASE_URL

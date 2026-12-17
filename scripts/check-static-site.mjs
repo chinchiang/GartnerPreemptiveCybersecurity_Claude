@@ -10,7 +10,10 @@ const base = 'https://pages.invalid/project/';
 const temp = mkdtempSync(join(tmpdir(), 'static-check-'));
 let browser;
 try {
-  const files = assemble(join(temp, 'site'), '2026-01-02T03:04:05+00:00', '/project/');
+  const files = assemble(join(temp, 'site'), '2026-01-02T03:04:05+00:00', '/project/', {
+    GITHUB_REPOSITORY: 'org/project', GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_WORKFLOW_REF: 'org/project/.github/workflows/pages.yml@refs/heads/main'
+  });
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const ctx = await browser.newContext({ offline: true, serviceWorkers: 'block' });
   const errors = [];
@@ -37,6 +40,10 @@ try {
     await page.waitForSelector('#guide-panel[aria-labelledby="tab-' + platform + '"]');
     await page.waitForSelector('main a[href="#/data-protection"]');
   }
+  await page.goto(base + 'index.html#/skills');
+  await page.locator('.integrity summary').click();
+  await page.waitForSelector('a[download][href="downloads/provenance.json"]');
+  assert.ok(files.has('downloads/provenance.json'));
   await page.goto(base + 'index.html#/case');
   await page.waitForSelector('progress.bar');
   for (const theme of ['dark', 'light']) {

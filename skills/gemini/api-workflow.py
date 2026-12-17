@@ -42,7 +42,7 @@ Gemini（Google）API 工作流程：先制型曝險分析（Preemptive Exposure
 
 用法
   python3 skills/gemini/api-workflow.py --dry-run                 # 只跑流程、印出提示詞，不呼叫 API、不需 SDK
-  python3 skills/gemini/api-workflow.py                           # google-genai（pip install -r skills/gemini/requirements.txt）
+  python3 skills/gemini/api-workflow.py                           # google-genai（pip install --require-hashes --only-binary=:all: -r skills/gemini/requirements.txt）
   python3 skills/gemini/api-workflow.py --compat                  # OpenAI 相容端點（同一份 requirements 已含 openai）
   python3 skills/gemini/api-workflow.py --input-dir /path/to/dir  # 以自己的資料夾取代合成資料
   python3 skills/gemini/api-workflow.py --dry-run --exclude threat_intel   # 模擬缺漏（驗收第 6 項）
@@ -154,8 +154,9 @@ class GeminiAdapter:
             try:
                 from google import genai  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 google-genai SDK。請執行：pip install -r skills/gemini/requirements.txt") from exc
-            self._clients["genai"] = genai.Client(api_key=_api_key(), **({"http_options": {"retry_options": {"attempts": 1}, "timeout": 600000}} if protected else {}))
+                raise analysis_workflow.Abort("[錯誤] 未安裝 google-genai SDK。請執行：pip install --require-hashes --only-binary=:all: -r skills/gemini/requirements.txt") from exc
+            self._clients["genai"] = genai.Client(api_key=_api_key(), **({"http_options": {"retry_options": {"attempts": 1}, "timeout": 600000,
+                "client_args": {"follow_redirects": False, "trust_env": False}}} if protected else {}))
         return self._clients["genai"]
 
     def _openai_client(self):
@@ -163,7 +164,7 @@ class GeminiAdapter:
             try:
                 from openai import OpenAI  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install -r skills/gemini/requirements.txt") from exc
+                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install --require-hashes --only-binary=:all: -r skills/gemini/requirements.txt") from exc
             self._clients["openai"] = OpenAI(api_key=_api_key(),
                                              base_url=os.environ.get("GEMINI_COMPAT_BASE_URL", COMPAT_BASE_URL))
         return self._clients["openai"]

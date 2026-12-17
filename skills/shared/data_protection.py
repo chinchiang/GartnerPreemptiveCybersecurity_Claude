@@ -1,5 +1,6 @@
 """外傳前的政策判定與資料最小化。只有標準函式庫，不寫對照表。"""
 import base64
+from datetime import date, datetime, timezone
 import binascii
 import html
 import ipaddress
@@ -148,6 +149,46 @@ def check_policy(policy, provider):
                  "GLM_BASE_URL", "GLM_ANTHROPIC_BASE_URL")
     if any(os.environ.get(k) for k in overrides):
         raise ValueError("正式模式不接受端點覆寫")
+
+
+def _day(text):
+    if not isinstance(text, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+        raise ValueError("日期格式不合格")
+    return date.fromisoformat(text)
+
+
+def check_processing(policy, provider, args, inputs, today=None):
+    """供應商合約由管理者查證。政策、路徑、資料日期與實際輸入一併綁入核准摘要。"""
+    today = today or datetime.now(timezone.utc).date()
+    route = "compat" if getattr(args, "compat", False) else (
+        "anthropic" if getattr(args, "anthropic_compatible", False) else "native")
+    review = policy.get("processing")
+    if not isinstance(review, dict) or set(review) != {
+            "provider", "route", "region", "contract", "reviewed_on", "valid_until", "training",
+            "max_retention_days", "provider_retention_days", "allow_conversation_state"}:
+        raise ValueError("缺少供應商審查")
+    cap, days = review["max_retention_days"], review["provider_retention_days"]
+    if not (review["provider"] == provider and review["route"] == route
+            and all(isinstance(review[k], str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}", review[k])
+                    and review[k].lower() not in ("unknown", "tbd", "unverified") for k in ("region", "contract"))
+            and review["training"] is False and type(review["allow_conversation_state"]) is bool
+            and type(cap) is int and type(days) is int and 0 <= days <= cap <= 3650
+            and _day(review["reviewed_on"]) <= today <= _day(review["valid_until"])):
+        raise ValueError("供應商審查不合格")
+    if provider == "gemini" and route == "native" and (not review["allow_conversation_state"] or days == 0):
+        raise ValueError("原生 Gemini 需要供應商保存對話狀態")
+    freshness = policy.get("freshness")
+    if not isinstance(freshness, dict) or set(freshness) != {"max_age_days", "observed_on"}:
+        raise ValueError("缺少資料日期")
+    limit, dates = freshness["max_age_days"], freshness["observed_on"]
+    if not (type(limit) is int and 0 <= limit <= 3650 and isinstance(dates, dict)
+            and set(dates) == {f["name"] for f in inputs.files}):
+        raise ValueError("觀測日期與實際檔案不符")
+    for stamp in [inputs.scope["analysis_date"], *dates.values()]:
+        if not 0 <= (today - _day(stamp)).days <= limit:
+            raise ValueError("分析或觀測日期已過期或在未來")
+    if today > _day(inputs.scope["authorized_scope"]["expires_on"]):
+        raise ValueError("授權過期")
 
 
 def project(bundle, scores):

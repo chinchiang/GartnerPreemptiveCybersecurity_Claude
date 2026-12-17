@@ -16,6 +16,7 @@ import real_sdk_smoke  # noqa: E402
 # 各平臺 requirements.txt 列的 SDK（import 名稱）：任何一個缺了都要失敗。
 # 刻意不 import real_sdk_smoke.SDK_MODULES：預期值要有獨立的來源（CODING_STANDARDS §2），冒煙測試漏列一個 SDK 時這裡才抓得到。
 SDK_MODULES = {
+    "claude": ["anthropic", "httpx2"],
     "chatgpt": ["openai"],
     "deepseek": ["openai"],
     "gemini": ["google.genai", "openai"],
@@ -40,9 +41,9 @@ class MissingSdkTest(unittest.TestCase):
                     self.assertIn(module.split(".")[0], err)
 
     def test_unknown_platform_fails(self):
-        code, err = self.run_smoke("claude")
+        code, err = self.run_smoke("unknown")
         self.assertNotEqual(code, 0)
-        self.assertIn("claude", err)
+        self.assertIn("unknown", err)
 
 
 if __name__ == "__main__":

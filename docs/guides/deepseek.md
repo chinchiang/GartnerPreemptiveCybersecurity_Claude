@@ -55,7 +55,7 @@ Markdown 報告 + JSON。縮短版合成範例與 Claude 教學第 5 節相同�
 
 | 承載方式 | 需要 | 資料流向 |
 |---|---|---|
-| API 腳本 | `DEEPSEEK_API_KEY`；`pip install openai` | 資料送至 api.deepseek.com |
+| API 腳本 | `DEEPSEEK_API_KEY`；依下方鎖定檔安裝 | 資料送至 api.deepseek.com |
 | skills-capable host | OpenClaw／Deep Code／Claude Code（Anthropic 相容介面設定待驗證） | 依 host 設定送至 DeepSeek API |
 | chat.deepseek.com | 帳號 | 資料上傳至 DeepSeek |
 
@@ -78,7 +78,7 @@ Markdown 報告 + JSON。縮短版合成範例與 Claude 教學第 5 節相同�
 ### C. API 腳本
 
 ```bash
-pip install -r skills/deepseek/requirements.txt
+pip install --require-hashes --only-binary=:all: -r skills/deepseek/requirements.txt
 python3 skills/deepseek/api-workflow.py --dry-run
 export DEEPSEEK_API_KEY=...                      # 勿寫入檔案
 export DEEPSEEK_BASE_URL=https://api.deepseek.com

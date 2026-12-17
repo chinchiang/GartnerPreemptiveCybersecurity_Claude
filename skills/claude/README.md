@@ -5,7 +5,7 @@ role: readme
 
 # Claude 平臺說明
 
-> **資料保護**　聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。此技能不含正式 API 腳本，本機檢查通過不代表允許上傳。
+> **資料保護**　聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。正式資料須另走本機 API 腳本的核准流程。本機檢查通過不代表允許上傳。
 
 ## 模型 vs. 承載應用
 
@@ -23,6 +23,8 @@ role: readme
 ```
 skills/claude/
 ├── README.md                          ← 本檔
+├── api-workflow.py                    ← 本機 Messages API 腳本
+├── requirements.txt                   ← 含雜湊的 SDK 鎖定檔
 └── preemptive-exposure-analysis/      ← 可直接使用的 Agent Skill
     ├── SKILL.md                       ← 主指令（僅使用六個跨介面相容欄位）
     ├── references/
@@ -35,16 +37,34 @@ skills/claude/
         └── analysis_workflow.py       ← validate_inputs.py 使用的分析工作流程核心（由 skills/shared/ 產生的複本，勿手改）
 ```
 
-## 三種使用方式
+## 原生技能的三種使用方式
 
 1. **Claude Code**：把 `preemptive-exposure-analysis/` 複製到 `.claude/skills/`（專案）或 `~/.claude/skills/`（個人），輸入 `/preemptive-exposure-analysis examples/synthetic-org`。
-2. **claude.ai**：把 `preemptive-exposure-analysis/` 壓成 zip，在 Settings > Features 上傳；在對話中附上資料檔並要求進行先制型曝險分析。
-3. **API**：以 `POST /v1/skills` 上傳 zip，在 Messages API 的 `container.skills` 引用 `skill_id`，並啟用 code execution 工具。
+2. **claude.ai**：把 `preemptive-exposure-analysis/` 壓成 zip，在 Settings > Features 上傳；在對話中附上核准合成資料檔並要求進行先制型曝險分析。
+3. **Anthropic Skills API**：這條路徑僅限核准合成資料。以 `POST /v1/skills` 上傳 zip，在 Messages API 的 `container.skills` 引用 `skill_id`，並啟用 code execution 工具。
 
 詳細步驟、驗收與 FAQ 見網站「安裝與使用教學 → Claude」或 `docs/guides/claude.md`。
 
 ## 能力限制
 
-- Skill 只是指令與參考檔；Claude 不會主動連到掃描器或情資平臺。需要即時資料時，透過 MCP 連接器或由使用者上傳。
+- Skill 只是指令與參考檔；Claude 不會主動連到掃描器或情資平臺。此流程不接入企業即時資料。
 - 不執行任何主動測試；驗證計畫只是提案。
 - 同一個 skill 目錄可同時用於 Codex、Antigravity、Gemini CLI（都讀 `.agents/skills/`）與以 Claude Code 為宿主的 GLM／DeepSeek 後端，因為使用相同的開放標準。
+
+## 本機 Python 腳本（Messages API）
+
+批次分析請解壓完整下載包，在包含 `skills/` 的目錄執行。此路徑直接送出兩段訊息，不上傳技能、不啟用工具。第一段產生正體中文報告，通過檢查後才連同報告送出第二段，要求結構化 JSON。
+
+```bash
+python3 skills/claude/api-workflow.py --dry-run
+```
+
+離線預覽不需要金鑰或 SDK。若要連線，先在獨立的 Python 3.12 虛擬環境中安裝鎖定套件。
+
+```bash
+python3 -m pip install --require-hashes --only-binary=:all: -r skills/claude/requirements.txt
+```
+
+連線會產生費用。以受控方式設定環境變數 `ANTHROPIC_API_KEY`，依帳戶可用模型設定 `ANTHROPIC_MODEL`，命令列 `--model` 優先。預設模型為 `claude-sonnet-5-5`，請先核對帳戶權限。`--max-tokens` 預設每段 16000。移除 `--dry-run` 僅可直接送出核准合成資料。成功後檢查 `output/claude-report.md` 和 `output/claude-output.json`。
+
+正式資料先依 `docs/guides/data-protection.md` 設定外傳、稽核及用量政策。供應商填 `claude`、路徑填 `native`。先以 `--production --dry-run --transfer-policy <政策檔> --input-dir <輸入目錄>` 預覽，核准後才可使用確認碼。固定連線到 https://api.anthropic.com，拒絕端點覆寫，不跟隨重新導向。每段逾時設定為 600 秒，自動重試次數為零。逾時後先查核費用，再重新申請核准。

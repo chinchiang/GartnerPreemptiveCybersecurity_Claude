@@ -133,7 +133,7 @@ class GlmAdapterTest(unittest.TestCase):
                     code, out, err = self.run_main(*extra)
                 self.assertEqual(code, 1)
                 self.assertIn(f"未安裝 {module} SDK", err)
-                self.assertIn("pip install -r skills/glm/requirements.txt", err)
+                self.assertIn("pip install --require-hashes --only-binary=:all: -r skills/glm/requirements.txt", err)
 
     def test_dry_run_imports_no_sdk_and_shows_both_endpoints(self):
         with blocked("openai", "anthropic"):

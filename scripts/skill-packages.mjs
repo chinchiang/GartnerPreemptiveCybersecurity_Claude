@@ -45,7 +45,7 @@ export function extractCorePrompt(md) {
 // copies＝要複製進 preemptive-exposure-analysis/references/ 的母本（skills/shared/ 下的檔名），讓技能包脫離 repo 時仍可讀；
 // scripts＝要複製進 preemptive-exposure-analysis/scripts/ 的 Python 母本，讓技能資料夾單獨安裝時腳本仍可執行（見 ADR 0003、0006）；
 // embeds＝含核心提示詞嵌入區塊的手寫檔（file 相對於 skills/<平臺>/）與區塊所在的標題：標題行以 heading 開頭（前綴比對），全檔只能有一行。
-const SCRIPT_NEEDS = [CORE_PROMPT, `${SHARED_DIR}output-schema.json`]; // 五支 api-workflow.py 共同讀取
+const SCRIPT_NEEDS = [CORE_PROMPT, `${SHARED_DIR}output-schema.json`]; // 六支 api-workflow.py 共同讀取
 // 改用分析工作流程核心的平臺另外需要核心本身，以及核心用來推導守門規則的 input-schema.json
 const WORKFLOW_NEEDS = [...SCRIPT_NEEDS, `${SHARED_DIR}input-schema.json`, `${SHARED_DIR}analysis_workflow.py`,
   `${SHARED_DIR}data-policy.json`, `${SHARED_DIR}data_protection.py`, `${SHARED_DIR}usage_ledger.py`, SCORING_RULES_DATA];
@@ -59,7 +59,7 @@ const SKILL_FOLDER_REFERENCES = [...REFERENCES.filter(n => n !== 'task-spec.md')
 const SKILL_FOLDER_SCRIPTS = ['analysis_workflow.py', 'validate_inputs.py'];
 const PACKAGES = {
   chatgpt:  { needs: WORKFLOW_NEEDS, examples: true, copies: REFERENCES, embeds: [], scripts: [] },
-  claude:   { needs: [], examples: true,                // 沒有 api-workflow.py；合成資料給 validate_inputs.py 當預設輸入
+  claude:   { needs: WORKFLOW_NEEDS, examples: true,
               copies: SKILL_FOLDER_REFERENCES, embeds: [], scripts: SKILL_FOLDER_SCRIPTS },
   deepseek: { needs: WORKFLOW_NEEDS, examples: true, copies: REFERENCES, embeds: [SYSTEM_PROMPT_EMBED, SKILL_MD_EMBED], scripts: [] },
   gemini:   { needs: WORKFLOW_NEEDS, examples: true,    // api-workflow.py 照 ADR 0002 讀母本；技能資料夾照 Claude 的寫法單獨運作

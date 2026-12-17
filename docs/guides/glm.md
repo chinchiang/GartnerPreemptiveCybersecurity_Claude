@@ -55,7 +55,7 @@ Markdown 報告 + JSON。縮短版合成範例與 Claude 教學第 5 節相同�
 | 承載方式 | 需要 | 資料流向 |
 |---|---|---|
 | Claude Code + GLM 後端 | Claude Code；GLM Coding Plan token（環境變數 `ANTHROPIC_AUTH_TOKEN`） | 資料送至 Z.ai（api.z.ai） |
-| API 腳本 | `GLM_API_KEY`；`pip install openai`（或 `anthropic`） | 資料送至 Z.ai 或 BigModel |
+| API 腳本 | `GLM_API_KEY`；依下方鎖定檔安裝 | 資料送至 Z.ai 或 BigModel |
 | 聊天應用 | chat.z.ai／智譜清言帳號 | 資料上傳至 Z.ai／智譜 |
 
 **治理考量**：Z.ai 與 BigModel 由中國大陸公司營運。企業使用者需依組織的資料出境、資料分類與供應商評估政策，決定是否可將資產清冊、弱點、身分資料送出；示範請只用合成資料。
@@ -83,7 +83,7 @@ claude
 ### C. API 腳本
 
 ```bash
-pip install -r skills/glm/requirements.txt
+pip install --require-hashes --only-binary=:all: -r skills/glm/requirements.txt
 python3 skills/glm/api-workflow.py --dry-run
 export GLM_API_KEY=...                                      # 勿寫入檔案
 export GLM_BASE_URL=https://api.z.ai/api/paas/v4            # 以官方文件確認；中國大陸改 open.bigmodel.cn

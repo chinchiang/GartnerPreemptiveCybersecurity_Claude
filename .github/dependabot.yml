@@ -22,8 +22,8 @@ updates:
     directory: /.github/model-acceptance
     schedule:
       interval: monthly
-    # 只重編鎖定檔（.txt），不改 .in：.in 的套件行必須與使用者的 skills/<平臺>/requirements.txt 逐字相同
-    # （tests/python/test_model_acceptance_locks.py 守住）。預設策略會把 .in 的下限改成新版（#330–#332 因此紅燈）。
+    # 只重編鎖定檔，保留 .in 的版本範圍。更新後執行 npm run build 同步使用者版本與下載包。
+    # tests/python/test_model_acceptance_locks.py 比對兩份鎖定檔。
     versioning-strategy: lockfile-only
     commit-message:
       prefix: 'ci'

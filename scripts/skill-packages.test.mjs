@@ -39,6 +39,7 @@ const repo = [
   'examples/synthetic-org/assets.csv',
   'examples/synthetic-org/scope.json',
   'skills/claude/preemptive-exposure-analysis/SKILL.md',
+  'skills/claude/api-workflow.py',
   'skills/chatgpt/api-workflow.py',
   'skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py',
   'skills/deepseek/api-workflow.py',
@@ -108,12 +109,21 @@ test('Gemini 技能包：技能資料夾（單獨安裝用）加上 api-workflow
   ]);
 });
 
-test('Claude 技能包不帶母本但附合成資料；shared 只放母本本身', () => {
+test('Claude 技能包帶母本及合成資料；shared 只放母本本身', () => {
   assert.deepEqual(paths(packageFiles('claude', repo)), [
     'examples/synthetic-org/assets.csv',
     'examples/synthetic-org/scope.json',
+    'skills/claude/api-workflow.py',
     'skills/claude/preemptive-exposure-analysis/SKILL.md',
-    'skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py'
+    'skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py',
+    'skills/shared/analysis_workflow.py',
+    'skills/shared/core-prompt.md',
+    'skills/shared/data-policy.json',
+    'skills/shared/data_protection.py',
+    'skills/shared/input-schema.json',
+    'skills/shared/output-schema.json',
+    'skills/shared/scoring-rules.json',
+    'skills/shared/usage_ledger.py'
   ]);
   assert.deepEqual(paths(packageFiles('shared', repo)), [
     'skills/shared/analysis_workflow.py',
@@ -129,8 +139,8 @@ test('Claude 技能包不帶母本但附合成資料；shared 只放母本本身
   ]);
 });
 
-// 五支 api-workflow.py 執行時讀取 core-prompt.md 與 output-schema.json，預設輸入是 examples/synthetic-org/
-for (const platform of ['chatgpt', 'deepseek', 'gemini', 'glm', 'grok']) {
+// 六支 api-workflow.py 執行時讀取 core-prompt.md 與 output-schema.json，預設輸入是 examples/synthetic-org/
+for (const platform of ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok']) {
   test(`${platform} 技能包帶齊 api-workflow.py 執行時讀取的母本與合成資料`, () => {
     const got = paths(packageFiles(platform, repo));
     for (const p of [`skills/${platform}/api-workflow.py`, 'skills/shared/core-prompt.md', 'skills/shared/output-schema.json',
@@ -378,12 +388,11 @@ test('SKILL.md 的「## 核心指令」標題與 ```text 區塊之間夾了文�
   assert.throws(() => generatedFiles(textBetween), { message: /skills\/deepseek\/preemptive-exposure-analysis\/SKILL\.md.*## 核心指令/ });
 });
 
-test('改用分析工作流程核心的平臺（五個有 api-workflow.py 的平臺）另外帶上核心與它讀取的 input-schema.json', () => {
-  for (const platform of ['chatgpt', 'deepseek', 'gemini', 'glm', 'grok']) {
+test('改用分析工作流程核心的平臺（六個有 api-workflow.py 的平臺）另外帶上核心與它讀取的 input-schema.json', () => {
+  for (const platform of ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok']) {
     const got = paths(packageFiles(platform, repo));
     for (const p of ['skills/shared/analysis_workflow.py', 'skills/shared/input-schema.json']) assert.ok(got.includes(p), `${platform} 技能包缺少 ${p}`);
   }
-  assert.ok(!paths(packageFiles('claude', repo)).includes('skills/shared/analysis_workflow.py'), 'claude 用技能內 scripts/ 的核心複本，不帶母本');
 });
 
 test('核心提示詞母本的規則說明行換成由 scope 定義產生的說明，其餘內容不變', () => {

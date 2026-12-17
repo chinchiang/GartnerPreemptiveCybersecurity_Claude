@@ -23,13 +23,14 @@ from fake_sdk import ROOT, VALID_JSON, load_platform_script  # noqa: E402
 
 # 各平臺要測的 SDK（import 名稱）
 SDK_MODULES = {
+    "claude": ["anthropic", "httpx2"],
     "chatgpt": ["openai"],
     "deepseek": ["openai"],
     "gemini": ["google.genai", "openai"],
     "glm": ["openai", "anthropic"],
     "grok": ["xai_sdk", "openai"],
 }
-API_KEYS = ["OPENAI_API_KEY", "XAI_API_KEY", "GLM_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY"]
+API_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY", "GLM_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY"]
 TRUNCATED_REPORT = "# 報告寫到一半"
 
 
@@ -62,7 +63,7 @@ def responses():
 
 
 def anthropic_messages():
-    """Anthropic Messages（GLM --anthropic-compatible）。"""
+    """Anthropic Messages（Claude 及 GLM --anthropic-compatible）。"""
     from anthropic.types import Message, TextBlock
     import anthropic.resources.messages as messages
 
@@ -99,6 +100,7 @@ def genai_interactions():
 
 # 各平臺的 API 路徑：(說明, adapter 類別名稱, 額外參數, 回覆的建立方式)
 PATHS = {
+    "claude": [("Messages", "ClaudeAdapter", [], anthropic_messages)],
     "chatgpt": [("Responses", "ChatGptAdapter", [], responses)],
     "deepseek": [("Chat Completions", "DeepSeekAdapter", [], chat_completions)],
     "gemini": [("interactions", "GeminiAdapter", [], genai_interactions),
@@ -154,6 +156,27 @@ def check_path(platform, adapter_name, extra, build):
         module.analysis_workflow.run_conversation(adapter, args, "合成", "合成", "json")
         if calls.call_count != 2:
             problems.append("正式模式應只呼叫兩次")
+    if platform == "claude":
+        # 在 HTTP 傳輸層模擬重新導向和暫時性失敗，連 SDK 內部的重送都要算。
+        import httpx2
+        for status in (307, 503):
+            urls = []
+
+            def respond(request):
+                urls.append(str(request.url))
+                return httpx2.Response(status, headers={"Location": "https://invalid.example/"}, json={})
+
+            with mock.patch.object(httpx2.HTTPTransport, "handle_request", side_effect=respond), \
+                    mock.patch.dict(os.environ, ANTHROPIC_API_KEY="test-key"):
+                try:
+                    adapter.send([{"role": "system", "content": "測試"}, {"role": "user", "content": "測試"}],
+                                 "report", args, False)
+                except Exception:
+                    pass
+                else:
+                    problems.append(f"HTTP {status} 未中止")
+            if urls != ["https://api.anthropic.com/v1/messages"]:
+                problems.append(f"HTTP {status} 端點或呼叫次數不符：{urls}")
     return problems
 
 

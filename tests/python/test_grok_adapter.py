@@ -123,7 +123,7 @@ class GrokAdapterTest(unittest.TestCase):
                     code, out, err = self.run_main(*extra)
                 self.assertEqual(code, 1)
                 self.assertIn(f"未安裝 {module}", err)
-                self.assertIn("pip install -r skills/grok/requirements.txt", err)
+                self.assertIn("pip install --require-hashes --only-binary=:all: -r skills/grok/requirements.txt", err)
 
     def test_json_parse_failure_exits_4_and_keeps_raw_reply(self):
         modules, record = fake_xai_sdk(["# 報告", "抱歉，這次無法輸出 JSON。"])

@@ -1,5 +1,8 @@
 """正式 API 腳本的單機用量帳本。資料庫路徑與服務身分由執行環境提供。"""
 from contextlib import closing, contextmanager
+import base64
+import stat
+import subprocess
 import json
 import os
 from pathlib import Path
@@ -25,6 +28,10 @@ def load_policy(provider, args):
     if not raw and args.dry_run:
         return None
     p = json.loads(raw or "{}")
+    if not isinstance(p, dict) or type(p.get("require_signed_approval", False)) is not bool:
+        raise ValueError("簽章政策不合格")
+    if p.get("require_signed_approval") and not os.environ.get("APPROVAL_PUBLIC_KEY"):
+        raise ValueError("須先設定核准公鑰")
     if not _label(p.get("version")) or not _label(p.get("organization")):
         raise ValueError("用量政策不合格")
     for key in ("service_minute", "org_minute", "global_minute", "service_day", "concurrent",
@@ -42,11 +49,33 @@ def load_policy(provider, args):
     return dict(policy=p, rate=rate, hold=hold, cap=cap)
 
 
-def _connect():
+def _ledger_path():
     path = Path(os.environ["USAGE_DB"])
-    if not path.is_absolute():
-        raise ValueError("帳本須使用絕對路徑")
-    return sqlite3.connect(path, timeout=5, isolation_level=None)
+    if not path.is_absolute() or path.resolve() != path or path.is_symlink():
+        raise ValueError("帳本須使用無連結的絕對路徑")
+    parent = path.parent.stat()
+    if os.name == "posix" and (parent.st_uid != os.geteuid() or parent.st_mode & 0o077):
+        raise ValueError("帳本須放在服務帳號專用目錄")
+    for candidate in (path, *(Path(str(path) + s) for s in ("-journal", "-wal", "-shm"))):
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or os.name == "posix" and (info.st_uid != os.geteuid() or info.st_mode & 0o077)):
+            raise ValueError("帳本或附屬檔案權限不合格")
+    return path
+
+
+def _connect():
+    path = _ledger_path()
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        _ledger_path()
+    db = sqlite3.connect(path, timeout=5, isolation_level=None)
+    db.execute("PRAGMA trusted_schema=OFF")
+    return db
 
 
 def retention():
@@ -60,12 +89,35 @@ def retention():
 def audit(event, amount=None):
     actor = hashlib.sha256(os.environ.get("SERVICE_SUBJECT", "").encode()).hexdigest()
     now = time.time_ns() // 1000000
-    line = json.dumps(dict(event=event, actor=actor, at=now, amount=amount))
-    print(line, file=sys.stderr)
+    item = dict(event=event, actor=actor, at=now, amount=amount)
     if "USAGE_DB" in os.environ:
         with closing(_connect()) as db:
             db.execute("CREATE TABLE IF NOT EXISTS audit(at INTEGER, entry TEXT)")
-            db.execute("INSERT INTO audit VALUES(?,?)", (now, line))
+            db.execute("BEGIN IMMEDIATE")
+            now = time.time_ns() // 1000000
+            item["at"] = now
+            prev = db.execute("SELECT entry FROM audit ORDER BY rowid DESC LIMIT 1").fetchone()
+            item["previous"] = hashlib.sha256(prev[0].encode()).hexdigest() if prev else None
+            db.execute("INSERT INTO audit VALUES(?,?)", (now, json.dumps(item)))
+            db.commit()
+    if "previous" in item:
+        item["checkpoint"] = hashlib.sha256(json.dumps(item).encode()).hexdigest()
+    print(json.dumps(item), file=sys.stderr)
+
+
+def verify_audit(db, expected_head=None):
+    """用獨立保管的整體摘要檢查仍在保存期內的連續紀錄。"""
+    head = None
+    digest = hashlib.sha256()
+    for at, line in db.execute("SELECT at, entry FROM audit ORDER BY rowid"):
+        entry = json.loads(line)
+        if entry["at"] != at or ("previous" in entry and head is not None and entry["previous"] != head):
+            raise ValueError("稽核紀錄不一致")
+        head = hashlib.sha256(line.encode()).hexdigest()
+        digest.update(bytes.fromhex(head))
+    if not head or (expected_head is not None and digest.hexdigest() != expected_head):
+        raise ValueError("稽核整體摘要不符")
+    return digest.hexdigest()
 
 
 def policy_event(policy):
@@ -87,6 +139,9 @@ def _root():
     root = Path(os.environ["MANAGED_REPORT_DIR"])
     if not root.is_absolute() or root.resolve() != root or not root.is_dir() or root == root.parent:
         raise ValueError("受管目錄不合格")
+    info = root.stat()
+    if os.name == "posix" and (info.st_uid != os.geteuid() or info.st_mode & 0o022):
+        raise ValueError("受管目錄只允許服務帳號寫入")
     return root
 
 
@@ -100,9 +155,10 @@ def maintain(input_dir=None, *, preview=False):
         if root:
             raise ValueError("受管目錄需要帳本")
         return
+    ledger = _ledger_path()
+    if (input_dir and input_dir.resolve() in ledger.parents) or (root and root in ledger.parents):
+        raise ValueError("帳本不可放在輸入或受管目錄")
     if preview:
-        if not Path(os.environ["USAGE_DB"]).is_absolute():
-            raise ValueError("帳本須使用絕對路徑")
         return
     now = time.time_ns() // 1000000
     deleted = 0
@@ -119,7 +175,7 @@ def maintain(input_dir=None, *, preview=False):
                     if not re.fullmatch(r"[a-f0-9]{32}", key):
                         continue
                     path = root / (key + ".json")
-                    if path.is_symlink() or not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+                    if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 8 * 1024 * 1024:
                         continue
                     if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
                         continue
@@ -156,9 +212,43 @@ def publish_managed(payload):
     return path
 
 
+def _approval():
+    raw = os.environ["TRANSFER_APPROVAL"]
+    key = os.environ.get("APPROVAL_PUBLIC_KEY")
+    signature = os.environ.get("APPROVAL_SIGNATURE")
+    if key is not None or signature is not None:
+        if not key or not signature:
+            raise ValueError("缺少核准簽章或公鑰")
+        der = base64.b64decode(key, validate=True)
+        sig = base64.b64decode(signature, validate=True)
+        if len(der) != 44 or not der.startswith(bytes.fromhex("302a300506032b6570032100")) or len(sig) != 64:
+            raise ValueError("核准金鑰或簽章格式不符")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "public.der").write_bytes(der)
+            (root / "signature").write_bytes(sig)
+            (root / "approval").write_bytes(raw.encode())
+            try:
+                subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+                                "-inkey", "public.der", "-sigfile", "signature", "-in", "approval"],
+                               cwd=root, capture_output=True, check=True, timeout=5)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ValueError("核准簽章驗證失敗") from exc
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(pairs) != len(obj):
+            raise ValueError("核准欄位重複")
+        return obj
+
+    return json.loads(raw, object_pairs_hook=unique)
+
+
 def _reserve(db, plan, request_hash, now):
     p, rate = plan["policy"], plan["rate"]
-    a = json.loads(os.environ["TRANSFER_APPROVAL"])
+    if p.get("require_signed_approval") and not os.environ.get("APPROVAL_PUBLIC_KEY"):
+        raise ValueError("缺少核准公鑰")
+    a = _approval()
     subject = os.environ["SERVICE_SUBJECT"]
     if not (isinstance(a, dict) and len(a) == 10 and _label(subject) and a["subject"] == subject
             and _label(a["approved_by"]) and a["approved_by"] != subject
@@ -249,4 +339,12 @@ def check_size(args, messages):
 
 
 if __name__ == "__main__":
-    maintain()
+    if (sys.argv[1:] == ["--audit-digest"] or
+            len(sys.argv) == 3 and sys.argv[1] == "--verify-audit"):
+        with closing(sqlite3.connect(_ledger_path().as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            print(verify_audit(db, sys.argv[2] if len(sys.argv) == 3 else None))
+    elif len(sys.argv) == 1:
+        maintain()
+    else:
+        raise SystemExit("用法：usage_ledger.py [--audit-digest | --verify-audit SHA256]")

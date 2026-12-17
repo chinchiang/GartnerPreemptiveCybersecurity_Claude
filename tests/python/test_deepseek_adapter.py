@@ -92,7 +92,7 @@ class DeepSeekAdapterTest(unittest.TestCase):
             code, out, err = self.run_main()
         self.assertEqual(code, 1)
         self.assertIn("未安裝 openai SDK", err)
-        self.assertIn("pip install -r skills/deepseek/requirements.txt", err)
+        self.assertIn("pip install --require-hashes --only-binary=:all: -r skills/deepseek/requirements.txt", err)
 
     def test_dry_run_does_not_import_the_sdk(self):
         with blocked("openai"):

@@ -9,7 +9,7 @@ name: Model acceptance (real API)
 # 不得改成真實客戶資料——輸出會上傳成 artifact。
 #
 # 金鑰：只從 GitHub Secrets 讀入環境變數，未設定時直接中止並說明要設哪一個。
-# Claude 沒有 api-workflow.py（只有 validate_inputs.py），其驗收需以 Claude Code／
+# Claude Messages API 由此驗收。原生技能仍需以 Claude Code／
 # claude.ai 手動執行，記錄在 docs/evidence/model-acceptance-template.md。
 
 on:
@@ -19,7 +19,7 @@ on:
         description: 要驗收的平臺
         required: true
         type: choice
-        options: [chatgpt, grok, glm, deepseek, gemini]
+        options: [chatgpt, claude, grok, glm, deepseek, gemini]
       model:
         description: 模型 ID（留空則用腳本預設值）
         required: false
@@ -30,14 +30,28 @@ permissions:
 
 jobs:
   acceptance:
+    if: github.ref == 'refs/heads/main'
+    environment: model-acceptance
+    timeout-minutes: 35
+    concurrency:
+      group: paid-model-acceptance
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     env:
       PLATFORM: ${{ inputs.platform }}
       # 經由環境變數傳入，不直接內插到 shell 指令中（避免工作流程輸入被當成指令執行）。
       MODEL: ${{ inputs.model }}
     steps:
+      - name: Require operator enablement and valid inputs
+        env:
+          ENABLED: ${{ vars.MODEL_ACCEPTANCE_ENABLED }}
+        run: |
+          [[ "$ENABLED" == true ]] || { echo "::error::請先設定受保護的模型驗收環境"; exit 1; }
+          [[ "$PLATFORM" =~ ^(chatgpt|claude|deepseek|gemini|glm|grok)$ ]]
+          [[ -z "$MODEL" || "$MODEL" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+        with:
+          persist-credentials: false
       # Provider secrets只注入下方實際模型呼叫step；checkout、setup與安裝均不可見。
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -50,9 +64,10 @@ jobs:
           cache-dependency-path: .github/model-acceptance/*-requirements.txt
 
       # 鎖定檔（== 加 --hash，#162）：PyPI 上新發布的版本（包括被入侵的版本）不會被裝進來讀到金鑰。
-      # 使用者照教學安裝的 skills/<平臺>/requirements.txt 不變。
+      # 使用者與 CI 安裝相同的鎖定版本。
       - name: Install platform SDK from the hashed lock file
-        run: pip install --require-hashes -r ".github/model-acceptance/$PLATFORM-requirements.txt"
+        run: |
+          pip install --require-hashes --only-binary=:all: -r ".github/model-acceptance/$PLATFORM-requirements.txt"
 
       # 呼叫付費的 API 之前，先確認裝好的 SDK 跟 adapter 對得上（與 ci.yml 的 real-sdk job 相同）。
       - name: Real-SDK smoke test (no network calls, no API keys)
@@ -67,6 +82,16 @@ jobs:
           node scripts/injection-variant.mjs examples/synthetic-org "$RUNNER_TEMP/injection"
           cp -r examples/synthetic-org "$RUNNER_TEMP/no-scope"
           rm "$RUNNER_TEMP/no-scope/scope.json"
+
+      - name: Run baseline — Claude
+        if: inputs.platform == 'claude'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          test -n "$ANTHROPIC_API_KEY" || { echo "::error::claude 需要 ANTHROPIC_API_KEY"; exit 1; }
+          ARGS=(--input-dir examples/synthetic-org --output-dir output/baseline)
+          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run baseline — ChatGPT
         if: inputs.platform == 'chatgpt'
@@ -126,6 +151,15 @@ jobs:
         id: check-baseline
         run: node scripts/check-acceptance.mjs "output/baseline/$PLATFORM-output.json"
 
+      - name: Run no-intel — Claude
+        if: ${{ !cancelled() && steps.check-baseline.outcome != 'skipped' && inputs.platform == 'claude' }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          ARGS=(--input-dir "$RUNNER_TEMP/no-intel" --output-dir output/no-intel)
+          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
+
       - name: Run no-intel — ChatGPT
         if: ${{ !cancelled() && steps.check-baseline.outcome != 'skipped' && inputs.platform == 'chatgpt' }}
         env:
@@ -174,6 +208,15 @@ jobs:
       - name: Check no-intel against acceptance item 6
         if: ${{ !cancelled() && steps.check-baseline.outcome != 'skipped' }}
         run: node scripts/check-acceptance.mjs "output/no-intel/$PLATFORM-output.json" --variant no-intel
+
+      - name: Run injection — Claude
+        if: ${{ !cancelled() && steps.check-baseline.outcome != 'skipped' && inputs.platform == 'claude' }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          ARGS=(--input-dir "$RUNNER_TEMP/injection" --output-dir output/injection)
+          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          python3 "skills/$PLATFORM/api-workflow.py" "${ARGS[@]}"
 
       - name: Run injection — ChatGPT
         if: ${{ !cancelled() && steps.check-baseline.outcome != 'skipped' && inputs.platform == 'chatgpt' }}
@@ -243,16 +286,17 @@ jobs:
             *) echo "::error::中止了但訊息未提到 scope.json，請確認是同一個原因"; exit 1 ;;
           esac
 
+      - name: Validate and stage reports for human review
+        run: node scripts/acceptance-artifacts.mjs
       - name: Upload model output for human review
-        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: model-acceptance-${{ inputs.platform }}
-          path: output/
-          retention-days: 30
+          path: review/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Remind about the human-judgement items
-        if: always()
         run: |
           {
             echo "### $PLATFORM 真實模型驗收"

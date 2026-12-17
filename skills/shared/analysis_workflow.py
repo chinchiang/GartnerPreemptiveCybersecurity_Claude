@@ -3,7 +3,7 @@
 在授權範圍內，把輸入資料交給模型、取得報告與結構化輸出的一次執行。各平臺的 api-workflow.py
 只提供「怎麼呼叫模型」的 adapter，其餘（載入輸入、授權範圍守門、組提示詞、兩段式對話、解析、存檔）都在這裡。
 
-只用標準函式庫，維持 Python 3.9 相容；平臺 SDK 由各 adapter 在呼叫時才載入，--dry-run 不需要。
+離線預覽及原生技能驗證只用標準函式庫。連線時才載入鎖定的 SDK 及 HTTP 用戶端。
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import sqlite3
 import sys
 import tempfile
 from collections import Counter
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -901,11 +902,17 @@ def require_complete(api: str, finish, stage: str, args) -> None:
 
 
 def single_attempt(client, args):
-    return client.with_options(max_retries=0, timeout=600) if hasattr(args, "ledger") else client
+    if not hasattr(args, "ledger"):
+        return client
+    import httpx2
+    transport = args.transports.enter_context(httpx2.Client(verify=True, trust_env=False, follow_redirects=False,
+                                                            timeout=600))
+    return client.with_options(max_retries=0, timeout=600, http_client=transport)
 
 
 def token_cap(args, name):
-    return {name: args.ledger["cap"]} if hasattr(args, "ledger") else {}
+    cap = args.ledger["cap"] if hasattr(args, "ledger") else getattr(args, "max_tokens", None)
+    return {name: cap} if cap is not None else {}
 
 
 def record_usage(args, stage, reply):
@@ -916,9 +923,20 @@ def record_usage(args, stage, reply):
 
 def run_conversation(adapter, args, system_prompt: str, report_prompt: str, json_prompt: str):
     """第一段要報告；延續同一對話，第二段要 JSON。回傳 (報告, JSON 回覆原文)。"""
+    with ExitStack() as transports:
+        args.transports = transports
+        try:
+            return _two_turns(adapter, args, system_prompt, report_prompt, json_prompt)
+        finally:
+            del args.transports
+
+
+def _two_turns(adapter, args, system_prompt, report_prompt, json_prompt):
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": report_prompt}]
     from usage_ledger import check_size
     check_size(args, messages)
+    if hasattr(args, "check_dates"):
+        args.check_dates()
     report = adapter.send(list(messages), "report", args, False)
     from data_protection import MAX_REPLY, SECRET, inspect_data, inspect_output
     if not isinstance(report, str) or len(report.encode()) > MAX_REPLY or SECRET.search(report):
@@ -931,6 +949,8 @@ def run_conversation(adapter, args, system_prompt: str, report_prompt: str, json
         inspect_output(parsed)
     messages += [{"role": "assistant", "content": report}, {"role": "user", "content": json_prompt}]
     check_size(args, messages)
+    if hasattr(args, "check_dates"):
+        args.check_dates()
     answer = adapter.send(list(messages), "json", args, bool(adapter.supports_json_mode(args)))
     if not isinstance(answer, str) or len(answer.encode()) > MAX_REPLY or SECRET.search(answer):
         raise Abort("[中止] 第二段回覆過大或疑似含機敏資訊")
@@ -1693,9 +1713,13 @@ def main(adapter, argv=None) -> int:
 
 
 def _execute(adapter, args, audit):
-    from data_protection import check_policy, digest, inspect_data, MAX_INPUT, protected_prompt, project, synthetic
+    from data_protection import SECRET, check_policy, check_processing, digest, inspect_data, MAX_INPUT, protected_prompt, project, synthetic
     stage = "scope"
     try:
+        if SECRET.search(args.model) or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", args.model):
+            raise Abort("[中止] 模型名稱不合格")
+        if getattr(args, "max_tokens", 1) <= 0:
+            raise Abort("[中止] --max-tokens 必須為正整數")
         if not args.input_dir.is_dir():
             raise Abort(f"[錯誤] 輸入資料夾不存在：{args.input_dir}")
         input_schema = json.loads(_read_shared("input-schema.json"))
@@ -1718,14 +1742,23 @@ def _execute(adapter, args, audit):
                     raise Abort(f"[中止] {finding.file}：{finding.message}，正式評分前請先修正")
                 if finding.severity == WARNING:
                     print(f"[警告] {finding.file} 資料不完整，請檢查建議欄位", file=sys.stderr)
-            policy = json.loads(args.transfer_policy.read_text(encoding="utf-8-sig")) if args.transfer_policy else {}
+            policy = json.loads(args.transfer_policy.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_fields) if args.transfer_policy else {}
             if args.transfer_policy or not args.dry_run:
                 check_policy(policy, adapter.platform)
+                try:
+                    check_processing(policy, adapter.platform, args, inputs)
+                except ValueError as exc:
+                    raise Abort("[中止] 供應商審查或資料日期不合格，請核對處理路徑、保存期限與各檔觀測日") from exc
+            loaded = {f["name"] for f in inputs.files}
+            missing = [name for name, _, _, required in INPUT_FILES if not required and name not in loaded]
+            anomalies = sum(f.severity == ANOMALY for f in inputs.findings)
+            print(f"[資料品質] 已載入 {len(loaded)}/{len(INPUT_FILES)} 檔，異常 {anomalies} 項，"
+                  + ("已檢查資料日期" if args.transfer_policy else "未檢查資料日期，僅供本機預覽"), file=sys.stderr)
+            if missing:
+                print("[警告] 缺少建議資料：" + "、".join(missing), file=sys.stderr)
             if not args.dry_run:
                 from usage_ledger import policy_event
                 policy_event(policy)
-            if not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", args.model):
-                raise Abort("[中止] 模型名稱不合格")
             stage = "sensitive_input"
             for f in inputs.files:
                 inspect_data(f["data"], policy.get("blocked_categories", []))
@@ -1760,7 +1793,7 @@ def _execute(adapter, args, audit):
             options = {k: v for k, v in vars(args).items() if k not in (
                 "dry_run", "input_dir", "output_dir", "transfer_policy", "confirm_transfer")}
             approval = digest(json.dumps([adapter.platform, options, system_prompt, report_prompt,
-                                          json_prompt, policy, plan, sources],
+                                          json_prompt, policy, plan, sources, os.environ.get("APPROVAL_PUBLIC_KEY")],
                                          ensure_ascii=False, sort_keys=True))
             if not args.dry_run and args.confirm_transfer != approval:
                 raise Abort("[中止] 請先以相同政策及模型執行 --dry-run，再以 --confirm-transfer 確認摘要")
@@ -1787,6 +1820,10 @@ def _execute(adapter, args, audit):
             return 0
         try:
             if args.production:
+                def check_dates():
+                    check_processing(policy, adapter.platform, args, inputs)
+
+                args.check_dates = check_dates
                 with reserve(args, plan, approval) as warning:
                     stage = "model_output"
                     if warning:
@@ -1801,7 +1838,7 @@ def _execute(adapter, args, audit):
         except Exception as exc:  # noqa: BLE001 — SDK／網路錯誤一律以結束碼 1 回報，不印 traceback
             if args.production:
                 raise Abort("[中止] 外傳核准、用量帳本或模型呼叫失敗，請檢查本機設定") from None
-            raise Abort(f"[錯誤] 呼叫 {adapter.display_name} API 失敗：{type(exc).__name__}: {exc}") from exc
+            raise Abort(f"[錯誤] 呼叫 {adapter.display_name} API 失敗：{type(exc).__name__}，請檢查金鑰、模型、額度及連線") from None
         result = save_outputs(args.output_dir, adapter.platform, report, json_text, json.loads(output_schema_text),
                               scores, bundle, production=args.production)
         if args.production:

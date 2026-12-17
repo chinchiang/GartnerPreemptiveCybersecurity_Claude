@@ -1,6 +1,6 @@
 """真實模型驗收與 CI real-sdk job 用的鎖定檔（#162）：.github/model-acceptance/<平臺>-requirements.{in,txt}。
 
-.in 是 pip-compile 的輸入，套件行與使用者面向的 skills/<平臺>/requirements.txt 相同（dependabot 只動 .github/ 底下）；
+.in 是 pip-compile 的輸入。技能包直接使用 CI 鎖定檔的複本。
 .txt 由 pip-compile --generate-hashes 在 Python 3.12 下產生：每個套件都是 == 加 --hash，檔頭寫明 Python 3.12
 （dependabot 依檔頭選 Python 版本重新編譯，要和 model-acceptance.yml 一致）。
 """
@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK_DIR = ROOT / ".github" / "model-acceptance"
-PLATFORMS = ["chatgpt", "deepseek", "gemini", "glm", "grok"]
+PLATFORMS = ["chatgpt", "claude", "deepseek", "gemini", "glm", "grok"]
 
 
 def requirement_lines(path):
@@ -35,11 +35,11 @@ def pinned(lock_text):
 
 
 class ModelAcceptanceLockTest(unittest.TestCase):
-    def test_input_lists_the_same_requirements_as_the_user_facing_file(self):
+    def test_user_lock_matches_ci_byte_for_byte(self):
         for platform in PLATFORMS:
             with self.subTest(platform=platform):
-                self.assertEqual(requirement_lines(LOCK_DIR / f"{platform}-requirements.in"),
-                                 requirement_lines(ROOT / "skills" / platform / "requirements.txt"))
+                self.assertEqual((LOCK_DIR / f"{platform}-requirements.txt").read_bytes(),
+                                 (ROOT / "skills" / platform / "requirements.txt").read_bytes())
 
     def test_lock_is_compiled_for_python_3_12_with_hashes(self):
         for platform in PLATFORMS:

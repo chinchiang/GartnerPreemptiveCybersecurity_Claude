@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "d8076228be06",
+ "contentHash": "8cc0a348ab81",
  "research": [
   {
    "id": "00-method",
@@ -94,7 +94,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/chatgpt/api-workflow.py",
    "platform": "chatgpt",
-   "bytes": 7188
+   "bytes": 7401
   },
   {
    "path": "skills/chatgpt/custom-gpt-instructions.md",
@@ -139,12 +139,17 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/chatgpt/requirements.txt",
    "platform": "chatgpt",
-   "bytes": 12
+   "bytes": 23744
   },
   {
    "path": "skills/claude/README.md",
    "platform": "claude",
-   "bytes": 3874
+   "bytes": 5550
+  },
+  {
+   "path": "skills/claude/api-workflow.py",
+   "platform": "claude",
+   "bytes": 3104
   },
   {
    "path": "skills/claude/preemptive-exposure-analysis/SKILL.md",
@@ -179,12 +184,17 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "claude",
-   "bytes": 108790
+   "bytes": 110889
   },
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py",
    "platform": "claude",
    "bytes": 7351
+  },
+  {
+   "path": "skills/claude/requirements.txt",
+   "platform": "claude",
+   "bytes": 24261
   },
   {
    "path": "skills/deepseek/README.md",
@@ -194,7 +204,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/deepseek/api-workflow.py",
    "platform": "deepseek",
-   "bytes": 7055
+   "bytes": 7092
   },
   {
    "path": "skills/deepseek/preemptive-exposure-analysis/SKILL.md",
@@ -229,7 +239,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/deepseek/requirements.txt",
    "platform": "deepseek",
-   "bytes": 12
+   "bytes": 23747
   },
   {
    "path": "skills/deepseek/system-prompt.md",
@@ -244,7 +254,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/api-workflow.py",
    "platform": "gemini",
-   "bytes": 17042
+   "bytes": 17233
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/SKILL.md",
@@ -279,7 +289,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "gemini",
-   "bytes": 108790
+   "bytes": 110889
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/validate_inputs.py",
@@ -289,7 +299,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/requirements.txt",
    "platform": "gemini",
-   "bytes": 73
+   "bytes": 67670
   },
   {
    "path": "skills/glm/README.md",
@@ -299,7 +309,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/glm/api-workflow.py",
    "platform": "glm",
-   "bytes": 8994
+   "bytes": 9068
   },
   {
    "path": "skills/glm/claude-code-settings.example.json",
@@ -339,7 +349,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/glm/requirements.txt",
    "platform": "glm",
-   "bytes": 28
+   "bytes": 24550
   },
   {
    "path": "skills/glm/system-prompt.md",
@@ -354,12 +364,12 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/grok/api-workflow.py",
    "platform": "grok",
-   "bytes": 8664
+   "bytes": 8914
   },
   {
    "path": "skills/grok/requirements.txt",
    "platform": "grok",
-   "bytes": 87
+   "bytes": 108501
   },
   {
    "path": "skills/grok/system-prompt.md",
@@ -379,7 +389,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/analysis_workflow.py",
    "platform": "shared",
-   "bytes": 108659
+   "bytes": 110758
   },
   {
    "path": "skills/shared/core-prompt.md",
@@ -394,7 +404,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/data_protection.py",
    "platform": "shared",
-   "bytes": 10549
+   "bytes": 13161
   },
   {
    "path": "skills/shared/input-schema.json",
@@ -424,7 +434,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/usage_ledger.py",
    "platform": "shared",
-   "bytes": 11242
+   "bytes": 16011
   },
   {
    "path": "skills/shared/validate_inputs.py",
@@ -443,47 +453,47 @@ window.BUILD_MANIFEST = {
   "downloads/skills-all-platforms.zip",
   "downloads/synthetic-example-data.zip"
  ],
- "version": "aa8473c20410aa82fd768bed5f5a4f8c153d3d39f09c93aa216de3fbcbcf8dea",
+ "version": "7eccd5cb76affa9f3456e701754392a6bd19283112d145baf1167b3a12d52fb8",
  "packages": [
   {
    "name": "skills-chatgpt.zip",
-   "bytes": 280665,
-   "sha256": "5e4ec05139974637fc92bdf7ef975604f1ec685b3575142f84800535ce039804"
+   "bytes": 320401,
+   "sha256": "b3c7d691c248253d32c7e6e72878862997db769810b8285869843c554d9743d4"
   },
   {
    "name": "skills-claude.zip",
-   "bytes": 185753,
-   "sha256": "0098ea7460e5152b3854be5b0d0ebfa31a85e65cfb14241ee1f9024355bf192f"
+   "bytes": 393716,
+   "sha256": "d911566699df36cd9af8b888b265dcc83c8855ed87278381e101fc6dec4a0001"
   },
   {
    "name": "skills-deepseek.zip",
-   "bytes": 266343,
-   "sha256": "0893b8acd98684d8fb5a2b283488e3b6a640d52ce71f65c2c20805a898b5bbf7"
+   "bytes": 305906,
+   "sha256": "382e36915cd4d05482db4336d2b51414e16a4fda4bcead539a664796a575b39a"
   },
   {
    "name": "skills-gemini.zip",
-   "bytes": 368217,
-   "sha256": "ee6d3a04f34a30643e0f61fa3c1c0bd8a308a6a97e598dc80f80c6526cb67548"
+   "bytes": 453895,
+   "sha256": "55eaecc985914ca336fb40819670303bce26d259290333182c7754c120fec18d"
   },
   {
    "name": "skills-glm.zip",
-   "bytes": 268237,
-   "sha256": "c6971d2416b238a1d666a741389a1b8eee7a2d9bc37d0f5539cf4f705a8e1350"
+   "bytes": 308624,
+   "sha256": "da09ce10a96840d25c3182c01e7d89a80a5086e2b63a904354f0392096c1211c"
   },
   {
    "name": "skills-grok.zip",
-   "bytes": 215525,
-   "sha256": "18d5036fe31f77302fe3e202389187400b6bff5f019e518fc5ec350fe070fed5"
+   "bytes": 339980,
+   "sha256": "6d83e2bcf0c9ce9720bed2b0187cd99c0b7ebdf73686d8e8e5795753e52ae9c6"
   },
   {
    "name": "skills-shared.zip",
-   "bytes": 201436,
-   "sha256": "493f672055e951e9e597be67944f283a417d498703990cd524598d699d704cc9"
+   "bytes": 217227,
+   "sha256": "50ac27d84e0070333e5d9b1d95df4fe552b4b69637dcd8154716a4aa979f8cac"
   },
   {
    "name": "skills-all-platforms.zip",
-   "bytes": 840310,
-   "sha256": "31f52ec1f15e9c465c5344d861e53dfffd2ec849d0f706d1a0e56c32c8d6e00b"
+   "bytes": 1138375,
+   "sha256": "dc22f01ec69c6eece631d0721f9b434eef088230fadce9b3e052f8339cd7e689"
   },
   {
    "name": "synthetic-example-data.zip",
