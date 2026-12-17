@@ -92,7 +92,10 @@ class GlmAdapterTest(unittest.TestCase):
         self.assertEqual([m["role"] for m in json_call["messages"]], ["user", "assistant", "user"])
         self.assertEqual(json_call["messages"][1]["content"], "# 報告內容")  # 多個 text block 接成一段
         self.assertIn("GLM API（Anthropic 相容端點）/ glm-5.3 /", json_call["messages"][-1]["content"])  # generated_by
-        self.assertEqual((self.out / "glm-report.md").read_text(encoding="utf-8"), "# 報告內容")
+        markdown = (self.out / "glm-report.md").read_text(encoding="utf-8")
+        self.assertTrue(markdown.startswith("## 管理摘要（本機產生）"))
+        self.assertIn("14 項發現，14 種弱點", markdown)
+        self.assertTrue(markdown.endswith("# 報告內容"))
 
     def test_anthropic_compatible_env_and_flags(self):
         os.environ["GLM_ANTHROPIC_BASE_URL"] = "https://example.invalid/anthropic"

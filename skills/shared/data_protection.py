@@ -214,6 +214,7 @@ def project(bundle, scores):
         if not all(isinstance(k, str) and k.strip() for k in (fid, vid)) or fid in findings or v["asset_id"] not in ids:
             raise ValueError("發現關聯不明確")
         findings[fid] = "F" + str(len(findings) + 1)
+        vid = vid.strip()
         vulns.setdefault(vid, "V" + str(len(vulns) + 1))
         rows.append({"finding_id": findings[fid], "asset_id": ids[v["asset_id"]], "vuln_id": vulns[vid]})
 
@@ -240,7 +241,7 @@ def project(bundle, scores):
     safe = []
     for f in scores["findings"]:
         row = {k: f[k] for k in ("likelihood", "impact", "priority", "score")}
-        row.update(finding_id=findings[f["finding_id"]], asset_id=ids[f["asset_id"]], vuln_id=vulns[f["vuln_id"]],
+        row.update(finding_id=findings[f["finding_id"]], asset_id=ids[f["asset_id"]], vuln_id=vulns[f["vuln_id"].strip()],
                    factors=["本機預先計分，原始依據未外傳"])
         safe.append(row)
     return projected, {"risk_appetite": "balanced", "thresholds": scores["thresholds"], "findings": safe}

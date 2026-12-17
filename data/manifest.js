@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "c7a7b0f01ade",
+ "contentHash": "42b7732439a7",
  "research": [
   {
    "id": "00-method",
@@ -119,7 +119,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/chatgpt/preemptive-exposure-analysis/references/output-schema.json",
    "platform": "chatgpt",
-   "bytes": 11442
+   "bytes": 11824
   },
   {
    "path": "skills/chatgpt/preemptive-exposure-analysis/references/scoring-rules.md",
@@ -129,7 +129,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/chatgpt/preemptive-exposure-analysis/references/task-spec.md",
    "platform": "chatgpt",
-   "bytes": 17183
+   "bytes": 17604
   },
   {
    "path": "skills/chatgpt/project-instructions.md",
@@ -169,7 +169,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/claude/preemptive-exposure-analysis/references/output-schema.json",
    "platform": "claude",
-   "bytes": 11442
+   "bytes": 11824
   },
   {
    "path": "skills/claude/preemptive-exposure-analysis/references/scoring-rules.json",
@@ -184,7 +184,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "claude",
-   "bytes": 142676
+   "bytes": 146472
   },
   {
    "path": "skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py",
@@ -224,7 +224,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/deepseek/preemptive-exposure-analysis/references/output-schema.json",
    "platform": "deepseek",
-   "bytes": 11442
+   "bytes": 11824
   },
   {
    "path": "skills/deepseek/preemptive-exposure-analysis/references/scoring-rules.md",
@@ -234,7 +234,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/deepseek/preemptive-exposure-analysis/references/task-spec.md",
    "platform": "deepseek",
-   "bytes": 17183
+   "bytes": 17604
   },
   {
    "path": "skills/deepseek/requirements.txt",
@@ -254,7 +254,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/api-workflow.py",
    "platform": "gemini",
-   "bytes": 17284
+   "bytes": 17339
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/SKILL.md",
@@ -274,7 +274,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/preemptive-exposure-analysis/references/output-schema.json",
    "platform": "gemini",
-   "bytes": 11442
+   "bytes": 11824
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/references/scoring-rules.json",
@@ -289,7 +289,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/analysis_workflow.py",
    "platform": "gemini",
-   "bytes": 142676
+   "bytes": 146472
   },
   {
    "path": "skills/gemini/preemptive-exposure-analysis/scripts/validate_inputs.py",
@@ -334,7 +334,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/glm/preemptive-exposure-analysis/references/output-schema.json",
    "platform": "glm",
-   "bytes": 11442
+   "bytes": 11824
   },
   {
    "path": "skills/glm/preemptive-exposure-analysis/references/scoring-rules.md",
@@ -344,7 +344,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/glm/preemptive-exposure-analysis/references/task-spec.md",
    "platform": "glm",
-   "bytes": 17183
+   "bytes": 17604
   },
   {
    "path": "skills/glm/requirements.txt",
@@ -389,12 +389,12 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/analysis_workflow.py",
    "platform": "shared",
-   "bytes": 142545
+   "bytes": 146341
   },
   {
    "path": "skills/shared/core-prompt.md",
    "platform": "shared",
-   "bytes": 15061
+   "bytes": 15322
   },
   {
    "path": "skills/shared/data-policy.json",
@@ -404,7 +404,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/data_protection.py",
    "platform": "shared",
-   "bytes": 13161
+   "bytes": 13195
   },
   {
    "path": "skills/shared/input-schema.json",
@@ -414,7 +414,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/output-schema.json",
    "platform": "shared",
-   "bytes": 11442
+   "bytes": 11824
   },
   {
    "path": "skills/shared/scoring-rules.json",
@@ -429,7 +429,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/task-spec.md",
    "platform": "shared",
-   "bytes": 17053
+   "bytes": 17474
   },
   {
    "path": "skills/shared/usage_ledger.py",
@@ -453,47 +453,47 @@ window.BUILD_MANIFEST = {
   "downloads/skills-all-platforms.zip",
   "downloads/synthetic-example-data.zip"
  ],
- "version": "ec8ef8e89626e7376b66612c0125b6a4c35697b614ae3d9608176f111c2158c8",
+ "version": "fc0518dd2da8653f9198bedc08d45a8b64b85e32e27d66eca7a46b54842eb02f",
  "packages": [
   {
    "name": "skills-chatgpt.zip",
-   "bytes": 368956,
-   "sha256": "47c5e8abbb61219426c4dbb42c646989c8cae42912adfa6673e4f13a861f4745"
+   "bytes": 374232,
+   "sha256": "9f1a87355a0e8f1fb2b6507a0d83dd951a69350a1812b2830d5cbf3b0ad8c180"
   },
   {
    "name": "skills-claude.zip",
-   "bytes": 471113,
-   "sha256": "ea492e0476dcbede2e4692c0f79ffb6e7eca82178c4cfee739b318ed5871b132"
+   "bytes": 479764,
+   "sha256": "377fb40c9a9d4e191512154ccc0e1a93a2e02acf3f414e53c53e1a28c9196930"
   },
   {
    "name": "skills-deepseek.zip",
-   "bytes": 355700,
-   "sha256": "8a36dab5d36d30bff16a5e6f30a580edb82ac4659910685ed0d984774a86b648"
+   "bytes": 360976,
+   "sha256": "1c063d3856f7ac9c1dbae3909c93efabab5781089e185d7f22118069482ae082"
   },
   {
    "name": "skills-gemini.zip",
-   "bytes": 531343,
-   "sha256": "a7c515c18d0c5f1b924da96ae287e67778d133ec386f339db18345520492df61"
+   "bytes": 540049,
+   "sha256": "c5cd882d84867c42c522d7149cf8577c96c090d4e22e3c03ba9b93fd838f93a7"
   },
   {
    "name": "skills-glm.zip",
-   "bytes": 358401,
-   "sha256": "9e6cde761e718dc893f01558632ddaab4ee15a08c48103267cbd0f4273423d8a"
+   "bytes": 363677,
+   "sha256": "aa9a6d0e521196a274023b321581465e5283efaf7792e0acba7866acb091b2d4"
   },
   {
    "name": "skills-grok.zip",
-   "bytes": 381195,
-   "sha256": "fd6b243656331335c5709d92c491e64e3fd5a17c0e81b38e8f291bf74fa996c6"
+   "bytes": 385668,
+   "sha256": "eab1c3aa4b98a52beb99e8365ae53deae0c735027d0f3417d2fcbbed1345652e"
   },
   {
    "name": "skills-shared.zip",
-   "bytes": 262818,
-   "sha256": "358a3f601b6fb8c2dd33347cb9ccd93249397204a0294dabc06b365c8f60f1b0"
+   "bytes": 267712,
+   "sha256": "663a314b4910bc55882bde4cbc69bc98d0bdeb07414a158f93c982b47c28ec64"
   },
   {
    "name": "skills-all-platforms.zip",
-   "bytes": 1285141,
-   "sha256": "f914bdbc9b7dbd9b7939af3ee9916433677c599a10574e1e9776844580f6404d"
+   "bytes": 1300855,
+   "sha256": "55fd8c069c201f89be1ae154c5a9d24d1dd757caf8a4581e339c8149f3773720"
   },
   {
    "name": "synthetic-example-data.zip",

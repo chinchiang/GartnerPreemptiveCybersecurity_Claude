@@ -230,6 +230,9 @@ const SCENARIOS = [
     ok('案例：改善試算保留暫時緩解的發現，原始報告不變',
       simulation.verified === false && simulation.estimated.count === 13 &&
       simulation.residual.some(f => f.finding_id === 'F009') && baseline.executive_summary.verified_counts.findings === 14 &&
+      baseline.executive_summary.verified_counts.unique_vulnerabilities === 14 &&
+      baseline.executive_summary.verified_counts.affected_assets === 12 &&
+      baseline.executive_summary.text.includes('14 種弱點') &&
       !('residual' in baseline) && (await page.innerText('#comparison-result')).includes('52.5'));
     await page.click('#clear-remedies');
     await page.check('[data-remedy][value="F001"]');

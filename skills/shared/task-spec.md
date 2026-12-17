@@ -143,7 +143,9 @@ path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or
 
 ### 本機核對與最小揭露（P2-21 至 P2-23）
 
-本機用篩選後的清冊、發現、路徑與改善清單產生 executive_summary.verified_counts，包含 assets、findings、paths、recommendations 與 P1 至 P4。核對摘要與決策請求中的常見數量寫法，六項指標的名稱及計算方式見核心提示詞。自由文字仍需人工複核。
+本機用篩選後的清冊、發現、路徑與改善清單產生 executive_summary.verified_counts，包含 assets、findings、paths、recommendations 與 P1 至 P4。findings 是發現筆數，同一弱點出現在兩臺主機算兩筆發現。assets 是納入分析的不同資產數，affected_assets 只計有發現的不同資產。unique_vulnerabilities 按發現所對應的 vuln_id 去除前後空白後區分大小寫去重，不推測不同編號是否指同一根因。若有缺漏，missing_vuln_ids 記錄缺漏筆數，弱點數填 null。沒有發現時弱點數為零。
+
+核對摘要與決策請求中的常見數量寫法，六項指標的名稱及計算方式見核心提示詞。自由文字仍需人工複核。
 
 各區塊共用缺漏清單與最低齊備等級。檔案筆數以送出內容為準。正式模式僅列出去識別化後提供的資料，標示「原始評分欄位未外傳」，清冊完整度估計填 null。涉及排除資產時，身分和控制措施只保留必要欄位，移除備註，保留僅偵測的狀態。
 

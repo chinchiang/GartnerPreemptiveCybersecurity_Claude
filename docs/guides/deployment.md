@@ -324,7 +324,7 @@ API 腳本在送出第二段請求前檢查第一段文字。空白或僅有「�
 |---|---|
 | data_quality.inventory_basis | mode 為 simulation 或 unknown，authorized_assets 為授權清冊筆數，analyzed_assets 為納入分析筆數 |
 | data_quality.scope_counts | 只在有排除紀錄時列出兩類筆數，模擬隱藏的資產不算授權排除 |
-| executive_summary.verified_counts | assets 為納入分析筆數，findings 等於 P1 至 P4 合計。paths 與 recommendations 分別對應路徑及改善清單 |
+| executive_summary.verified_counts | assets 為納入分析筆數，findings 等於 P1 至 P4 合計。paths 與 recommendations 分別對應路徑及改善清單。affected_assets、unique_vulnerabilities、missing_vuln_ids 分別為受影響資產數、不同弱點識別碼數及缺少識別碼的發現筆數 |
 | metrics.items 的 status | 本機依據實際分子、分母與目標判定，路徑另有獨立的 status 欄位 |
 
 模擬指標使用設定百分比，避免筆數取整後改變 80% 與 95% 的判定。正式模式會分析所有授權資料，缺少獨立基準時實際完整度仍為未知，不能從已提供的筆數推定為 100%。舊報告可省略上述新增欄位，核對時須使用原來的本機模擬設定。六平臺腳本與規格請一起更新。
@@ -340,3 +340,9 @@ API 腳本在送出第二段請求前檢查第一段文字。空白或僅有「�
 例如在預設合成案例勾選 F001，A01 的最高曝險由 86 分（P1）變為 F002 的 52.5 分（P2），整體仍有 4 筆 P1。再勾選暫時緩解的 F009，該筆仍列在剩餘清單。驗收時應核對資產版本或設定、業務服務狀態、授權與變更紀錄，再依更新後的清冊另做一次分析。
 
 「下載試算 JSON」只在瀏覽器本機產生 `remediation-simulation.json`。檔內的 `mode` 固定為 `simulation`，`verified` 固定為 `false`。檔案含所選項目、負責角色、模擬參數與殘餘風險，請依資料保護規定保管。原始 JSON 與複製的 Markdown 維持現況。網站不保存歷史、不傳送資料，也不會執行修補或驗證。
+
+## 管理摘要的驗收方式
+
+六平臺 API 腳本先核對授權範圍與明細，再由本機產生管理摘要正文及決策請求。模型回傳的「待本機產生」只供中間步驟使用。摘要、決策與指標依據出現不符清單的常見數量寫法，或無法歸類的數量與量詞組合時，請檢查 summary_mismatch。舊版統計可同時省略上述三個新增欄位，若提供其中一項就須完整核對三項。
+
+示範資料應有 12 筆資產、12 筆受影響資產、14 項發現及 14 種弱點。將兩筆不同資產的發現改用同一個弱點識別碼後，只有弱點數降為 13。識別碼不全時示範摘要顯示待核對，正式去識別化流程仍須補齊識別碼。合成資料的 Markdown 技術內容仍為模型草稿，須人工複核。正式模式只採用通過檢查的本機報告，網站維持純靜態。

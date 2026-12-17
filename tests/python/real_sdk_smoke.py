@@ -127,7 +127,15 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
         saved = sorted(p.name for p in out.iterdir()) if out.exists() else []
         if code == 0:
             actual = json.loads((out / f"{platform}-output.json").read_text(encoding="utf-8"))
-            if actual != json.loads(VALID_JSON):
+            expected = json.loads(VALID_JSON)
+            summary = actual["executive_summary"]
+            markdown = (out / f"{platform}-report.md").read_text(encoding="utf-8")
+            if (summary["verified_counts"] != expected["executive_summary"]["verified_counts"]
+                    or "14 項發現，14 種弱點，12 筆資產中有 12 筆受影響資產" not in summary["text"]
+                    or summary["text"] not in markdown or "草稿測試標記" in markdown
+                    or "草稿測試標記" in json.dumps(summary, ensure_ascii=False)):
+                raise AssertionError("本機摘要與合成清單不一致")
+            if actual != {**expected, "executive_summary": summary}:
                 raise AssertionError("SDK 回覆存檔後與共用驗收案例不一致")
     return code, fake.call_count, saved, err.getvalue()
 
@@ -145,7 +153,12 @@ def check_path(platform, adapter_name, extra, build):
     if (code, calls, saved) != (1, 1, []) or "被截斷" not in err:
         problems.append(f"截斷：結束碼 {code}、呼叫 {calls} 次、輸出檔 {saved or '無'}（預期 1、1 次、無，且訊息說是被截斷）；{errors(err)}")
     target, attr, _, normal = build()
-    code, calls, saved, err = run_path(platform, adapter_name, extra, target, attr, [normal("# 報告"), normal(VALID_JSON)])
+    draft = json.loads(VALID_JSON)
+    draft["executive_summary"]["text"] = "草稿測試標記"
+    draft["executive_summary"]["decisions_requested"] = ["草稿測試標記"]
+    draft["executive_summary"].pop("verified_counts")
+    code, calls, saved, err = run_path(platform, adapter_name, extra, target, attr,
+                                      [normal("# 報告\n## 管理摘要\n草稿測試標記"), normal(json.dumps(draft, ensure_ascii=False))])
     expected = [f"{platform}-output.json", f"{platform}-report.md"]
     if (code, calls, saved) != (0, 2, expected):
         problems.append(f"正常：結束碼 {code}、呼叫 {calls} 次、輸出檔 {saved or '無'}（預期 0、2 次、{expected}）；{errors(err)}")
@@ -154,7 +167,13 @@ def check_path(platform, adapter_name, extra, build):
                                       [normal("無法提供報告"), normal(VALID_JSON)])
     if code != 1 or calls != 1 or saved:
         problems.append("第一段明確拒答後不應繼續或存檔")
-    for label, response in [("拒答", "無法提供報告"), ("格式錯誤", "{"),
+    def changed_summary(text):
+        draft["executive_summary"]["text"] = text
+        return json.dumps(draft, ensure_ascii=False)
+
+    for label, response in [("錯誤曝險統計", changed_summary("本次共有 99 筆曝險發現，所有路徑為假設。")),
+                            ("錯誤弱點統計", changed_summary("本次共識別 99 個弱點，所有路徑為假設。")),
+                            ("拒答", "無法提供報告"), ("格式錯誤", "{"),
                             ("虛構弱點", VALID_JSON.replace("SYN-2026-0101", "CVE-2099-99999"))]:
         target, attr, _, normal = build()
         code, calls, saved, err = run_path(platform, adapter_name, extra, target, attr,

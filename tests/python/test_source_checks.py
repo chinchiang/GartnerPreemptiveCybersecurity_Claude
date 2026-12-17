@@ -139,6 +139,28 @@ class SourceChecks(unittest.TestCase):
         report["validation_plan"]["items"][0]["method"] = "人工核對既有紀錄"
         self.assertIsNone(aw.output_verdict(report, OUTPUT, TABLE, BUNDLE))
 
+    def test_unique_vulnerabilities(self):
+        from data_protection import project
+        bundle = copy.deepcopy(BUNDLE)
+        first = bundle["vulnerabilities"][0]
+        other = next(v for v in bundle["vulnerabilities"] if v["asset_id"] != first["asset_id"])
+        other["vuln_id"] = first["vuln_id"]
+        report = copy.deepcopy(BASE)
+        report["exposure_priorities"]["items"] = bundle["vulnerabilities"]
+        for item in report["exposure_priorities"]["items"]:
+            item["priority"] = "P1"
+        totals = aw.report_counts(bundle, report)
+        self.assertEqual((totals["findings"], totals["assets"], totals["affected_assets"], totals["unique_vulnerabilities"]),
+                         (14, 12, 12, 13))
+        safe, _ = project(bundle, None)
+        self.assertEqual(len({v["vuln_id"] for v in safe["vulnerabilities"]}), 13)
+        other["vuln_id"] = " "
+        totals = aw.report_counts(bundle, report)
+        self.assertIsNone(totals["unique_vulnerabilities"])
+        self.assertEqual(totals["missing_vuln_ids"], 1)
+        with self.assertRaises(ValueError):
+            project(bundle, None)
+
     def test_local_fields_and_legacy_report(self):
         projected = json.loads(aw.model_output_schema(json.dumps(OUTPUT)))["properties"]
         self.assertNotIn("verified_counts", projected["executive_summary"]["properties"])

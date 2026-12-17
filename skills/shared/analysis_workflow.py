@@ -1305,7 +1305,7 @@ def count_text(summary):
 
     text = re.sub("最高優先(?:級|層級)", "P1", unicodedata.normalize("NFKC", summary))
     text = re.sub(r"[\u200b-\u200d\ufeff]", "", text)
-    return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台部])", number, text)
+    return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台臺部種處])", number, text)
 
 
 def path_annotations(bundle, assets, ids, links, edges):
@@ -1397,7 +1397,12 @@ def report_counts(bundle, output, percent=100):
     """通過來源核對後，由本機產生管理摘要的數值欄位。"""
     findings = output["exposure_priorities"]["items"]
     counts = Counter(f["priority"] for f in findings)
-    return {"assets": inventory_view(bundle.get("assets"), percent)[1]["analyzed_assets"], "findings": len(findings),
+    visible, _ = inventory_view(bundle.get("assets"), percent)
+    ids = [f["vuln_id"].strip() if isinstance(f.get("vuln_id"), str) else "" for f in findings]
+    missing = ids.count("")
+    return {"assets": len({a["asset_id"] for a in visible}), "findings": len(findings),
+            "affected_assets": len({f["asset_id"] for f in findings}),
+            "unique_vulnerabilities": None if missing else len(set(ids)), "missing_vuln_ids": missing,
             "paths": len(output["attack_path_hypotheses"]["items"]), "recommendations": len(output["remediation"]["items"]),
             **{key: counts[key] for key in ("P1", "P2", "P3", "P4")}}
 
@@ -1631,11 +1636,17 @@ def source_problems(output, scores, bundle, inventory=100):
             if [aliases.get(n) for n in pair] != nodes[i:i+2]:
                 reject("topology_mismatch")
 
-    if "verified_counts" in output["executive_summary"] and not same_details(
-            output["executive_summary"]["verified_counts"], report_counts(bundle, output, percent)):
-        reject("summary_mismatch")
+    verified = report_counts(bundle, output, percent)
+    if "verified_counts" in output["executive_summary"]:
+        supplied = output["executive_summary"]["verified_counts"]
+        extra = {"unique_vulnerabilities", "affected_assets", "missing_vuln_ids"}
+        expected_counts = verified if extra.intersection(supplied) else {k: v for k, v in verified.items() if k not in extra}
+        if not same_details(supplied, expected_counts):
+            reject("summary_mismatch")
     counts = Counter(f["priority"] for f in items)
-    counts.update({"發現": len(items), "資產": len(assets), "改善建議": len(planned),
+    counts["弱點"] = verified["unique_vulnerabilities"]
+    counts.update({"發現": len(items), "資產": verified["assets"], "受影響資產": verified["affected_assets"],
+                   "改善建議": len(planned),
                    "攻擊路徑假設": len(paths), "攻擊路徑": len(paths), "路徑假設": len(paths),
                    "對外曝露": sum(f["priority"] == "P1" and assets.get(f["asset_id"], {}).get("internet_exposed") is True for f in items)})
     for line in [summary, output["metrics"]["basis"], *output["executive_summary"].get("decisions_requested", [])]:
@@ -1651,7 +1662,9 @@ def source_problems(output, scores, bundle, inventory=100):
                 reject("summary_mismatch")
             return ""
 
-        text = re.sub("弱點發現|風險發現", "發現", count_text(line)).replace("改善措施", "改善建議")
+        text = re.sub(r"(?:曝險|弱點|風險|漏洞)\s*發現", "發現", count_text(line))
+        text = re.sub(r"(?:不同|不重複|相異|去重後的)?\s*(?:弱點|漏洞)", "弱點", text)
+        text = text.replace("受影響的資產", "受影響資產").replace("改善措施", "改善建議")
         if re.search("已達標|無(?:須|需)改善|已完成改善|改善(?:已)?完成|已達成目標|已全數修復", "".join(text.split())):
             reject("metric_mismatch")
 
@@ -1668,14 +1681,22 @@ def source_problems(output, scores, bundle, inventory=100):
 
         text = re.sub(r"([0-9]+)\s*筆資產未納入分析", omitted, text)
         text = re.sub(r"P1\s*/\s*P2\s*(?:分別為|為|:)?\s*([0-9]+)\s*/\s*([0-9]+)", pair, text, flags=re.I)
-        text = re.sub(r"(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露)\s*(?:的\s*)?(?:總數|總計|合計|件數|筆數|數量|總共有|共有|共計|總共|數|共|有|為|:)\s*(?:為|是|:)?\s*([0-9]+)(?![0-9]|[.,][0-9])\s*[項筆件條個台部]?", total, text)
-        text = re.sub(r"(P[1-4])\s*(?:共計|共有|共|有|為|:)?\s*([0-9]+)\s*[項筆件]\s*(?:發現)?", priority, text, flags=re.I)
-        for label, number in re.findall(r"(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設)\s*(?:共計|共有|共|有|為|:|\()\s*([0-9]+)\s*[項筆件條個台部](?!\s*對外曝露)", text):
+        text = re.sub(r"(受影響資產|資產|弱點|發現|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4])\s*(?:的\s*)?(?:總數|總計|合計|件數|筆數|數量|總共有|共有|共計|總共|數|共|有|為|:)\s*(?:為|是|:)?\s*([0-9]+)(?![0-9]|[.,][0-9])\s*[項筆件條個台臺部種處]?", total, text)
+        text = re.sub(r"(P[1-4])\s*\(?\s*([0-9]+)\s*[項筆件](?!\s*對外曝露)", priority, text, flags=re.I)
+
+        def quantity(match):
+            number, label = match.groups()
             if (number.lstrip("0") or "0") != str(counts[label]):
                 reject("summary_mismatch")
-        for number, label in re.findall(r"([0-9]+)\s*[項筆件條個台部]\s*(發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4](?![0-9]|\s*/))", text):
-            if (number.lstrip("0") or "0") != str(counts[label]):
-                reject("summary_mismatch")
+            return ""
+
+        text = re.sub(r"([0-9]+)\s*[項筆件條個台臺部種處]\s*(受影響資產|資產|弱點|發現|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4])", quantity, text)
+        text = text.replace(f"資料缺漏 {len(missing)} 項", "")
+        for item in missing:
+            if item.startswith("排除 "):
+                text = text.replace(item, "")
+        if re.search(r"[0-9]\s*[項筆件條個台臺部種處]", text):
+            reject("summary_mismatch")
     high = sum(f["confidence"] == "高" for f in details.values())
     ratio = math.floor(high / len(details) * 100 + 0.5) if details else 0
     unlisted = sum(is_unlisted_exposure(e) for e in _records(bundle, "exposures", "exposures"))
@@ -1734,11 +1755,45 @@ def _unique_fields(pairs):
     return result
 
 
+def local_summary(data, bundle, counts):
+    """只採用已核對的統計、授權對象與資料品質，不拼接模型的摘要、依據或決策文字。"""
+    unique = counts["unique_vulnerabilities"]
+    weakness = "弱點數待核對" if unique is None else f"{unique} 種弱點"
+    quality = data["data_quality"]
+    request = ("請核准優先改善排程，並指定負責人與驗收期限" if counts["P1"] + counts["P2"]
+               else "請複核剩餘風險及下次檢視時間")
+    if not counts["assets"]:
+        request = "請補齊授權清冊後重新分析，目前無法判斷風險"
+    limitation = "資料有缺漏，請核對資料品質清單" if quality["missing_inputs"] else "須人工核對資料與控制成效"
+    text = (f"現況共 {counts['findings']} 項發現，{weakness}，{counts['assets']} 筆資產中有 "
+            f"{counts['affected_assets']} 筆受影響資產。P1/P2 為 {counts['P1']}/{counts['P2']}，"
+            f"{counts['paths']} 條攻擊路徑假設，{counts['recommendations']} 項改善建議。\n"
+            f"決策請求　{request}。\n限制　{limitation}。所有路徑為假設，尚未驗證阻斷成效。")
+    return {"confidence": quality["confidence"], "requires_human": True,
+            "missing_inputs": quality["missing_inputs"], "basis": "本機核對授權清冊、發現、路徑及改善清單",
+            "audience": bundle["scope"]["reporting"]["audience"], "text": text,
+            "decisions_requested": [request], "verified_counts": counts}
+
+
+def local_markdown(report, summary):
+    """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
+    lines = []
+    skip = 0
+    for line in report.splitlines():
+        heading = re.match(r"^\s*(#{1,6})\s+(.+)", line)
+        if heading and (not skip or len(heading[1]) <= skip):
+            skip = len(heading[1]) if re.search(r"管理摘要|主管摘要|執行摘要|executive summary", heading[2], re.I) else 0
+        if not skip:
+            lines.append(line)
+    return ("## 管理摘要（本機產生）\n\n" + summary["text"] +
+            "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
+
+
 def attach_local_results(data, bundle):
     """驗證通過後再寫入本機統計。排除的資產只保留分類筆數。"""
     percent = None if bundle.get("_projected") else 100
     data["data_quality"]["inventory_basis"] = inventory_view(bundle.get("assets"), percent)[1]
-    data["executive_summary"]["verified_counts"] = report_counts(bundle, data, percent)
+    data["executive_summary"] = local_summary(data, bundle, report_counts(bundle, data, percent))
     if "_local_audit" in bundle:
         data["data_quality"]["scope_counts"] = bundle["_local_audit"]
     findings = data["exposure_priorities"]["items"]
@@ -1796,7 +1851,7 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
     raw_path = output_dir / f"{platform}-output.raw.txt"
     json_path.unlink(missing_ok=True)
     raw_path.unlink(missing_ok=True)
-    report_path.write_text(report, encoding="utf-8")
+    report_path.write_text("未通過本機驗證，以下為模型草稿。\n\n" + report if bundle else report, encoding="utf-8")
     print(f"[完成] Markdown 報告：{report_path}")
     try:  # 只攔 RecursionError：其他例外（例如 schema 用了不支援的規則）是程式錯誤，照舊往外丟
         data = parse_json_loose(json_text)
@@ -1824,6 +1879,8 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
         detail = "：" + "；".join(messages)
         print(f"[錯誤] {VERDICT_HEADINGS[kind]}（{kind}）" + detail, file=sys.stderr)
         return 4
+    if bundle is not None:
+        report_path.write_text(local_markdown(report, data["executive_summary"]), encoding="utf-8")
     json_path.write_text(serialized, encoding="utf-8")
     print(f"[完成] JSON 輸出：{json_path}")
     return 0
@@ -2308,6 +2365,9 @@ def _execute(adapter, args, audit):
             inspect_data(report_prompt, "all")
         else:
             report_prompt = build_report_prompt(inputs, scores)
+        system_prompt += ("\n腳本模式由本機依核對後的清單產生管理摘要。第一段只寫技術章節，省略管理摘要。"
+                          "第二段 executive_summary.text 填「待本機產生」，decisions_requested 填空陣列，"
+                          "requires_human 填 true。摘要不得自行撰寫統計數字。")
         json_prompt = build_json_prompt(model_output_schema(output_schema_text), adapter.generated_by(args))
         json_prompt += ("\n各指標 next_review 填每週，target 依下表原樣填入。省略指標 status、scope_counts、inventory_basis 及 verified_counts。"
                         "out_of_scope_excluded 填空陣列，排除紀錄由本機處理。\n" + json.dumps(METRIC_TARGETS, ensure_ascii=False))

@@ -197,7 +197,8 @@ def _print_usage(interaction, stage, args) -> None:
 def response_schema() -> dict:
     """output-schema.json 轉成 structured-output 接受的形式：$ref 就地展開，allOf 合併成單一物件
     （properties 與 required 取聯集），其餘只留 SUPPORTED_SCHEMA_KEYWORDS。"""
-    root = json.loads((analysis_workflow.SHARED_DIR / "output-schema.json").read_text(encoding="utf-8-sig"))
+    text = (analysis_workflow.SHARED_DIR / "output-schema.json").read_text(encoding="utf-8-sig")
+    root = json.loads(analysis_workflow.model_output_schema(text))
 
     def resolve(node):
         if isinstance(node, list):
