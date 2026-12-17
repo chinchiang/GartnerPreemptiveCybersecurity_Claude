@@ -90,7 +90,7 @@ def _root():
     return root
 
 
-def maintain(input_dir=None):
+def maintain(input_dir=None, *, preview=False):
     r = retention()
     root = _root() if "MANAGED_REPORT_DIR" in os.environ else None
     if root and input_dir and (root == input_dir.resolve() or root in input_dir.resolve().parents
@@ -99,6 +99,10 @@ def maintain(input_dir=None):
     if "USAGE_DB" not in os.environ:
         if root:
             raise ValueError("受管目錄需要帳本")
+        return
+    if preview:
+        if not Path(os.environ["USAGE_DB"]).is_absolute():
+            raise ValueError("帳本須使用絕對路徑")
         return
     now = time.time_ns() // 1000000
     deleted = 0

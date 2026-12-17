@@ -1,0 +1,5 @@
+[
+  ["true", true], ["TRUE", true], [" True ", true], ["\tTrUe", true],
+  ["false", false], ["FALSE", false], [" False ", false],
+  ["", null], ["   ", null], ["1", null], ["0", null], ["未知", null], ["yes", null]
+]

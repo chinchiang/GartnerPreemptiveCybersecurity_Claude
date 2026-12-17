@@ -4,6 +4,8 @@ order: 20
 platform: chatgpt
 ---
 
+> **資料保護**　聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。企業資料請先在受控本機使用 `--production --dry-run`，外傳須經獨立核准，僅由正式 API 腳本傳送去識別化後的必要欄位。
+
 ## 1. 用途、適用情境及能力限制
 
 **用途**：在 OpenAI 的三種承載層上執行「先制型曝險分析」：ChatGPT 應用（Projects；Custom GPT 預定退場，見下方說明）、Codex（Agent Skills 開放標準）、OpenAI API（Responses API）。
@@ -165,7 +167,7 @@ python3 skills/chatgpt/api-workflow.py
 
 ## 10. 機敏資料處理與人工核准邊界
 
-- 只上傳授權範圍內、已核准的資料；Custom GPT／Project 的分享範圍即資料分享範圍。
+- 只上傳核准合成資料；Custom GPT／Project 的分享範圍即資料分享範圍。
 - Actions 一律關閉；任何 Action 都等於把資料送往第三方端點。
 - 對外掃描、主動驗證、正式環境變更只產生提案；執行需 `scope.json` 授權旗標為 true 且有人工書面授權。
 - API 金鑰只放環境變數；不得提交到儲存庫。

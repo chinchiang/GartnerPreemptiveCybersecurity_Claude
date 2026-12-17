@@ -79,6 +79,8 @@ jobs:
             echo "::error::建置產物與來源不一致：請勿手動編輯產物（複本、嵌入區塊、規則說明行、部署指南的 scripts/ 那一行、data/、downloads/），改來源後執行 npm run build 並提交（上方列出不一致的檔案）"
             exit 1
           fi
+      - name: Check the final Pages tree and ZIP contents
+        run: node scripts/verify-publish.mjs "$RUNNER_TEMP/site" "$(git log -1 --format=%cI)" "/${GITHUB_REPOSITORY#*/}/"
       - name: Python skills compile and dry-run (no API keys)
         run: |
           python3 -m py_compile skills/shared/*.py skills/*/api-workflow.py skills/*/preemptive-exposure-analysis/scripts/*.py
@@ -136,6 +138,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Build data files and downloads
         run: npm run build
+      - name: Check offline file URLs and the GitHub Pages subdirectory
+        run: node scripts/check-static-site.mjs --file
       - name: Browser verification (navigation, search, filters, copy, download, case interaction, mobile, a11y)
         id: verification
         run: npm run verify

@@ -512,7 +512,7 @@ class ScriptPreflightTest(unittest.TestCase):
             assets[i] = ",".join(row)
         (folder / "assets.csv").write_text("\n".join(assets) + "\n", encoding="utf-8")
         got = {f.kind: f.severity for f in self.preflight(folder)}
-        self.assertEqual(got, {"out_of_scope_asset": "異常", "out_of_range": "異常", "invalid_value": "異常", "unlisted_host": "異常"})
+        self.assertEqual(got, {"invalid_csv": "必要問題", "out_of_scope_asset": "異常", "out_of_range": "異常", "invalid_value": "異常", "unlisted_host": "異常"})
 
     def test_rows_of_a_json_list_input_missing_fields_are_reported(self):
         schema = copy.deepcopy(INPUT_SCHEMA)
@@ -684,6 +684,75 @@ class WorkflowRunTest(unittest.TestCase):
             code = aw.main(adapter, ["--output-dir", str(self.out), *extra])
         return code, stdout.getvalue(), stderr.getvalue()
 
+    def production_folder(self):
+        folder = Path(self.tmp.name) / "production"
+        shutil.copytree(ROOT / "examples" / "synthetic-org", folder)
+        scope = copy.deepcopy(SYNTHETIC_SCOPE)
+        scope["authorized_scope"]["expires_on"] = "9999-12-31"
+        (folder / "scope.json").write_text(json.dumps(scope), encoding="utf-8")
+        return folder
+
+    def test_csv_boolean_cases_and_scores(self):
+        folder = self.production_folder()
+        path = folder / "assets.csv"
+        original = path.read_text(encoding="utf-8")
+        cases = json.loads((ROOT / "tests/fixtures/csv-boolean-cases.json").read_text(encoding="utf-8"))
+        for value, expected in cases:
+            with self.subTest(value=value):
+                path.write_text(original.replace(",true,", f",{value},"), encoding="utf-8")
+                adapter = FakeAdapter([])
+                code, out, err = self.run_main(adapter, "--input-dir", str(folder), "--production", "--dry-run")
+                self.assertEqual(adapter.calls, [])
+                if expected is None:
+                    self.assertEqual(code, 1, err)
+                    self.assertIn("internet_exposed", err)
+                    self.assertEqual(out, "")
+                    continue
+                self.assertEqual(code, 0, err)
+                inputs = aw.load_inputs(folder, frozenset(), INPUT_SCHEMA)
+                bundle = aw.scoring_input_bundle(inputs)
+                self.assertIs(bundle["assets"][0]["internet_exposed"], expected)
+                if expected:
+                    self.assertEqual(sum(a["internet_exposed"] for a in bundle["assets"]), 6)
+                    rows = aw.score_table(bundle, aw.load_scoring_rules())["findings"]
+                    # 修正前原始小寫合成案例的三筆回歸基準。
+                    results = {r["finding_id"]: (r["score"], r["priority"]) for r in rows}
+                    self.assertEqual([results[key] for key in ("F005", "F012", "F002")],
+                                     [(63.4, "P1"), (64.4, "P1"), (48.3, "P2")])
+
+    def test_required_csv_errors_before_approval_and_model(self):
+        folder = self.production_folder()
+        for name, field, value in [
+            ("assets", "internet_exposed", None), ("assets", "owner", "   "),
+            ("assets", "business_criticality", "3.5"), ("assets", "business_criticality", "6"),
+            ("vulnerabilities", "title", ""), ("vulnerabilities", "cvss_base", "NaN"),
+            ("vulnerabilities", "cvss_base", "11"), ("vulnerabilities", "kev_sim", "maybe"),
+            ("vulnerabilities", "epss_sim", "-0.1"),
+        ]:
+            with self.subTest(field=field, value=value):
+                path = folder / (name + ".csv")
+                source = ROOT / "examples" / "synthetic-org" / path.name
+                rows = list(csv.reader(source.read_text(encoding="utf-8").splitlines()))
+                index = rows[0].index(field)
+                if value is None:
+                    rows[0][index] = "other"
+                else:
+                    rows[1][index] = value
+                with path.open("w", encoding="utf-8", newline="") as f:
+                    csv.writer(f).writerows(rows)
+                adapter = FakeAdapter([])
+                for flags in [[], ["--dry-run"]]:
+                    code, out, err = self.run_main(adapter, "--input-dir", str(folder), "--production", *flags)
+                    self.assertEqual(code, 1)
+                    self.assertIn(field, err)
+                    self.assertEqual(out, "")
+                    self.assertNotIn("SHA-256=", err)
+                self.assertEqual(adapter.calls, [])
+                code, out, err = self.run_main(adapter, "--input-dir", str(folder), "--dry-run")
+                self.assertEqual(code, 0, err)
+                self.assertNotIn("【腳本預先計算的曝險分數】", out)
+                shutil.copyfile(source, path)
+
     def test_authorization_before_any_request(self):
         folder = Path(self.tmp.name) / "auth"
         shutil.copytree(ROOT / "examples/synthetic-org", folder)
@@ -721,6 +790,47 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertIn("authorization_mismatch", err)
         self.assertFalse(success.exists())
         self.assertTrue((self.out / "fake-output.raw.txt").exists())
+
+    def test_preview_is_read_only(self):
+        import hashlib
+        import sqlite3
+        import usage_ledger
+        root = Path(self.tmp.name)
+        db = root / "jobs.db"
+        reports = root / "reports"
+        reports.mkdir()
+        folder = root / "inputs"
+        shutil.copytree(ROOT / "examples/synthetic-org", folder)
+        scope = folder / "scope.json"
+        value = json.loads(scope.read_text(encoding="utf-8"))
+        value["authorized_scope"]["expires_on"] = "9999-12-31"
+        scope.write_text(json.dumps(value), encoding="utf-8")
+        args = ["--input-dir", str(folder), "--dry-run", "--transfer-policy",
+                str(ROOT / "tests/fixtures/transfer-policy.json")]
+        adapter = FakeAdapter([])
+
+        def snapshot():
+            return {p: hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None for p in root.rglob("*")}
+
+        with mock.patch.dict(os.environ, USAGE_DB=str(db), MANAGED_REPORT_DIR=str(reports)):
+            before = snapshot()
+            self.assertEqual(self.run_main(adapter, *args)[0], 0)
+            self.assertEqual(before, snapshot())
+            usage_ledger.maintain()
+            report = usage_ledger.publish_managed(b"previous")
+            conn = sqlite3.connect(db)
+            with conn:
+                conn.execute("UPDATE managed SET at=0")
+                conn.execute("INSERT INTO audit VALUES(0, 'previous')")
+            conn.close()
+            before = snapshot()
+            with mock.patch.object(usage_ledger, "_connect", side_effect=AssertionError("預覽不得開啟帳本")):
+                self.assertEqual(self.run_main(adapter, *args)[0], 0)
+                self.assertEqual(self.run_main(adapter, *args, "--input-dir", str(root / "missing"))[0], 1)
+            self.assertEqual(before, snapshot())
+            self.assertFalse(adapter.calls)
+            usage_ledger.maintain()
+            self.assertFalse(report.exists())
 
     def test_protected_transfer(self):
         folder = Path(self.tmp.name) / "approved"

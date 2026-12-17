@@ -14,6 +14,8 @@ const { formatLastUpdated } = require('../assets/last-updated.js');
 
 test('UTC 的時間換算成臺北時間，到分鐘', () => {
   assert.equal(formatLastUpdated('2026-10-18T06:32:05+00:00'), '2026-10-18 14:32（UTC+8）');
+  assert.equal(formatLastUpdated('2026-10-18T06:32:05Z'), '2026-10-18 14:32（UTC+8）');
+  assert.equal(formatLastUpdated('2026-02-30T06:32:05Z'), null);
 });
 
 test('跨日：UTC 前一天 16:30 是臺北隔天 00:30', () => {

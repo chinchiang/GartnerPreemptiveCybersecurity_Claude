@@ -1,8 +1,8 @@
 # 驗證報告
 
-執行時間：2026-12-16T12:36:27.860Z
+執行時間：2026-12-17T01:25:11.027Z
 模式：full
-結果：99/99 通過
+結果：104/104 通過
 
 | 檢查 | 結果 | 說明 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | 載入 data/sources.js | ✅ |  |
 | 載入 data/extra.js | ✅ |  |
 | 研究文件 ≥ 7 章 | ✅ | 8 章 |
-| 六個平臺教學 + 部署文件 | ✅ | chatgpt,claude,grok,glm,deepseek,gemini,deployment,data-protection |
+| 六個平臺教學 + 部署文件 | ✅ | chatgpt,claude,grok,glm,deepseek,gemini,data-protection,deployment |
 | Skills 涵蓋六平臺 + shared | ✅ | chatgpt,claude,deepseek,gemini,glm,grok,shared |
 | 每個平臺都有 SKILL.md 或 system-prompt.md | ✅ |  |
 | references/ 的 .md 複本標題與母本一致 | ✅ | 13 份 |
@@ -33,7 +33,8 @@
 | JSON 有效 skills/shared/output-schema.json | ✅ |  |
 | JSON 有效 skills/grok/tool-definitions.json | ✅ |  |
 | JSON 有效 skills/glm/claude-code-settings.example.json | ✅ |  |
-| index.html 有 CSP meta 且允許 inline style（app.js 用 style 屬性） | ✅ |  |
+| index.html 限制資源、連線與來源資訊 | ✅ |  |
+| 404.html 限制資源、連線與來源資訊 | ✅ |  |
 | index.html 有 OG／Twitter 卡片與 canonical | ✅ |  |
 | index.html 恰好一個空的 last-updated <meta>（部署時才填得進最後更新時間） | ✅ |  |
 | 站點檔案存在 robots.txt | ✅ |  |
@@ -52,6 +53,7 @@
 | 下載檔存在 downloads/synthetic-example-data.zip | ✅ |  |
 | 無 API 金鑰樣式字串 | ✅ |  |
 | 首頁渲染 | ✅ |  |
+| 首頁導向資料保護頁且標題層級正確 | ✅ |  |
 | 導覽 #/methodology | ✅ | 方法論導覽 |
 | 導覽 #/process | ✅ | 可執行流程 本專案推論框架 |
 | 導覽 #/io | ✅ | Inputs／Outputs 對照 |
@@ -61,6 +63,7 @@
 | 導覽 #/case | ✅ | 案例互動展示：Northwind Precision 合成資 |
 | 導覽 #/sources | ✅ | 證據與來源 |
 | 導覽 #/deploy | ✅ | 部署與維護 |
+| 斷線後仍可閱讀完整資料保護指引 | ✅ |  |
 | 方法論章節切換 | ✅ | /methodology?doc=01-definition |
 | 目錄錨點：同章且元素存在 | ✅ | 1-2-gartner-的目標與主張-gartner-明確陳述 |
 | Tabs 方向鍵切換 | ✅ | /methodology?doc=02-relations |
@@ -69,12 +72,14 @@
 | 搜尋 ARIA：aria-expanded 更新且結果為 option | ✅ |  |
 | 搜尋鍵盤導覽：aria-activedescendant | ✅ |  |
 | 搜尋片段含 mark | ✅ |  |
+| 資料保護搜尋導向完整指引 | ✅ |  |
 | I/O 必要性篩選 | ✅ | 16 → 7 |
 | I/O 階段篩選 | ✅ |  |
-| Skills 一鍵複製（剪貼簿） | ✅ | 5728 字元 |
+| Skills 一鍵複製（剪貼簿） | ✅ | 5797 字元 |
 | Skills 檔案下載 | ✅ | SKILL.md |
 | Skills 原始碼檢視、複製、下載保留 frontmatter | ✅ | 三者皆與原文（含 frontmatter）相同 |
 | Skills ZIP 下載 | ✅ |  |
+| 九個下載包的完整摘要及複製 | ✅ |  |
 | Skills 原始／渲染切換 | ✅ |  |
 | Skills 渲染檢視略過 frontmatter | ✅ | 第一個元素：H2 |
 | 教學平臺切換 Grok | ✅ |  |

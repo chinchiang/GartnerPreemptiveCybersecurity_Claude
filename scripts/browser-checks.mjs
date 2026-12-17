@@ -46,6 +46,12 @@ function opener(browser, base, contexts, errors) {
     if (downloads) options.acceptDownloads = true;
     const ctx = await browser.newContext(options);
     contexts.push(ctx);
+    ctx.on('request', req => {
+      const url = new URL(req.url());
+      if ((/^https?:$/.test(url.protocol) && url.origin !== new URL(base).origin) ||
+          !['GET', 'HEAD'].includes(req.method()) || ['xhr', 'fetch', 'eventsource', 'websocket'].includes(req.resourceType()))
+        errors.push('非預期的網路連線：' + req.resourceType());
+    });
     // 在 context 層收未捕捉的例外與 console error，涵蓋其中每一個頁面（#86）；每則記成「<寬度>px <去掉 base 的網址>：<訊息>」，抓不到頁面時網址寫 ?
     const where = pg => `${width}px ${pg ? pg.url().replace(base, '') : '?'}`;
     ctx.on('weberror', e => errors.push(`${where(e.page())}：${e.error().message}`));

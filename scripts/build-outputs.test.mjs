@@ -48,6 +48,7 @@ const DEPLOYMENT = '---\ntitle: 部署指南\norder: 1\n---\n\n```\nscripts/    
 const BASE = [
   ['docs/research/r.md', '---\ntitle: 研究\n---\n\n研究內文\n'],
   ['docs/guides/deployment.md', DEPLOYMENT],
+  ['docs/guides/data-protection.md', '# 安全使用指南'],
   ['docs/evidence/e.md', '# 證據\n'],
   ['scripts/a.mjs', '// a.mjs — 甲\n'],
   ['README.md', '# README\n'],
@@ -100,13 +101,13 @@ test('技能包組裝器的複本過期時，data/skills.js 與技能包 ZIP 收
 
 // ---------- 回傳的產物清單 ----------
 
-test('回傳全部建置產物：data/ 六支、downloads/ 九支（skills/ 第一層每個目錄一支，加兩種合併包）、部署指南與技能包組裝器的產物，路徑不重複', () => {
+test('回傳全部建置產物：data/ 六支、九個 ZIP 與兩份清單、部署指南與技能包組裝器的產物，路徑不重複', () => {
   const paths = buildOutputs(inputs()).map(o => o.path);
   assert.equal(paths.length, new Set(paths).size, '路徑不重複');
   assert.deepEqual(paths.filter(p => !p.startsWith('skills/') && p !== 'assets/scope-gate.js').sort(), [
     'data/case.js', 'data/extra.js', 'data/guides.js', 'data/manifest.js', 'data/research.js', 'data/skills.js',
     'docs/guides/deployment.md',
-    'downloads/skills-all-platforms.zip', 'downloads/skills-chatgpt.zip', 'downloads/skills-claude.zip', 'downloads/skills-deepseek.zip',
+    'downloads/SHA256SUMS.txt', 'downloads/manifest.json', 'downloads/skills-all-platforms.zip', 'downloads/skills-chatgpt.zip', 'downloads/skills-claude.zip', 'downloads/skills-deepseek.zip',
     'downloads/skills-gemini.zip', 'downloads/skills-glm.zip', 'downloads/skills-grok.zip', 'downloads/skills-shared.zip',
     'downloads/synthetic-example-data.zip'
   ]);
@@ -116,7 +117,7 @@ test('回傳全部建置產物：data/ 六支、downloads/ 九支（skills/ 第�
   assert.ok(inPlace.includes('skills/shared/scoring-rules.json'));
   assert.ok(inPlace.includes('assets/scope-gate.js'));
   assert.ok(inPlace.includes('skills/claude/preemptive-exposure-analysis/references/acceptance.md'));
-  assert.equal(paths.length, 58);
+  assert.equal(paths.length, 60);
 });
 
 // ---------- 合成案例資料（data/case.js） ----------
@@ -130,6 +131,45 @@ test('合成資料的 CSV 轉成物件：true／false 轉成布林，整數與�
     { id: 'A1', internet_facing: true, count: 42, score: 0.5, name: 'Web, 前台', note: '說 "你好"' },
     { id: 'A2', internet_facing: false, count: -3, score: 10.25, name: '資料庫', note: '' }
   ]);
+});
+
+test('資產清冊依共用案例解析布林值，欄位不明時停止建置，識別碼與名稱保持文字', () => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const schema = 'skills/shared/input-schema.json';
+  const build = csv => data(buildOutputs(inputs({
+    [schema]: read(schema),
+    'examples/synthetic-org/assets.csv': csv,
+    ...Object.fromEntries(['vulnerabilities', 'identities', 'misconfigurations'].map(k => {
+      const path = 'examples/synthetic-org/' + k + '.csv';
+      return [path, read(path)];
+    }))
+  })), 'data/case.js', 'CASE_DATA');
+  const header = 'asset_id,name,type,business_criticality,owner,internet_exposed';
+  for (const [value, expected] of JSON.parse(read('tests/fixtures/csv-boolean-cases.json'))) {
+    const run = () => build(header + '\n001,TRUE,web,4,team,' + value);
+    if (expected === null) assert.throws(run, /internet_exposed/);
+    else assert.deepEqual(run().assets[0], {
+      asset_id: '001', name: 'TRUE', type: 'web', business_criticality: 4, owner: 'team', internet_exposed: expected
+    });
+  }
+  assert.throws(() => build(header), /CSV/);
+  assert.throws(() => build(header.replace('internet_exposed', 'other') + '\n001,host,web,4,team,true'), /CSV/);
+  assert.throws(() => build(header + ',owner\n001,host,web,4,team,true,other'), /CSV/);
+  assert.throws(() => build(header + '\n001,host,web,6,team,true'), /business_criticality/);
+});
+
+test('六平臺教學、平臺說明及可獨立使用的指令都標明聊天資料限制', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const files = inputFilesFrom(root);
+  for (const platform of ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok']) {
+    const paths = ['docs/guides/' + platform + '.md', 'skills/' + platform + '/README.md'];
+    const instructions = files.filter(f => f.path.startsWith('skills/' + platform + '/') &&
+      /(?:SKILL|system-prompt|project-instructions|custom-gpt-instructions)\.md$/.test(f.path));
+    assert.ok(instructions.length, platform);
+    for (const path of [...paths, ...instructions.map(f => f.path)]) {
+      assert.match(files.find(f => f.path === path).content, /聊天介面、知識庫及遠端代理僅限核准合成資料/, path);
+    }
+  }
 });
 
 // ---------- 缺少來源時中止 ----------

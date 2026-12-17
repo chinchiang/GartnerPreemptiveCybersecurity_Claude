@@ -26,13 +26,8 @@ jobs:
         run: npm run build
       - name: Smoke test (static checks)
         run: npm run verify:static
-      - name: Assemble site (only the files the site needs)
-        run: |
-          rm -rf _site && mkdir _site
-          cp -r index.html 404.html .nojekyll robots.txt sitemap.xml assets data downloads _site/
-          du -sh _site
-      - name: Stamp last-updated time (HEAD commit time, only in the _site copy)
-        run: node scripts/stamp-last-updated.mjs _site/index.html "$(git log -1 --format=%cI)"
+      - name: Assemble and verify final Pages files and archives
+        run: node scripts/verify-publish.mjs _site "$(git log -1 --format=%cI)" "/${GITHUB_REPOSITORY#*/}/"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
