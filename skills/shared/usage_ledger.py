@@ -15,6 +15,17 @@ import uuid
 import time
 
 
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(pairs) != len(obj):
+        raise ValueError("政策或核准欄位重複")
+    return obj
+
+
+def _read_json(raw):
+    return json.loads(raw, object_pairs_hook=_unique_fields)
+
+
 def _positive(n):
     return type(n) is int and 0 < n <= 2**53 - 1
 
@@ -27,7 +38,7 @@ def load_policy(provider, args):
     raw = os.environ.get("USAGE_POLICY")
     if not raw and args.dry_run:
         return None
-    p = json.loads(raw or "{}")
+    p = _read_json(raw or "{}")
     if not isinstance(p, dict) or type(p.get("require_signed_approval", False)) is not bool:
         raise ValueError("簽章政策不合格")
     if p.get("require_signed_approval") and not os.environ.get("APPROVAL_PUBLIC_KEY"):
@@ -79,7 +90,7 @@ def _connect():
 
 
 def retention():
-    r = json.loads(os.environ.get("RETENTION_POLICY", '{"reports":30,"audit":180,"hold":false}'))
+    r = _read_json(os.environ.get("RETENTION_POLICY", '{"reports":30,"audit":180,"hold":false}'))
     if (not isinstance(r, dict) or set(r) != {"reports", "audit", "hold"} or type(r["hold"]) is not bool
             or not all(_positive(r[k]) and r[k] <= 3650 for k in ("reports", "audit"))):
         raise ValueError("保存政策不合格")
@@ -110,7 +121,7 @@ def verify_audit(db, expected_head=None):
     head = None
     digest = hashlib.sha256()
     for at, line in db.execute("SELECT at, entry FROM audit ORDER BY rowid"):
-        entry = json.loads(line)
+        entry = _read_json(line)
         if entry["at"] != at or ("previous" in entry and head is not None and entry["previous"] != head):
             raise ValueError("稽核紀錄不一致")
         head = hashlib.sha256(line.encode()).hexdigest()
@@ -235,13 +246,7 @@ def _approval():
             except (OSError, subprocess.SubprocessError) as exc:
                 raise ValueError("核准簽章驗證失敗") from exc
 
-    def unique(pairs):
-        obj = dict(pairs)
-        if len(pairs) != len(obj):
-            raise ValueError("核准欄位重複")
-        return obj
-
-    return json.loads(raw, object_pairs_hook=unique)
+    return _read_json(raw)
 
 
 def _reserve(db, plan, request_hash, now):

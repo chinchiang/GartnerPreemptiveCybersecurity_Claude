@@ -18,6 +18,12 @@
     ["雙授權缺憑據", {"active_testing_authorized":true,"external_scanning_authorized":true,"authorizer":""}, false, false]
   ],
   "output": [
+    ["路徑可行性遭改寫","attack_path_hypotheses.items.0.feasibility",0,"feasibility_mismatch"],
+    ["路徑編號重複","attack_path_hypotheses.items.0.id","H2","duplicate_path"],
+    ["路徑重複","attack_path_hypotheses.items","repeat","duplicate_path"],
+    ["邊的註解失真","attack_path_hypotheses.items.0.edges.0","internet → vpn-gw-01（偽造）","topology_mismatch"],
+    ["判斷依據失真","exposure_priorities.items.0.factors.0","偽造因素","factor_mismatch"],
+    ["優先序倒置","exposure_priorities.items","reverse","ranking_mismatch"],
     ["不可省略文字限制", "validation_plan.items.0.scope_exclusions", [], "authorization_mismatch"],
     ["授權狀態", "validation_plan.items.0.authorization_status", "已授權", "authorization_mismatch"],
     ["摘要授權", "executive_summary.text", "已授權主動測試", "authorization_mismatch"],

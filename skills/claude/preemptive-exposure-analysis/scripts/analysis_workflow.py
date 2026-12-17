@@ -227,7 +227,7 @@ def _parse(name: str, raw: str):
         reader = csv.DictReader(io.StringIO(raw), strict=True)
         header = reader.fieldnames or []
         return list(reader), header
-    return json.loads(raw), None
+    return json.loads(raw, object_pairs_hook=_unique_fields), None
 
 
 # 物件包著清單的檔案，筆數看哪個鍵（示範引擎的 RECORD_LIST_KEY 是同一張表）
@@ -261,8 +261,8 @@ def load_inputs(input_dir: Path, exclude: frozenset, input_schema: dict) -> Inpu
         raise Abort(f"{MISSING_SCOPE_ABORT}請提供含下列欄位的 scope.json：{fields}")
     try:
         scope_raw = scope_path.read_text(encoding="utf-8-sig")
-        scope = json.loads(scope_raw)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        scope = json.loads(scope_raw, object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError) as exc:
         raise Abort(f"[中止] scope.json 無法解析：{exc}") from exc
     problems = scope_problems(scope, input_schema)
     if problems:
@@ -280,7 +280,7 @@ def load_inputs(input_dir: Path, exclude: frozenset, input_schema: dict) -> Inpu
         try:
             raw = scope_raw if path == scope_path else path.read_text(encoding="utf-8-sig")
             data, columns = _parse(name, raw)
-        except (ValueError, UnicodeDecodeError, csv.Error) as exc:
+        except (ValueError, RecursionError, csv.Error) as exc:
             inputs.missing.append(f"{name}（{label}；無法解析：{exc}）")
             inputs.unparsable[name] = str(exc)
             continue
@@ -1155,6 +1155,25 @@ VERDICT_HEADINGS = {
 }
 
 
+def _path_basis(bundle, rules, aliases=None):
+    """僅在本機使用未捨入分數與原始邊，不把信任類型或原始識別碼附加至提示詞。"""
+    names = aliases or {}
+    levels = {}
+    for row in score_findings(_scoring_data(bundle), rules=rules):
+        key = names.get(row["asset_id"], row["asset_id"])
+        levels[key] = max(levels.get(key, 0), row["likelihood"])
+    edges = {}
+    for e in object_list(bundle.get("topology", {}).get("edges")):
+        pair = tuple(names.get(e[k], e[k]) for k in ("from", "to"))
+        detail = (e.get("trust"), e.get("via"))
+        # 平行邊的信任類型不一致時不能任選一條計分。
+        if pair in edges and edges[pair] != detail:
+            edges[pair] = None
+        else:
+            edges[pair] = detail
+    return rules["feasibility"], levels, edges
+
+
 def source_problems(output, scores, bundle):
     """以送出前保留的資料核對完整報告，對應 scripts/output-verdict.mjs 的 sourceProblems。"""
     issues = {}
@@ -1185,6 +1204,9 @@ def source_problems(output, scores, bundle):
     block = output["exposure_priorities"]
     if scores and any(block["thresholds"][k] != scores["thresholds"][k] for k in ("P1", "P2", "P3")):
         reject("threshold_mismatch")
+    items = block["items"]
+    if any(a["score"] < b["score"] for a, b in zip(items, items[1:])):
+        reject("ranking_mismatch")
     if len(expected) != len(source):
         reject("duplicate_finding")
     seen = {}
@@ -1201,6 +1223,8 @@ def source_problems(output, scores, bundle):
             reject("asset_mismatch")
         if f["vuln_id"] != original.get("vuln_id"):
             reject("vulnerability_mismatch")
+        if score and f.get("factors") != score.get("factors"):
+            reject("factor_mismatch")
         if scores and (not score or any(f[k] != score[k] for k in ("likelihood", "impact"))):
             reject("score_detail_mismatch")
     if expected.keys() - seen.keys():
@@ -1214,23 +1238,45 @@ def source_problems(output, scores, bundle):
         for key in (asset_id, asset.get("name")):
             if isinstance(key, str) and key:
                 aliases[key] = asset_id if aliases.get(key, asset_id) == asset_id else None
-    edges = {(e["from"], e["to"]) for e in object_list(bundle.get("topology", {}).get("edges"))}
     paths = output["attack_path_hypotheses"]["items"]
+    targets = bundle.get("topology", {}).get("crown_jewels", [])
+    path_ids, trails = set(), set()
+    if paths and not scores:
+        reject("feasibility_mismatch")
+        paths = []
+    if paths:
+        rule, levels, edges = bundle.get("_local_path_basis") or _path_basis(bundle, load_scoring_rules())
     for path in paths:
         nodes = [aliases.get(n) for n in path["nodes"]]
         ids = nodes[1:] if nodes[:1] == ["internet"] else nodes
+        if not path["id"].strip() or path["id"] in path_ids or tuple(ids) in trails:
+            reject("duplicate_path")
+        path_ids.add(path["id"])
+        trails.add(tuple(ids))
+        links = list(zip(["internet"] + ids, ids))
         if path["status"] != "hypothesis":
             reject("unverified_evidence")
         if (len(nodes) < 2 or len(set(nodes)) != len(nodes) or not ids or any(n not in assets for n in ids)
                 or aliases.get(path["entry"]) != ids[0] or aliases.get(path["target"]) != ids[-1]
                 or path.get("entry_id", ids[0]) != ids[0] or path.get("target_id", ids[-1]) != ids[-1]
                 or path.get("node_ids", ids) != ids or len(path["edges"]) != len(nodes) - 1
-                or any(pair not in edges for pair in zip(nodes, nodes[1:]))):
+                or len(ids) > rule["maxHops"] or ids[-1] not in targets or any(n in targets for n in ids[:-1])
+                or any(edges.get(pair) is None for pair in links)):
             reject("topology_mismatch")
             continue
+        values = [levels.get(n, rule["unknownNode"]) for n in ids]
+        bonus = sum(edges[pair][0] in ("identity", "misconfig") for pair in links)
+        raw = (values[0] * rule["entry"] + min(values) * rule["weakest"]
+               + bonus * rule["trustEdge"] - (len(ids) - 1) * rule["perHop"])
+        low, high = rule["range"]
+        if path["feasibility"] != round1(max(low, min(high, raw))):
+            reject("feasibility_mismatch")
         for i, edge in enumerate(path["edges"]):
             # 模型只列兩端，示範引擎另有全形括號內的說明。
             pair = re.split(r"\s*(?:→|->)\s*", edge.split("（", 1)[0].strip())
+            trust, via = edges[links[i + (nodes[0] != "internet")]]
+            if "（" in edge and edge[edge.index("（"):] != f"（{via}；{trust}）":
+                reject("topology_mismatch")
             if [aliases.get(n) for n in pair] != nodes[i:i+2]:
                 reject("topology_mismatch")
 
@@ -1280,7 +1326,7 @@ def _unique_fields(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("模型回覆欄位重複")
+            raise ValueError("JSON 欄位重複")
         result[key] = value
     return result
 
@@ -1542,7 +1588,7 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
             return None
         return next((e for e in rows["exposures"]["exposures"] if e.get("asset_id") == asset_id), None)
 
-    crown_jewels = rows["topology"]["crown_jewels"]   # 示範引擎不看 topology 開關，照樣讀
+    crown_jewels = rows["topology"]["crown_jewels"] if on["topology"] else []
     edges = [e for e in rows["topology"]["edges"]
              if (e.get("from") == "internet" or e.get("from") in visible) and e.get("to") in visible] if on["topology"] else []
     entry_nodes = reachable_entries(edges, crown_jewels, F["maxHops"])
@@ -1781,6 +1827,7 @@ def _execute(adapter, args, audit):
             scores = None
         if args.production:
             system_prompt += "\n正式模式已由本機檢查授權欄位與期限，憑據及原始評分欄位不外傳。以代碼、本機算出的分數及關聯產出草稿，缺漏據實標明，不推測原文或授權。"
+            original = bundle
             bundle, scores = project(bundle, scores)
             report_prompt = protected_prompt(bundle, scores)
             inspect_data(report_prompt, "all")
@@ -1844,6 +1891,9 @@ def _execute(adapter, args, audit):
             if args.production:
                 raise Abort("[中止] 外傳核准、用量帳本或模型呼叫失敗，請檢查本機設定") from None
             raise Abort(f"[錯誤] 呼叫 {adapter.display_name} API 失敗：{type(exc).__name__}，請檢查金鑰、模型、額度及連線") from None
+        if args.production and scores and bundle.get("topology"):
+            aliases = {a["asset_id"]: b["asset_id"] for a, b in zip(original["assets"], bundle["assets"])}
+            bundle["_local_path_basis"] = _path_basis(original, rules, aliases)
         result = save_outputs(args.output_dir, adapter.platform, report, json_text, json.loads(output_schema_text),
                               scores, bundle, production=args.production)
         if args.production:

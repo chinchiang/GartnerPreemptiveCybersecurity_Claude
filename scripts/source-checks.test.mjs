@@ -38,6 +38,7 @@ for (const [name, path, value, expected] of checks.output) test('比對來源：
   const parent = keys.reduce((o, k) => o[k], output);
   if (value === 'pop') parent[key].pop();
   else if (value === 'repeat') parent[key].push(parent[key][0]);
+  else if (value === 'reverse') parent[key].reverse();
   else parent[key] = value;
   const verdict = outputVerdict(output, schema, table, bundle);
   assert.equal(verdict?.kind, 'output_inconsistent');
@@ -49,4 +50,10 @@ test('即使模型自行填寫驗證證據也不能升級為已驗證', () => {
   Object.assign(output.attack_path_hypotheses.items[0], { status: 'validated-blocked',
     evidence: { authorization_reference: 'TEST', performed_at: '2026-09-08', result: '合成' } });
   assert.ok(outputVerdict(output, schema, table, bundle).problems.includes('unverified_evidence'));
+});
+
+test('平行邊的信任類型衝突時拒收', () => {
+  const data = structuredClone(bundle);
+  data.topology.edges.push({ ...data.topology.edges[0], trust: 'identity' });
+  assert.ok(outputVerdict(baseline, schema, table, data).problems.includes('topology_mismatch'));
 });

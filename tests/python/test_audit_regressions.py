@@ -83,11 +83,15 @@ class SentDataIsReserializedTest(unittest.TestCase):
             path.write_text(edit(path.read_text(encoding='utf-8')), encoding='utf-8')
             return aw.build_report_prompt(aw.load_inputs(folder, frozenset(), schema))
 
+    def test_duplicate_scope_is_fatal(self):
+        with self.assertRaisesRegex(aw.Abort, "欄位重複"):
+            self.prompt_after("scope.json", lambda text: text.replace("{", '{"organization":"other",', 1))
+
     def test_duplicate_json_key_does_not_carry_the_overwritten_value(self):
         # 第一個 edges 指向範圍外資產；解析時被後面的 edges 蓋掉，篩選後的資料與解析結果相同
         dup = '{\n  "edges": [{ "from": "internet", "to": "%s", "via": "x", "trust": "exposed" }],' % self.MARKER
         prompt = self.prompt_after('topology.json', lambda text: text.replace('{', dup, 1))
-        self.assertIn('"crown_jewels"', prompt)
+        self.assertNotIn('"crown_jewels"', prompt)
         self.assertNotIn(self.MARKER, prompt)
 
     def test_duplicate_csv_header_does_not_carry_the_overwritten_column(self):
