@@ -112,7 +112,7 @@ class GlmAdapter:
             try:
                 from openai import OpenAI  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install -r skills/glm/requirements.txt") from exc
+                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install --require-hashes --only-binary=:all: -r skills/glm/requirements.txt") from exc
             self._clients["openai"] = OpenAI(api_key=_api_key(), base_url=os.environ.get("GLM_BASE_URL", DEFAULT_BASE_URL))
         return self._clients["openai"]
 
@@ -124,7 +124,7 @@ class GlmAdapter:
             try:
                 import anthropic  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 anthropic SDK。請執行：pip install -r skills/glm/requirements.txt") from exc
+                raise analysis_workflow.Abort("[錯誤] 未安裝 anthropic SDK。請執行：pip install --require-hashes --only-binary=:all: -r skills/glm/requirements.txt") from exc
             self._clients["anthropic"] = anthropic.Anthropic(
                 api_key=_api_key(), base_url=os.environ.get("GLM_ANTHROPIC_BASE_URL", DEFAULT_ANTHROPIC_BASE_URL))
         return self._clients["anthropic"]

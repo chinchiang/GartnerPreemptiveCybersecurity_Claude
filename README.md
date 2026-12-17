@@ -30,7 +30,7 @@ downloads/                        建置產生的 ZIP 下載包
 
 | 平臺 | 最快路徑 |
 |---|---|
-| Claude | 把 `skills/claude/preemptive-exposure-analysis/` 放進 `.claude/skills/`，在 Claude Code 輸入 `/preemptive-exposure-analysis examples/synthetic-org` |
+| Claude | `python3 skills/claude/api-workflow.py --dry-run`，或把 `skills/claude/preemptive-exposure-analysis/` 放進 `.claude/skills/`，在 Claude Code 輸入 `/preemptive-exposure-analysis examples/synthetic-org` |
 | ChatGPT | Project 貼入 `skills/chatgpt/project-instructions.md`（建議；Custom GPT 預定 2026-12-11 退場，個人帳號已不能新建，`custom-gpt-instructions.md` 只給已經建好的 GPT）；或 Codex 使用 `skills/chatgpt/preemptive-exposure-analysis/` |
 | Grok | `skills/grok/system-prompt.md` 貼入對話，或 `python3 skills/grok/api-workflow.py --dry-run` |
 | GLM | Claude Code + GLM 後端使用 `skills/glm/preemptive-exposure-analysis/`；或 `python3 skills/glm/api-workflow.py --dry-run` |
@@ -43,6 +43,8 @@ downloads/                        建置產生的 ZIP 下載包
 
 **外傳前請先閱讀[資料保護指引](docs/guides/data-protection.md)。** 示範連線限核准合成檔。企業資料請用 `--production --dry-run` 預覽，外傳另須獨立政策與本批確認碼。限制外傳的資料請留在本機。
 
+**六個平臺各有一支 Python API 腳本。** Claude 與 Gemini 另附原生技能和本機驗證器。原生技能限核准合成資料。
+
 所有 API 腳本都支援 `--dry-run`（不需 API 金鑰）。金鑰一律以環境變數提供，儲存庫不含任何金鑰或真實資料。
 
 ## 驗證
@@ -52,6 +54,7 @@ npm run build
 npm run verify:static   # 資料、來源 ID、schema、下載檔、機敏字串（驗收在 npm test）
 npm run verify          # 加上 Playwright 瀏覽器檢查（導覽、搜尋、篩選、複製、下載、案例互動、行動裝置）；需先 npm ci
 python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py examples/synthetic-org
+python3 skills/claude/api-workflow.py --dry-run
 ```
 
 上面兩個指令驗的是專案本身（免金鑰、可重現）。**真實模型輸出**的驗收另用 `scripts/check-acceptance.mjs` 與 `.github/workflows/model-acceptance.yml`（手動觸發），人工判讀的部分記錄在 `docs/evidence/model-acceptance-template.md`；細節見 `docs/guides/deployment.md` 第 4.3 節。
@@ -59,6 +62,8 @@ python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py ex
 實際檢查結果記錄於 `verify-report.md`。`data/` 與 `downloads/` 為建置產物但有進版控，CI 會檢查它們與來源一致；修改 `docs/` 或 `skills/` 後請務必重新 `npm run build` 再提交。
 
 ## 安全邊界
+
+正式連線須補齊供應商保存審查與各檔觀測日，舊政策請先依[資料保護指引](docs/guides/data-protection.md)移轉。六個平臺的 SDK 以 Python 3.12 鎖定版本及 SHA-256 安裝。正式站的下載清單另附 Ed25519 簽章，驗證需從獨立管道取得發布指紋。
 
 正式分析須設定版本化費率、持久化帳本及一次性外傳核准。Python 腳本使用本機 SQLite，網站不提供模型 API 或帳號服務。請先閱讀[用量與核准說明](docs/guides/data-protection.md#正式用量政策與核准)。
 

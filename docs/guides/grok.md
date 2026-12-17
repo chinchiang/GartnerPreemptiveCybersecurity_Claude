@@ -67,7 +67,7 @@ Markdown 報告 + JSON（符合 `output-schema.json`）。縮短版合成範例�
 
 | 承載方式 | 需要 | 資料流向 |
 |---|---|---|
-| xAI API | `XAI_API_KEY`（環境變數）、`pip install -r skills/grok/requirements.txt`（xai-sdk、pydantic；`--compat` 用的 openai） | 資料送至 xAI API；**不啟用**伺服器端工具即不會觸發額外處理 |
+| xAI API | `XAI_API_KEY`（環境變數）、`pip install --require-hashes --only-binary=:all: -r skills/grok/requirements.txt`（xai-sdk、pydantic；`--compat` 用的 openai） | 資料送至 xAI API；**不啟用**伺服器端工具即不會觸發額外處理 |
 | grok.com | 帳號；自訂指令／Workspace 功能待驗證 | 資料上傳至 grok.com |
 
 ## 7. 逐步安裝或設定方式
@@ -81,7 +81,7 @@ Markdown 報告 + JSON（符合 `output-schema.json`）。縮短版合成範例�
 ### B. 開發者（xAI API）
 
 ```bash
-pip install -r skills/grok/requirements.txt
+pip install --require-hashes --only-binary=:all: -r skills/grok/requirements.txt
 python3 skills/grok/api-workflow.py --dry-run       # 無金鑰離線檢查
 export XAI_API_KEY=...                              # 勿寫入檔案
 export XAI_MODEL=grok-4.6                           # 以 docs.x.ai 確認

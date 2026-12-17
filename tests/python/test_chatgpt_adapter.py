@@ -65,7 +65,8 @@ class ChatGptAdapterTest(unittest.TestCase):
         self.assertEqual(record["clients"], [{"api_key": None, "base_url": None}])  # 照舊由 SDK 讀 OPENAI_API_KEY／OPENAI_BASE_URL
         report_call, json_call = record["calls"]
         for call in (report_call, json_call):
-            self.assertEqual(set(call), {"model", "instructions", "input"})  # 不傳 tools、temperature
+            self.assertEqual(set(call), {"model", "instructions", "input", "store"})
+            self.assertIs(call["store"], False)
             self.assertEqual(call["model"], "gpt-6-astra")
             self.assertIn("7. 平臺備註（ChatGPT）", call["instructions"])  # system 放在 instructions
         self.assertEqual([m["role"] for m in report_call["input"]], ["user"])
@@ -113,7 +114,7 @@ class ChatGptAdapterTest(unittest.TestCase):
             code, out, err = self.run_main()
         self.assertEqual(code, 1)
         self.assertIn("未安裝 openai SDK", err)
-        self.assertIn("pip install -r skills/chatgpt/requirements.txt", err)
+        self.assertIn("pip install --require-hashes --only-binary=:all: -r skills/chatgpt/requirements.txt", err)
 
     def test_model_from_env_and_flag(self):
         os.environ["OPENAI_MODEL"] = "example-env-model"

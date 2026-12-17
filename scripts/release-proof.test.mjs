@@ -1,0 +1,72 @@
+// release-proof.test.mjs — 發布來源、獨立指紋、驗收產物邊界
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stageReports } from './acceptance-artifacts.mjs';
+import { releaseProof, verifyDownload, verifyProof } from './release-proof.mjs';
+import { assemble, verifyPublish } from './verify-publish.mjs';
+
+function temporary(t) {
+  const root = mkdtempSync(join(tmpdir(), 'proof-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('簽章綁定工作流程、提交、清單及 ZIP，拒絕其他公鑰與被修改的檔案', t => {
+  const root = temporary(t);
+  const site = join(root, 'site');
+  const env = { GITHUB_REPOSITORY: 'org/web', GITHUB_SHA: 'b'.repeat(40), GITHUB_RUN_ID: '123',
+    GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: join(root, 'summary'),
+    GITHUB_WORKFLOW_REF: 'org/web/.github/workflows/pages.yml@refs/heads/main' };
+  const built = assemble(site, '2026-01-01T01:01:01Z', '/', env);
+  const fingerprint = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8').trim().split(' ').at(-1);
+  const manifest = built.get('downloads/manifest.json');
+  const proof = built.get('downloads/provenance.json');
+  const zip = join(site, 'downloads/skills-glm.zip');
+  assert.equal(verifyDownload(zip, fingerprint).commit, env.GITHUB_SHA);
+  assert.throws(() => releaseProof(manifest, { ...env, GITHUB_WORKFLOW_REF: 'refs/heads/dev' }), /發布來源/);
+  assert.throws(() => verifyProof(proof, releaseProof(manifest, env).fingerprint, manifest), /公鑰/);
+  assert.throws(() => verifyProof(proof.toString().replace(env.GITHUB_SHA, 'a'.repeat(40)), fingerprint, manifest), /簽章/);
+  assert.throws(() => verifyProof(proof, fingerprint, Buffer.from('{}')), /清單/);
+  writeFileSync(join(site, 'downloads/provenance.json'), '{}');
+  assert.throws(() => verifyPublish(site, built), /來源證明/);
+  writeFileSync(join(site, 'downloads/provenance.json'), proof);
+  writeFileSync(zip, 'bad');
+  assert.throws(() => verifyDownload(zip, fingerprint), /下載檔/);
+});
+
+test('只匯出六份指定報告，機敏內容在寫入前攔截', t => {
+  const root = temporary(t);
+  const output = join(root, 'output');
+  const target = join(root, 'review');
+  for (const variant of ['baseline', 'no-intel', 'injection']) {
+    const dir = join(output, variant);
+    mkdirSync(dir, { recursive: true });
+    for (const name of ['report.md', 'output.json', 'raw.txt']) writeFileSync(join(dir, 'glm-' + name), '{}');
+  }
+  const file = join(output, 'injection/glm-report.md');
+  writeFileSync(file, 'password=' + 'a'.repeat(32));
+  assert.throws(() => stageReports(output, target, 'glm'), /機敏/);
+  assert.equal(existsSync(target), false);
+  writeFileSync(file, '合成報告');
+  stageReports(output, target, 'glm');
+  assert.equal(readFileSync(join(target, 'injection/glm-report.md'), 'utf8'), '合成報告');
+  assert.equal(existsSync(join(target, 'injection/glm-raw.txt')), false);
+});
+
+test('真實模型驗收與正式簽章只從 main 執行，金鑰與上傳範圍分離', () => {
+  const read = file => readFileSync(new URL('../.github/workflows/' + file, import.meta.url), 'utf8');
+  const model = read('model-acceptance.yml');
+  const pages = read('pages.yml');
+  for (const workflow of [model, pages]) assert.ok(workflow.includes("if: github.ref == 'refs/heads/main'"));
+  for (const control of ['environment: model-acceptance', 'vars.MODEL_ACCEPTANCE_ENABLED', 'timeout-minutes: 35',
+    'persist-credentials: false', 'group: paid-model-acceptance', 'path: review/', 'retention-days: 7']) assert.ok(model.includes(control));
+  for (const workflow of [model, read('ci.yml')]) {
+    assert.match(workflow, /run: \|\n +(?:python3 -m )?pip install --require-hashes --only-binary=:all: -r /);
+  }
+  assert.ok(model.indexOf('vars.MODEL_ACCEPTANCE_ENABLED') < model.indexOf('secrets.'));
+  assert.match(model, /run: node scripts\/acceptance-artifacts\.mjs\n + - name: Upload[^\n]*\n +uses: actions\/upload-artifact/);
+  assert.match(pages, /verify-publish\.mjs .* --sign/);
+});

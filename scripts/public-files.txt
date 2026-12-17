@@ -65,6 +65,7 @@ skills/chatgpt/preemptive-exposure-analysis/references/task-spec.md
 skills/chatgpt/project-instructions.md
 skills/chatgpt/requirements.txt
 skills/claude/README.md
+skills/claude/api-workflow.py
 skills/claude/preemptive-exposure-analysis/SKILL.md
 skills/claude/preemptive-exposure-analysis/references/acceptance.md
 skills/claude/preemptive-exposure-analysis/references/input-schema.json
@@ -73,6 +74,7 @@ skills/claude/preemptive-exposure-analysis/references/scoring-rules.json
 skills/claude/preemptive-exposure-analysis/references/scoring-rules.md
 skills/claude/preemptive-exposure-analysis/scripts/analysis_workflow.py
 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py
+skills/claude/requirements.txt
 skills/deepseek/README.md
 skills/deepseek/api-workflow.py
 skills/deepseek/preemptive-exposure-analysis/SKILL.md

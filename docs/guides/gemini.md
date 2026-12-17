@@ -57,7 +57,7 @@ Markdown 報告 + JSON。縮短版合成範例與 Claude 教學第 5 節相同�
 |---|---|---|
 | Antigravity（App、CLI、IDE） | Google 帳號；技能讀檔、執行 `python3`（`validate_inputs.py` 只用標準函式庫） | 依 Antigravity 的設定送至 Gemini |
 | Gemini CLI | Google 帳號或 API 金鑰；同上 | 依 Gemini CLI 的設定送至 Gemini |
-| API 腳本 | `GEMINI_API_KEY`；`pip install -r skills/gemini/requirements.txt`（google-genai、openai） | 資料送至 generativelanguage.googleapis.com |
+| API 腳本 | `GEMINI_API_KEY`；`pip install --require-hashes --only-binary=:all: -r skills/gemini/requirements.txt`（google-genai、openai） | 資料送至 generativelanguage.googleapis.com |
 
 ## 7. 逐步安裝或設定方式
 
@@ -83,7 +83,7 @@ Markdown 報告 + JSON。縮短版合成範例與 Claude 教學第 5 節相同�
 ### C. API 腳本
 
 ```bash
-pip install -r skills/gemini/requirements.txt
+pip install --require-hashes --only-binary=:all: -r skills/gemini/requirements.txt
 python3 skills/gemini/api-workflow.py --dry-run
 export GEMINI_API_KEY=...                        # 勿寫入檔案；腳本只認這個，不讀 GOOGLE_API_KEY
 export GEMINI_MODEL=gemini-3.8-flash             # 預設值；需要更強的推理時改 gemini-4-argon

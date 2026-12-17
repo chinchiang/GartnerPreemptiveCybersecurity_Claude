@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [chatgpt, deepseek, gemini, glm, grok]
+        platform: [chatgpt, claude, deepseek, gemini, glm, grok]
     env:
       PLATFORM: ${{ matrix.platform }}
     steps:
@@ -49,7 +49,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install platform SDK from the hashed lock file
-        run: python3 -m pip install --require-hashes -r ".github/model-acceptance/$PLATFORM-requirements.txt"
+        run: |
+          python3 -m pip install --require-hashes --only-binary=:all: -r ".github/model-acceptance/$PLATFORM-requirements.txt"
       - name: Real-SDK smoke test (no network calls, no API keys)
         run: python3 tests/python/real_sdk_smoke.py "$PLATFORM"
 
@@ -84,7 +85,7 @@ jobs:
       - name: Python skills compile and dry-run (no API keys)
         run: |
           python3 -m py_compile skills/shared/*.py skills/*/api-workflow.py skills/*/preemptive-exposure-analysis/scripts/*.py
-          for p in chatgpt grok glm deepseek gemini; do python3 skills/$p/api-workflow.py --dry-run >/dev/null; done
+          for p in chatgpt grok glm deepseek gemini claude; do python3 skills/$p/api-workflow.py --dry-run >/dev/null; done
           for p in claude gemini; do python3 skills/$p/preemptive-exposure-analysis/scripts/validate_inputs.py examples/synthetic-org >/dev/null; done
       - name: Python tests (analysis workflow core, model adapters with fake SDKs, scope gate shared cases; stdlib unittest)
         run: python3 -m unittest discover -s tests/python -v
@@ -98,7 +99,7 @@ jobs:
             d=$(mktemp -d)
             {
               python3 -m zipfile -e "downloads/skills-$p.zip" "$d" &&
-              if [ "$p" != claude ]; then (cd "$d" && python3 "skills/$p/api-workflow.py" --dry-run >/dev/null); fi &&
+              (cd "$d" && python3 "skills/$p/api-workflow.py" --dry-run >/dev/null) &&
               # 會被單獨安裝的技能資料夾（Claude、Gemini）：技能內的 validate_inputs.py 也要能跑
               if [ "$p" = claude ] || [ "$p" = gemini ]; then
                 (cd "$d" && python3 "skills/$p/preemptive-exposure-analysis/scripts/validate_inputs.py" examples/synthetic-org >/dev/null)
@@ -114,7 +115,7 @@ jobs:
           [ "$code" -eq 2 ] || { echo "::error::示範引擎缺 scope 應以結束碼 2 拒絕，實際是 $code"; echo "$out"; exit 1; }
           echo '示範引擎：缺 scope 已拒絕（exit 2）'
           abort=$(python3 -c "import sys; sys.path.insert(0, 'skills/shared'); import analysis_workflow; print(analysis_workflow.MISSING_SCOPE_ABORT)")
-          for p in chatgpt grok glm deepseek gemini; do
+          for p in chatgpt grok glm deepseek gemini claude; do
             code=0; err=$(python3 skills/$p/api-workflow.py --dry-run --exclude scope 2>&1 >/dev/null) || code=$?
             if [ "$code" -ne 1 ] || ! printf '%s\n' "$err" | grep -qF -- "$abort"; then
               echo "::error::$p 缺 scope 應以結束碼 1 中止並印出授權範圍守門的訊息；實際結束碼 $code，stderr："; echo "$err"; exit 1

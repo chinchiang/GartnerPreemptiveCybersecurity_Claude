@@ -28,7 +28,7 @@ Grok（xAI）API 工作流程：先制型曝險分析（Preemptive Exposure Anal
 
 用法
   python3 skills/grok/api-workflow.py --dry-run            # 只跑流程、印出提示詞，不呼叫 API、不需 SDK
-  python3 skills/grok/api-workflow.py                      # xai_sdk（pip install -r skills/grok/requirements.txt）
+  python3 skills/grok/api-workflow.py                      # xai_sdk（pip install --require-hashes --only-binary=:all: -r skills/grok/requirements.txt）
   python3 skills/grok/api-workflow.py --compat             # OpenAI 相容端點（同一份 requirements 已含 openai；沒有實測）
   python3 skills/grok/api-workflow.py --input-dir <dir>    # 自己的資料夾
   python3 skills/grok/api-workflow.py --dry-run --exclude threat_intel   # 模擬缺漏（驗收第 6 項）
@@ -47,6 +47,7 @@ Grok（xAI）API 工作流程：先制型曝險分析（Preemptive Exposure Anal
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -76,6 +77,7 @@ class GrokAdapter:
         self._clients = {}   # 兩種呼叫方式各自建立、各自快取 client
 
     def add_arguments(self, parser):
+        parser.add_argument("--max-tokens", type=int, default=argparse.SUPPRESS, help="每段回應的最大輸出 token")
         parser.add_argument("--compat", action="store_true", help="改用 OpenAI 相容端點（沒有實測）")
 
     def describe(self, args):
@@ -114,7 +116,7 @@ class GrokAdapter:
                 from xai_sdk import Client  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
                 from xai_sdk.chat import assistant, system, user  # type: ignore
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 xai_sdk。請執行：pip install -r skills/grok/requirements.txt") from exc
+                raise analysis_workflow.Abort("[錯誤] 未安裝 xai_sdk。請執行：pip install --require-hashes --only-binary=:all: -r skills/grok/requirements.txt") from exc
             self._clients["xai_sdk"] = (Client(api_key=_api_key(), **({"channel_options": [("grpc.enable_retries", 0)]} if protected else {})), {"system": system, "user": user, "assistant": assistant})
         return self._clients["xai_sdk"]
 
@@ -124,7 +126,7 @@ class GrokAdapter:
             try:
                 from openai import OpenAI  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install -r skills/grok/requirements.txt") from exc
+                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install --require-hashes --only-binary=:all: -r skills/grok/requirements.txt") from exc
             self._clients["openai"] = OpenAI(api_key=_api_key(),
                                              base_url=os.environ.get("XAI_COMPAT_BASE_URL", COMPAT_BASE_URL))
         return self._clients["openai"]

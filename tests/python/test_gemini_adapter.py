@@ -230,7 +230,7 @@ class GeminiAdapterTest(unittest.TestCase):
                     code, out, err = self.run_main(*extra)
                 self.assertEqual(code, 1)
                 self.assertIn(f"未安裝 {sdk} SDK", err)
-                self.assertIn("pip install -r skills/gemini/requirements.txt", err)
+                self.assertIn("pip install --require-hashes --only-binary=:all: -r skills/gemini/requirements.txt", err)
 
     def test_dry_run_imports_no_sdk_and_needs_no_api_key(self):
         os.environ.pop("GEMINI_API_KEY")

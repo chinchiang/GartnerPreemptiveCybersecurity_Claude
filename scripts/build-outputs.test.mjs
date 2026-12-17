@@ -172,6 +172,16 @@ test('六平臺教學、平臺說明及可獨立使用的指令都標明聊天�
   }
 });
 
+test('建置拒絕浮動版本、缺漏雜湊及額外安裝選項，套件檔沿用 CI 鎖定內容', () => {
+  const lock = '.github/model-acceptance/chatgpt-requirements.txt';
+  const target = 'skills/chatgpt/requirements.txt';
+  const run = content => buildOutputs(inputs({ [target]: 'old', [lock]: content }));
+  const valid = 'example==1.0 --hash=sha256:' + 'a'.repeat(64);
+  assert.equal(run(valid).find(f => f.path === target).content, valid);
+  for (const bad of [valid.replace('==', '>='), 'example==1.0', valid + '\n-r other', '# empty'])
+    assert.throws(() => run(bad), /鎖定檔/);
+});
+
 // ---------- 缺少來源時中止 ----------
 
 test('缺少必要的單檔（例如 README.md）時中止，不默默給空字串；訊息寫出缺的路徑', () => {

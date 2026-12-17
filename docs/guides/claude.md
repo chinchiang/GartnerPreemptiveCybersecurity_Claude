@@ -4,7 +4,7 @@ order: 30
 platform: claude
 ---
 
-> **資料保護**　聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。此技能不含正式 API 腳本，本機檢查通過不代表允許上傳。
+> **資料保護**　聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。正式資料須另走本機 API 腳本的核准流程。本機檢查通過不代表允許上傳。
 
 ## 1. 用途、適用情境及能力限制
 
@@ -88,7 +88,8 @@ platform: claude
 |---|---|---|
 | Claude Code | Claude Code CLI／IDE／桌面版；讀取本機檔案權限 | 資料送至 Anthropic API（或你設定的相容端點） |
 | claude.ai | Pro/Max/Team/Enterprise、啟用 code execution、Settings > Features 上傳權限 | 資料上傳至 claude.ai |
-| API | API key（環境變數 `ANTHROPIC_API_KEY`，勿寫入程式碼）、`/v1/skills` 與 code execution 工具 | 資料送至 Anthropic API |
+| 本機 API 腳本 | Python 3.12、ANTHROPIC_API_KEY | 僅連線模式送出訊息 |
+| Skills API | API key（環境變數 `ANTHROPIC_API_KEY`，勿寫入程式碼）、`/v1/skills` 與 code execution 工具 | 資料送至 Anthropic API |
 
 不需要任何對外掃描工具；本 skill 不連線到情資平臺。企業使用者請確認資料處理協議。
 
@@ -130,6 +131,24 @@ curl https://api.anthropic.com/v1/skills \
 
 回傳的 `skill_id` 放入 Messages API 請求的 `container.skills`，並加入 code execution 工具（工具版本以官方文件為準）。上限：每次請求 20 個 skill、上傳 30 MB。
 
+### D. 本機 Python 腳本（Messages API）
+
+批次分析請解壓完整下載包，在包含 `skills/` 的目錄執行。此路徑直接送出兩段訊息，不上傳技能、不啟用工具。第一段產生正體中文報告，通過檢查後才連同報告送出第二段，要求結構化 JSON。
+
+```bash
+python3 skills/claude/api-workflow.py --dry-run
+```
+
+離線預覽不需要金鑰或 SDK。若要連線，先在獨立的 Python 3.12 虛擬環境中安裝鎖定套件。
+
+```bash
+python3 -m pip install --require-hashes --only-binary=:all: -r skills/claude/requirements.txt
+```
+
+連線會產生費用。以受控方式設定環境變數 `ANTHROPIC_API_KEY`，依帳戶可用模型設定 `ANTHROPIC_MODEL`，命令列 `--model` 優先。預設模型為 `claude-sonnet-5-5`，請先核對帳戶權限。`--max-tokens` 預設每段 16000。移除 `--dry-run` 僅可直接送出核准合成資料。成功後檢查 `output/claude-report.md` 和 `output/claude-output.json`。
+
+正式資料先依 `docs/guides/data-protection.md` 設定外傳、稽核及用量政策。供應商填 `claude`、路徑填 `native`。先以 `--production --dry-run --transfer-policy <政策檔> --input-dir <輸入目錄>` 預覽，核准後才可使用確認碼。固定連線到 https://api.anthropic.com，拒絕端點覆寫，不跟隨重新導向。每段逾時設定為 600 秒，自動重試次數為零。逾時後先查核費用，再重新申請核准。
+
 ## 8. 使用範例、預期結果及常見問題
 
 **範例**：`/preemptive-exposure-analysis examples/synthetic-org` → 先看到範圍摘要與資料品質，再逐步輸出八個章節與 JSON。
@@ -147,7 +166,8 @@ curl https://api.anthropic.com/v1/skills \
 
 依 `references/acceptance.md` 執行 9 項檢查：
 
-1. 先跑 `python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py examples/synthetic-org`（在儲存庫根目錄；若已安裝到 `.claude/skills/`，路徑為 `.claude/skills/preemptive-exposure-analysis/scripts/validate_inputs.py`），應顯示 9 檔筆數且「可以進行分析」。
+1. 先跑 `python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py examples/synthetic-org
+python3 skills/claude/api-workflow.py --dry-run`（在儲存庫根目錄；若已安裝到 `.claude/skills/`，路徑為 `.claude/skills/preemptive-exposure-analysis/scripts/validate_inputs.py`），應顯示 9 檔筆數且「可以進行分析」。
 2. 執行 skill，確認 `vpn-gw-01 / SYN-2026-0101` 為 P1 並含四個關鍵依據。
 3. 確認路徑 `internet → vpn-gw-01 → ad-dc-01 → erp-db-01` 存在且為 hypothesis。
 4. 驗證計畫每項標「尚未授權主動測試」。

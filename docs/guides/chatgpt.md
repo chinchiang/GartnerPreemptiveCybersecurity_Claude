@@ -83,7 +83,7 @@ V1：授權下外部版本確認 + 內部 BAS；**尚未授權主動測試**。
 |---|---|---|
 | Project／Custom GPT | ChatGPT 帳號（個人帳號已不能新建 Custom GPT，見第 1 節；方案名稱以官方為準） | 資料上傳至 OpenAI（依帳戶資料政策） |
 | Codex | Codex CLI／IDE 擴充／桌面版；本機檔案讀寫 | 檔案內容送至 OpenAI API |
-| API | `OPENAI_API_KEY`（環境變數）、`pip install -r skills/chatgpt/requirements.txt` | 資料送至 OpenAI API |
+| API | `OPENAI_API_KEY`（環境變數）、`pip install --require-hashes --only-binary=:all: -r skills/chatgpt/requirements.txt` | 資料送至 OpenAI API |
 
 不需要瀏覽、Actions 或任何掃描工具。
 
@@ -125,7 +125,7 @@ codex
 **B2. API 腳本**
 
 ```bash
-pip install -r skills/chatgpt/requirements.txt
+pip install --require-hashes --only-binary=:all: -r skills/chatgpt/requirements.txt
 python3 skills/chatgpt/api-workflow.py --dry-run          # 無金鑰離線檢查
 export OPENAI_API_KEY=...                                 # 勿寫入檔案
 export OPENAI_MODEL=gpt-6-astra                           # 預設值；在意成本可改 gpt-6.1-sol，以 developers.openai.com/api/docs/models 確認

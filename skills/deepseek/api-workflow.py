@@ -92,7 +92,7 @@ class DeepSeekAdapter:
             try:
                 from openai import OpenAI  # type: ignore  # 延遲載入：--dry-run 不需要 SDK
             except ImportError as exc:
-                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install -r skills/deepseek/requirements.txt") from exc
+                raise analysis_workflow.Abort("[錯誤] 未安裝 openai SDK。請執行：pip install --require-hashes --only-binary=:all: -r skills/deepseek/requirements.txt") from exc
             api_key = os.environ.get("DEEPSEEK_API_KEY")
             if not api_key:
                 raise analysis_workflow.Abort("[錯誤] 未設定環境變數 DEEPSEEK_API_KEY（請勿寫入程式碼或提交到 git）。")

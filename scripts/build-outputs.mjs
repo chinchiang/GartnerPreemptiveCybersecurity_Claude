@@ -86,7 +86,10 @@ export function inputFilesFrom(root) {
     return p.endsWith('/') ? walk(join(root, p)).map(read) : [read(join(root, p))];
   });
   const scripts = scriptFilesFrom(root).map(({ name, content }) => ({ path: `scripts/${name}`, content }));
-  return [...own, ...sourceFilesFrom(root), ...scripts];
+  const sources = sourceFilesFrom(root);
+  const locks = sources.filter(f => /^skills\/[a-z]+\/requirements\.txt$/.test(f.path))
+    .map(f => read(join(root, '.github/model-acceptance', f.path.split('/')[1] + '-requirements.txt')));
+  return [...own, ...sources, ...locks, ...scripts];
 }
 
 // files：[{ path, content }]，path 相對於 repo、用 /。回傳全部建置產物 [{ path, content }]
@@ -114,6 +117,14 @@ export function buildOutputs(files) {
 
   // 技能包組裝器的產物（複本、嵌入區塊、規則說明行、scope-gate.js 的 scope 定義）；data/skills.js 與 ZIP 收的是改寫後的 skills/
   const generated = generatedFiles(files);
+  // 只接受固定版本及 SHA-256，禁止下載網址、額外索引及巢狀安裝選項。
+  for (const { path } of files.filter(f => /^skills\/[a-z]+\/requirements\.txt$/.test(f.path))) {
+    const content = required('.github/model-acceptance/' + path.split('/')[1] + '-requirements.txt');
+    const specs = content.replace(/\\\n/g, ' ').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+    if (!specs.length || specs.some(s => !/^[\w.-]+(?:\[[\w.,-]+\])?==[\w.+-]+(?:\s+--hash=sha256:[0-9a-f]{64})+$/.test(s)))
+      throw Error('套件鎖定檔不合格：' + path);
+    generated.push({ path, content });
+  }
   const skillFiles = under(files, 'skills', generated).map(f => {
     const name = posix.basename(f.path);
     // .md 另記 bodyStart（frontmatter 的長度）：網站的渲染檢視從這裡開始，原始碼檢視、複製、下載仍用含 frontmatter 的 content

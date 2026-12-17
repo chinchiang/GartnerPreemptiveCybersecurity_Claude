@@ -1,4 +1,4 @@
-"""授權範圍守門：五支 api-workflow.py 與 Claude、Gemini 技能的 validate_inputs.py，對共用案例的判定必須與 JS 的守門（assets/scope-gate.js，網站示範引擎使用）一致。
+"""授權範圍守門：六支 api-workflow.py 與 Claude、Gemini 技能的 validate_inputs.py，對共用案例的判定必須與 JS 的守門（assets/scope-gate.js，網站示範引擎使用）一致。
 
 案例在 tests/fixtures/scope-cases.json（JS 那邊由 scripts/scope-cases.test.mjs 套在示範引擎上）。
 這裡只看腳本的外部行為：結束碼與輸出訊息。執行：python3 -m unittest discover -s tests/python
@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SYNTHETIC = ROOT / "examples" / "synthetic-org"
 CASES = json.loads((ROOT / "tests" / "fixtures" / "scope-cases.json").read_text(encoding="utf-8"))["cases"]
-API_PLATFORMS = ["chatgpt", "grok", "glm", "deepseek", "gemini"]
+API_PLATFORMS = ["chatgpt", "claude", "grok", "glm", "deepseek", "gemini"]
 SKILL_FOLDER_PLATFORMS = ["claude", "gemini"]   # validate_inputs.py 是 skills/shared/ 母本的複本，兩份各跑一次
 
 

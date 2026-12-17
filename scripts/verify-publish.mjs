@@ -1,5 +1,6 @@
 // verify-publish.mjs — 組裝並核對靜態網站的最終發布檔案及技能包
-import { lstatSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { releaseProof, verifyProof, verifyDownload } from './release-proof.mjs';
+import { appendFileSync, lstatSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -87,7 +88,12 @@ function expectedFiles(iso, base) {
 }
 
 export function verifyPublish(dir, expected) {
-  checkTree(dir, '', paths);
+  const signed = expected.has('downloads/provenance.json');
+  checkTree(dir, '', signed ? [...paths, 'downloads/provenance.json'] : paths);
+  if (signed) {
+    const proof = readFileSync(join(dir, 'downloads/provenance.json'));
+    if (!proof.equals(expected.get('downloads/provenance.json'))) throw Error('來源證明不符');
+  }
   for (const path of paths) {
     const bytes = readFileSync(join(dir, path));
     if (path.endsWith('.zip')) inspectArchive(bytes);
@@ -106,8 +112,18 @@ export function verifyPublish(dir, expected) {
       readFileSync(join(dir, 'downloads/SHA256SUMS.txt'), 'utf8') !== sums.join('')) throw Error('摘要清單不符');
 }
 
-export function assemble(dir, iso, base = '/') {
+export function assemble(dir, iso, base = '/', release = null) {
   const expected = expectedFiles(iso, base);
+  let fingerprint;
+  if (release) {
+    const manifest = expected.get('downloads/manifest.json');
+    const signed = releaseProof(manifest, release);
+    fingerprint = signed.fingerprint;
+    verifyProof(signed.proof, fingerprint, manifest);
+    expected.set('downloads/provenance.json', Buffer.from(signed.proof));
+    expected.set('index.html', Buffer.from(expected.get('index.html').toString()
+      .replace('</head>', '<meta name="release-proof" content="ed25519">\n</head>')));
+  }
   mkdirSync(dir);
   for (const [path, data] of expected) {
     const file = join(dir, path);
@@ -115,12 +131,18 @@ export function assemble(dir, iso, base = '/') {
     writeFileSync(file, data, { flag: 'wx' });
   }
   verifyPublish(dir, expected);
+  if (release) {
+    for (const name of names) verifyDownload(join(dir, 'downloads', name), fingerprint);
+    const summary = '發布提交 ' + release.GITHUB_SHA + '，Ed25519 公鑰指紋（SHA-256） ' + fingerprint;
+    console.log(summary);
+    if (release.GITHUB_STEP_SUMMARY) appendFileSync(release.GITHUB_STEP_SUMMARY, summary + '\n');
+  }
   return expected;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [, , dir, iso, base] = process.argv;
   if (!dir || !iso) throw Error('請指定全新發布目錄及提交時間');
-  assemble(resolve(dir), iso, base);
-  console.log('發布檢查通過，已核對 ' + paths.length + ' 個檔案及 ' + names.length + ' 個 ZIP');
+  const expected = assemble(resolve(dir), iso, base, process.argv[5] === '--sign' ? process.env : null);
+  console.log('發布檢查通過，已核對 ' + expected.size + ' 個檔案及 ' + names.length + ' 個 ZIP');
 }

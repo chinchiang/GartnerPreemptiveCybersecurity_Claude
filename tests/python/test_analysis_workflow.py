@@ -684,6 +684,18 @@ class WorkflowRunTest(unittest.TestCase):
             code = aw.main(adapter, ["--output-dir", str(self.out), *extra])
         return code, stdout.getvalue(), stderr.getvalue()
 
+    def reviewed_policy(self, folder):
+        from datetime import datetime, timezone
+        today = datetime.now(timezone.utc).date().isoformat()
+        policy = json.loads((ROOT / "tests/fixtures/transfer-policy.json").read_text(encoding="utf-8"))
+        policy.update(processing=dict(provider="fake", route="native", contract="mock", region="TW",
+                                      reviewed_on=today, valid_until=today, training=False, allow_conversation_state=False,
+                                      max_retention_days=30, provider_retention_days=0),
+                      freshness=dict(max_age_days=3650, observed_on={name: today for name, *_ in aw.INPUT_FILES}))
+        path = folder.parent / "policy.json"
+        path.write_text(json.dumps(policy), encoding="utf-8")
+        return path
+
     def production_folder(self):
         folder = Path(self.tmp.name) / "production"
         shutil.copytree(ROOT / "examples" / "synthetic-org", folder)
@@ -691,6 +703,70 @@ class WorkflowRunTest(unittest.TestCase):
         scope["authorized_scope"]["expires_on"] = "9999-12-31"
         (folder / "scope.json").write_text(json.dumps(scope), encoding="utf-8")
         return folder
+
+    def test_six_platform_security_matrix(self):
+        from fake_sdk import load_platform_script
+        folder = self.production_folder()
+        path = self.reviewed_policy(folder)
+        policy = json.loads(path.read_text(encoding="utf-8"))
+        usage = json.loads((ROOT / "tests/fixtures/usage-policy.json").read_text(encoding="utf-8"))
+        review = policy["processing"]
+        review.update(allow_conversation_state=True, provider_retention_days=1)
+        for platform, class_name in [
+            ("claude", "ClaudeAdapter"), ("chatgpt", "ChatGptAdapter"), ("gemini", "GeminiAdapter"),
+            ("grok", "GrokAdapter"), ("glm", "GlmAdapter"), ("deepseek", "DeepSeekAdapter"),
+        ]:
+            adapter = getattr(load_platform_script(platform), class_name)()
+            review["provider"] = platform
+            policy["approved_providers"] = [platform]
+            usage["prices"][0]["provider"] = platform
+            path.write_text(json.dumps(policy), encoding="utf-8")
+            flags = ["--input-dir", str(folder), "--transfer-policy", str(path), "--model", "test-model"]
+            db = Path(self.tmp.name) / (platform + ".db")
+            with self.subTest(platform=platform), mock.patch.dict(
+                    os.environ, USAGE_DB=str(db), USAGE_POLICY=json.dumps(usage), SERVICE_SUBJECT="service"), \
+                    mock.patch.object(adapter, "send", return_value="https://invalid.example") as send:
+                def run(*extra):
+                    return self.run_main(adapter, *flags, "--max-tokens", "4096", *extra)
+
+                code, out, err = run("--dry-run")
+                self.assertEqual(code, 0, err)
+                self.assertNotIn("vpn-gw-01", out + err)
+                self.assertIn("Host-A1", out)
+                self.assertFalse(db.exists())
+                # 示範模式沒有正式用量政策兜底，仍須在載入 SDK 前拒絕。
+                for value in ("0", "-1"):
+                    self.assertEqual(self.run_main(adapter, "--dry-run", "--max-tokens", value)[0], 1)
+                marker = "sk-" + "dummy" * 5
+                status, output, errors = self.run_main(adapter, "--dry-run", "--model", marker)
+                self.assertEqual(status, 1)
+                self.assertNotIn(marker, output + errors)
+                sha = err.split("SHA-256=")[1].split()[0]
+                now = time.time_ns() // 1000000
+                approval = dict(approval_id=uuid.uuid4().hex, subject="service", approved_by="reviewer",
+                                provider=platform, model="test-model", policy_version="v1", request_hash=sha,
+                                issued_at=now, expires_at=now + 900000, status="approved")
+                confirm = ["--confirm-transfer", sha]
+                self.assertEqual(run(*confirm)[0], 1)
+                os.environ["TRANSFER_APPROVAL"] = json.dumps(approval)
+                for extra in ([], ["--max-tokens", "0"], ["--max-tokens", "8001"], ["--model", "bad id"],
+                              ["--exclude", "scope"], ["--max-tokens", "4095"], ["--model", "unknown"]):
+                    self.assertEqual(run(*confirm, *extra)[0] if extra else run()[0], 1)
+                with mock.patch.dict(os.environ, ANTHROPIC_BASE_URL="https://invalid.example"):
+                    self.assertEqual(run(*confirm)[0], 1)
+                for change in ({"approved_providers": []}, {"processing": dict(review, training=True)},
+                               {"processing": dict(review, provider_retention_days=31)}, {"freshness": {}}):
+                    path.write_text(json.dumps(dict(policy, **change)), encoding="utf-8")
+                    self.assertEqual(run(*confirm)[0], 1)
+                    self.assertEqual(run("--dry-run")[0], 1)
+                path.write_text(json.dumps(policy), encoding="utf-8")
+                send.assert_not_called()
+                # 合格批次才能送出第一段。危險回覆不得回傳模型，核准不可重播。
+                self.assertEqual(run(*confirm)[0], 1)
+                self.assertEqual(run(*confirm)[0], 1)
+                send.assert_called_once()
+                self.assertNotIn("vpn-gw-01", str(send.call_args.args[0]))
+                self.assertFalse(self.out.exists())
 
     def test_csv_boolean_cases_and_scores(self):
         folder = self.production_folder()
@@ -806,7 +882,7 @@ class WorkflowRunTest(unittest.TestCase):
         value["authorized_scope"]["expires_on"] = "9999-12-31"
         scope.write_text(json.dumps(value), encoding="utf-8")
         args = ["--input-dir", str(folder), "--dry-run", "--transfer-policy",
-                str(ROOT / "tests/fixtures/transfer-policy.json")]
+                str(self.reviewed_policy(folder))]
         adapter = FakeAdapter([])
 
         def snapshot():
@@ -832,6 +908,21 @@ class WorkflowRunTest(unittest.TestCase):
             usage_ledger.maintain()
             self.assertFalse(report.exists())
 
+    def test_stale_or_unreviewed_transfer_stops_before_confirmation(self):
+        folder = self.production_folder()
+        path = self.reviewed_policy(folder)
+        base = json.loads(path.read_text(encoding="utf-8"))
+        for change in ({"processing": None}, {"freshness": None},
+                       {"freshness": dict(base["freshness"], observed_on={})}):
+            path.write_text(json.dumps({**base, **change}), encoding="utf-8")
+            adapter = FakeAdapter([])
+            for flags in ([], ["--dry-run"]):
+                code, out, err = self.run_main(adapter, "--input-dir", str(folder), "--transfer-policy", str(path), *flags)
+                self.assertEqual(code, 1, err)
+                self.assertNotIn("SHA-256=", err)
+                self.assertFalse(out)
+                self.assertFalse(adapter.calls)
+
     def test_protected_transfer(self):
         folder = Path(self.tmp.name) / "approved"
         shutil.copytree(ROOT / "examples/synthetic-org", folder)
@@ -848,7 +939,7 @@ class WorkflowRunTest(unittest.TestCase):
                               USAGE_DB=str(Path(self.tmp.name) / "jobs.db"))
         env.start()
         self.addCleanup(env.stop)
-        flags += ["--transfer-policy", str(ROOT / "tests/fixtures/transfer-policy.json")]
+        flags += ["--transfer-policy", str(self.reviewed_policy(folder))]
         code, out, err = self.run_main(adapter, *flags, "--dry-run")
         self.assertEqual(code, 0, err)
         self.assertIn("Host-A1", out)
@@ -1132,9 +1223,10 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertEqual(adapter.calls, [])
 
     def test_api_error_exits_1_without_traceback(self):
-        code, out, err = self.run_main(FakeAdapter([], error=ConnectionError("連線逾時")))
+        code, out, err = self.run_main(FakeAdapter([], error=ConnectionError("PRIVATE-API-KEY")))
         self.assertEqual(code, 1)
-        self.assertIn("連線逾時", err)
+        self.assertIn("ConnectionError", err)
+        self.assertNotIn("PRIVATE-API-KEY", err)
         self.assertNotIn("Traceback", err)
         self.assertFalse(self.out.exists())
 

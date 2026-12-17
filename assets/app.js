@@ -332,7 +332,7 @@
       </div>
       <details class="card integrity">
         <summary>核對下載檔案（SHA-256）</summary>
-        <p>版本 <code>${esc(D.manifest.version?.slice(0, 12) || '')}</code> · <a download href="downloads/SHA256SUMS.txt">下載摘要清單</a> · <a download href="downloads/manifest.json">下載 JSON 清單</a></p>
+        <p>版本 <code>${esc(D.manifest.version?.slice(0, 12) || '')}</code> · <a download href="downloads/SHA256SUMS.txt">下載摘要清單</a> · <a download href="downloads/manifest.json">下載 JSON 清單</a>${document.querySelector('meta[name="release-proof"]') ? ' · <a download href="downloads/provenance.json">下載簽章與建置來源</a>' : ''}</p>
         <p>比對完整摘要，確認檔案與這一版相符。若不一致，請勿執行。<a href="#/data-protection">查看核對方式</a></p>
         ${(D.manifest.packages || []).map(p => `<div class="checksum"><strong>${esc(p.name)}</strong> · ${p.bytes.toLocaleString('zh-TW')} 位元組
           <code>${esc(p.sha256)}</code><button type="button" class="btn small secondary" data-hash="${esc(p.sha256)}" aria-label="複製 ${esc(p.name)} 的 SHA-256">複製摘要</button></div>`).join('')}
