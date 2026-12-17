@@ -6,6 +6,76 @@ import { outputVerdict } from './output-verdict.mjs';
 import demo from '../assets/demo.js';
 import { prepare, scenarios, runScenario } from './scenarios.mjs';
 
+test('改善試算保留同一資產上的其他發現，原始報告不變', () => {
+  const { data } = prepare(scenarios.find(s => s.id === 'enterprise'));
+  const result = demo.analyze(data);
+  const baseline = demo.toSchema(result, data);
+  const c = demo.compareRemediation(result, ['F001', 'F001']);
+  assert.equal(c.verified, false);
+  assert.equal(c.actions.length, 1);
+  assert.equal(c.before.count, 14);
+  assert.equal(c.estimated.count, 13);
+  assert.equal(c.estimated.priorities.P1, 4);
+  assert.equal(c.assets[0].before.score, 86);
+  assert.equal(c.assets[0].estimated.finding_id, 'F002');
+  assert.equal(c.assets[0].estimated.priority, 'P2');
+  assert.equal(c.assets[0].estimated.score, 52.5);
+  assert.ok(c.paths.some(p => p.id === 'H1' && p.before === 6.4 && p.estimated === 4.4));
+  const both = demo.compareRemediation(result, ['F001', 'F002']);
+  assert.equal(both.assets[0].estimated, null);
+  assert.ok(both.paths.every(p => p.unknown_nodes.includes('A01') && p.status === 'hypothesis'));
+  assert.deepEqual(demo.toSchema(result, data), baseline);
+});
+
+test('暫時緩解保留原分數與路徑，缺少拓樸時不推論阻斷', () => {
+  const { data } = prepare(scenarios.find(s => s.id === 'enterprise'));
+  const c = demo.compareRemediation(demo.analyze(data), ['F009']);
+  assert.equal(c.actions[0].assumed_removed, false);
+  assert.deepEqual(c.before, c.estimated);
+  assert.ok(c.paths.every(p => p.before === p.estimated));
+  const missing = demo.compareRemediation(demo.analyze(data, { inputs: { topology: false } }), ['F001']);
+  assert.equal(missing.topology_available, false);
+  assert.deepEqual(missing.paths, []);
+});
+
+test('試算只接受本次授權、清冊可見且有改善建議的唯一編號', () => {
+  const { data } = prepare(scenarios.find(s => s.id === 'enterprise'));
+  data.scope.authorized_scope.excluded_assets = ['A10'];
+  const r = demo.analyze(data);
+  for (const selection of [[], ['F012'], ['F001', 'F012'], ['F004'], ['F999']])
+    assert.equal(demo.compareRemediation(r, selection), null);
+  assert.doesNotMatch(JSON.stringify(demo.compareRemediation(r, ['F001'])), /A10|F012|s3-backup-bucket/);
+  assert.equal(demo.compareRemediation(demo.analyze(data, { inventoryCompleteness: 0 }), ['F001']), null);
+  assert.equal(demo.compareRemediation(demo.analyze({ ...data, scope: null }), ['F001']), null);
+  r.findings.push(r.findings[0]);
+  assert.equal(demo.compareRemediation(r, [r.findings[0].finding_id]), null);
+});
+
+test('七種授權情境逐項及組合試算，與完整重跑的分數、優先級及路徑可行性一致', () => {
+  for (const spec of scenarios.filter(s => s.id !== 'unauthorized')) {
+    const { data, inputs } = prepare(spec);
+    for (const params of [{ inputs }, { inputs, inventoryCompleteness: 79, riskAppetite: 'strict' }]) {
+      const result = demo.analyze(data, params);
+      const ids = result.recs.map(r => r.finding_id);
+      for (const selection of [...ids.map(id => [id]), ids]) {
+        if (!selection.length) continue;
+        const c = demo.compareRemediation(result, selection);
+        const removed = result.recs.filter(r => selection.includes(r.finding_id) && r.plan.kind === '根本修正');
+        const next = demo.analyze({ ...data, vulnerabilities: data.vulnerabilities.filter(
+          v => !removed.some(r => r.finding_id === v.finding_id)) }, params);
+        assert.deepEqual(c.residual.map(f => [f.finding_id, f.score, f.priority]),
+          next.findings.map(f => [f.finding_id, f.score, f.priority]), spec.id);
+        const relevant = next.hypotheses.filter(h => h.nodes.some(id => c.assets.some(a => a.asset_id === id)));
+        assert.equal(c.paths.length, relevant.length);
+        for (const p of c.paths) {
+          const match = relevant.find(h => JSON.stringify(h.nodes) === JSON.stringify(p.nodes));
+          assert.equal(p.estimated, match.feasibility, spec.id);
+        }
+      }
+    }
+  }
+});
+
 const expected = {
   enterprise({ report }) {
     assert.equal(report.exposure_priorities.items[0].score, 86);

@@ -386,6 +386,66 @@
   }
 
   // ---------- 案例互動展示 ----------
+  function comparisonPanel(R) {
+    if (!R.recs.length) return '<p class="small">本次沒有可供試算的 P1 或 P2 改善建議。</p>';
+    return `<section class="card" aria-labelledby="compare-heading">
+      <h3 id="compare-heading" class="card-h">改善前後比較與殘餘風險</h3>
+      <p>勾選上表的改善項目，預估同一份清冊的變化。試算不會修改原始報告，調整輸入或評分設定後會清除選擇。</p>
+      <fieldset class="compare-options"><legend>選擇改善項目</legend>
+        ${R.recs.map(r => `<label class="checkbox-row"><input type="checkbox" data-remedy value="${esc(r.finding_id)}">
+          <span><strong>${esc(r.finding_id)}</strong> · ${esc(r.asset_id)} · ${esc(r.priority)} · ${esc(r.plan.kind)}</span></label>`).join('')}
+      </fieldset>
+      <div class="btn-row"><button class="btn small secondary" id="clear-remedies" disabled>清除選擇</button>
+        <button class="btn small" id="dl-comparison" disabled>下載試算 JSON</button></div>
+      <div id="comparison-result"></div></section>`;
+  }
+
+  function comparisonResults(c) {
+    const score = f => f ? `${esc(f.finding_id)} · ${esc(f.priority)}（${esc(f.score)} 分）` : '無剩餘發現，風險未知';
+    const summary = s => `<td>${s.count}</td><td>${s.priorities.P1} / ${s.priorities.P2}</td><td>${score(s.highest)}</td>`;
+    const paths = !c.topology_available ? '缺少可用拓樸，無法判斷路徑變化。'
+      : `共 ${c.total_paths} 條路徑假設，${c.paths.length} 條經過所選資產，其中 ${c.paths.filter(p => p.before !== p.estimated).length} 條可行性改變。`;
+    return `<p class="callout warn"><strong>僅供試算，尚未驗證。</strong>${esc(c.assumptions)}未知節點依示範規則取 ${c.unknown_node_likelihood} 分。${c.data_quality.limited ? '本次資料有限，請一併核對資料缺漏。' : ''}</p>
+      <div class="table-wrap"><table><thead><tr><th>整體</th><th>發現數</th><th>P1 / P2</th><th>最高曝險</th></tr></thead>
+        <tbody><tr><th scope="row">現況</th>${summary(c.before)}</tr><tr><th scope="row">預估</th>${summary(c.estimated)}</tr></tbody></table></div>
+      <h4>所選資產的最高曝險</h4>
+      <div class="table-wrap"><table><thead><tr><th>資產</th><th>現況</th><th>預估剩餘</th></tr></thead><tbody>
+        ${c.assets.map(a => `<tr><td>${esc(a.asset_id)}</td><td>${score(a.before)}</td><td>${score(a.estimated)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <h4>攻擊路徑假設與可行性（0–10 分）</h4><p>${paths}</p>
+      ${c.paths.length ? `<div class="table-wrap"><table><thead><tr><th>路徑</th><th>節點</th><th>現況</th><th>預估</th></tr></thead><tbody>
+        ${c.paths.map(p => `<tr><td>${esc(p.id)}</td><td>${esc(p.nodes.join(' → '))}${p.unknown_nodes.length ? `<br>可能性未知的節點　${esc(p.unknown_nodes.join('、'))}` : ''}</td><td>${p.before}</td><td>${p.estimated}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+      <h4>驗收與後續追蹤</h4>
+      <ul>${c.actions.map(a => `<li><strong>${esc(a.finding_id)} · ${a.assumed_removed ? '假設根本修正成功' : '暫時緩解，保留原分數'}</strong>
+        <br>${esc(a.owner)} · ${esc(a.approval)}<br>${esc(a.verify)}。擬採措施生效後，${esc(a.follow_up)}。</li>`).join('')}</ul>
+      ${c.residual.length ? `<details><summary>檢視剩餘 ${c.residual.length} 筆發現</summary>
+        <ul>${c.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)} · 資料齊備程度${esc(f.confidence)}</li>`).join('')}</ul></details>` : ''}`;
+  }
+
+  function bindComparison(R, el) {
+    const controls = $$('[data-remedy]', el);
+    if (!controls.length) return;
+    const clear = $('#clear-remedies', el), save = $('#dl-comparison', el);
+    let comparison = null;
+    function update() {
+      comparison = window.DEMO.compareRemediation(R, controls.filter(c => c.checked).map(c => c.value));
+      clear.disabled = !controls.some(c => c.checked);
+      save.disabled = !comparison;
+      $('#comparison-result', el).innerHTML = comparison ? comparisonResults(comparison)
+        : clear.disabled ? '' : '發現編號無法唯一對應，請核對資料。';
+    }
+    controls.forEach(c => c.addEventListener('change', update));
+    clear.addEventListener('click', () => {
+      controls.forEach(c => { c.checked = false; });
+      update();
+      controls[0].focus();
+    });
+    save.addEventListener('click', () => {
+      if (comparison) download('remediation-simulation.json', JSON.stringify(comparison, null, 2), 'application/json');
+    });
+  }
+
   function viewCase(el) {
     const data = D.caseData;
     if (!data) { el.innerHTML = '<p>缺少案例資料。</p>'; return; }
@@ -453,12 +513,14 @@
         <div class="table-wrap"><table><thead><tr><th>優先</th><th>資產</th><th>行動</th><th>負責</th><th>工作量</th><th>驗證方式</th><th>核准</th></tr></thead><tbody>${R.recs.map(r => `<tr><td><span class="score ${r.priority}">${r.priority}</span></td><td>${esc(r.asset)}<br>${esc(r.finding_id)}</td><td>${esc(r.plan.kind)} · ${esc(r.action)}
           <details><summary>變更與追蹤</summary>${esc(r.plan.impact)}<br>${esc(r.plan.dependency)}<br>補償措施建議：${esc(r.plan.compensation)}<br>殘餘風險：${esc(r.plan.residual)}</details></td><td>${esc(r.owner)}</td><td>${esc(r.effort)}</td><td class="small">${esc(r.verify)}</td><td class="small">${esc(r.approval)}</td></tr>`).join('')}</tbody></table></div>
         ${R.compensating.length ? `<h3>補償控制缺口</h3><ul>${R.compensating.map(c => `<li><strong>${esc(c.control)}</strong>：缺口 ${esc(c.gaps)}${c.note ? `（${esc(c.note)}）` : ''}</li>`).join('')}</ul>` : ''}</div>
+        ${comparisonPanel(R)}
         <div class="card"><h2 class="card-h">5. 安全驗證計畫（輸出 O4，僅為提案）</h2>
         <div class="table-wrap"><table><thead><tr><th>#</th><th>待驗證假設</th><th>方法</th><th>授權狀態</th><th>範圍排除</th><th>成功準則</th></tr></thead><tbody>${R.validation.map(v => `<tr><td>${v.id}</td><td>${esc(v.hypothesis)}</td><td>${esc(v.method)}</td><td>${esc(v.requires)}</td><td class="small">${v.scope_exclusions.map(esc).join('；') || '—'}</td><td>${esc(v.success)}</td></tr>`).join('') || '<tr><td colspan="6">無攻擊路徑假設，無驗證計畫。</td></tr>'}</tbody></table></div></div>
         <div class="card"><h2 class="card-h">6. 人工審查點（必經）</h2><ol class="steps">${R.reviewPoints.map(p => `<li><strong>${esc(p.stage)}</strong>（${esc(p.who)}）：${esc(p.what)}</li>`).join('')}</ol></div>
         <div class="card"><h2 class="card-h">7. 管理摘要（輸出 O5）</h2>${md(R.summary.header)}${md(R.summary.text)}<p class="small">${R.summary.masked ? '依 reporting.mask_identifiers 預設值，摘要以資產類型與編號取代主機名稱。' : ''}正文 ${R.summary.length} 字（規格：≤ 300 字；對象列不計）。</p></div>
         <div class="card"><h2 class="card-h">8. 追蹤指標（輸出 O6）</h2><div class="table-wrap"><table><thead><tr><th>指標</th><th>目前值</th><th>示範目標</th><th>本機判定</th></tr></thead><tbody>${R.metrics.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.value)}</td><td>${esc(m.target)}</td><td>${esc(m.status)}</td></tr>`).join('')}</tbody></table></div>
         <h3>後續追蹤（示範時間軸）</h3><div class="timeline">${[['T+0', '產出初版優先序與假設；提交人工審查'], ['T+2 天', '系統擁有者確認 P1 排序；CISO 決定是否授權外部驗證'], ['T+7 天', '對外曝露 P1 完成修補或緩解；重新執行分析比較差異'], ['T+14 天', '完成授權驗證；更新攻擊路徑狀態（已阻斷／仍可行）'], ['每週', '追蹤指標更新；範圍與資料品質再確認']].map(([t, d]) => `<div class="ev"><strong>${t}</strong> ${d}</div>`).join('')}</div></div>`;
+      bindComparison(R, el);
     }
     function reportMd(R) {
       return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map(f => `| ${f.priority} | ${f.asset.name} | ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${f.factors.join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${R.hypotheses.map((h) => `${h.id}. internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map(r => `- [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;

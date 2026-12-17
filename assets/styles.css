@@ -466,6 +466,17 @@ main .case-title { margin-top:0; border:0; padding-top:0; font-size:1.15rem; }
 .integrity summary { cursor:pointer; font-weight:700; }
 .checksum { padding-block:1rem; border-top:1px solid var(--border); }
 .checksum code { display:block; margin-block:.5rem; white-space:normal; overflow-wrap:anywhere; }
+.compare-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 4px 12px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; }
+#comparison-result table { min-width: 0; }
+#comparison-result th { min-width: 0; white-space: normal; }
+@media (max-width: 600px) {
+  #comparison-result th, #comparison-result td { padding: 8px 5px; font-size: 13px; overflow-wrap: anywhere; }
+  #comparison-result th:first-child, #comparison-result td:first-child { width: 4em; }
+}
+.compare-options legend { padding: 0 6px; font-weight: 600; }
+.compare-options label { cursor: pointer; border-radius: 8px; padding: 0 6px; }
+.compare-options label:has(:checked) { background: var(--accent-soft); }
+.compare-options input { flex: none; }
 .checkbox-row { display: flex; gap: 10px; align-items: center; min-height: 40px; margin: 2px 0; font-size: 14.5px; }
 .checkbox-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
 .checkbox-row select { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text); }
