@@ -157,8 +157,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(runDir, 'visual-results.json'), JSON.stringify(evidence, null, 2));
   if (process.argv[3] === '--annotate') {
     // 透過檢查註記保留兩次執行都能讀到的證據，即使 ZIP 已過期。
-    for (const f of evidence.files.filter(f => f.difference)) {
-      const line = JSON.stringify(f).replaceAll('%', '%25');
+    // GitHub 每步最多顯示十則 notice，將本次差異平均分組。
+    const changes = evidence.files.filter(f => f.difference);
+    const batch = Math.max(1, Math.ceil(changes.length / 10));
+    for (let i = 0; i < changes.length; i += batch) {
+      const line = JSON.stringify(changes.slice(i, i + batch)).replaceAll('%', '%25');
       console.log('::notice::visual ' + line);
     }
   }

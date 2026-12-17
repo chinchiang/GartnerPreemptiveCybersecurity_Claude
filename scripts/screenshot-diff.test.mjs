@@ -235,12 +235,15 @@ test('CLI：位元組不同但像素相同的截圖也列出（交叉比對要�
 
 test('CLI：僅明確指定 --annotate 時將差異紀錄送至工作註記', t => {
   const png = encodePng(3, 5, pattern(3, 5));
-  const dirs = fixture({ 'same.png': png }, { 'same.png': png, 'added.png': png });
+  const added = Object.fromEntries(Array.from({ length: 13 }, (_, i) => ['added-' + i + '.png', png]));
+  const dirs = fixture({ 'same.png': png }, { 'same.png': png, ...added });
   t.after(() => rmSync(dirs.repo, { recursive: true, force: true }));
   const r = runCli(dirs, '--annotate');
   assert.equal(r.status, 0, r.stderr);
-  const line = r.stdout.split(/\r?\n/).find(s => s.startsWith('::notice::visual '));
+  const lines = r.stdout.split(/\r?\n/).filter(s => s.startsWith('::notice::visual '));
   const evidence = JSON.parse(readFileSync(join(dirs.runDir, 'visual-results.json'), 'utf8'));
-  assert.equal(evidence.files[0].name, 'added.png');
-  assert.deepEqual(JSON.parse(line.slice('::notice::visual '.length)), evidence.files[0]);
+  assert.ok(lines.length <= 10);
+  const records = lines.flatMap(line => JSON.parse(line.slice('::notice::visual '.length)));
+  assert.equal(records.length, 13);
+  assert.deepEqual(records, evidence.files.filter(f => f.difference));
 });
