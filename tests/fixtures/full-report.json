@@ -1141,6 +1141,16 @@
       "IT 主管",
       "廠務主管"
     ],
+    "verified_counts": {
+      "assets": 12,
+      "findings": 14,
+      "paths": 9,
+      "recommendations": 8,
+      "P1": 5,
+      "P2": 3,
+      "P3": 3,
+      "P4": 3
+    },
     "text": "1. 現況：14 項發現，5 項 P1（4 項對外曝露）；最急迫：VPN Gateway（A01） 之 VPN appliance pre-auth RCE。\n2. 最可能路徑：internet → A01 → A04 → A06（可行性 6.4/10，未驗證），待查身分與網段控制成效。\n3. 決策請求：（1）核准 P1（5 項）修補排程與補償控制；（2）決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）。\n4. 限制：無重大資料缺漏；所有路徑為假設，模型未驗證實際曝險。",
     "decisions_requested": [
       "核准 P1（5 項）修補排程與補償控制",

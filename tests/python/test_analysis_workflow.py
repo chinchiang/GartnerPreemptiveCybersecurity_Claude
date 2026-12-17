@@ -982,8 +982,19 @@ class WorkflowRunTest(unittest.TestCase):
                  owner="資產負責人", effort="待估", verify="核對設定差異及服務狀態", approval_level="變更委員會")
             for row in payload["scores"]["findings"] if row["priority"] in ("P1", "P2")]
         result["executive_summary"]["text"] = "依本機計分，待人工核對"
-        result["metrics"]["items"] = [dict(name=f"缺漏{i}", value=None, target="待補", next_review="每週")
-                                      for i in range(6)]
+        result["executive_summary"].pop("verified_counts")
+        # 僅核對正式模式可見的四份資料。未納入清冊的對外資產只送統計。
+        result["data_quality"]["files"] = [
+            dict(name=name, records=n, anomalies=[], missing_fields=[]) for name, n in
+            [("scope.json", 1), ("assets.csv", 12), ("vulnerabilities.csv", 14), ("topology.json", 19)]]
+        result["data_quality"]["inventory_completeness_estimate"] = None
+        for block in aw.REPORT_BLOCKS:
+            result[block]["confidence"] = "低"
+            result[block]["missing_inputs"] = ["外部曝險資料", "身分與權限資料", "設定基準資料",
+                                               "既有控制措施", "威脅情資", "原始評分欄位未外傳"]
+        result["exposure_priorities"]["confidence"] = "高"
+        for metric, value in zip(result["metrics"]["items"], [4, "5 / 3", 0, "0% 為高", "未知", 1]):
+            metric["value"] = value
         fabricated = FakeAdapter(["# 已發現 CVE-2099-99999", json.dumps(result)])
         self.assertEqual(approved_run(fabricated)[0], 1)
         self.assertEqual(len(fabricated.calls), 1)
@@ -1014,6 +1025,9 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertEqual(self.run_main(duplicate, *flags)[0], 1)
         self.assertFalse(duplicate.calls)
         saved = self.out / "fake-output.json"
+        totals = json.loads(saved.read_bytes())["executive_summary"]["verified_counts"]
+        self.assertEqual((totals["P1"], totals["paths"], totals["findings"]), (5, 0, 14))
+        result["executive_summary"]["verified_counts"] = totals
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
         self.assertEqual(approved_run(FakeAdapter(["# 未通過", "{}"]))[0], 4)
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)

@@ -281,9 +281,17 @@
     const allowed = allowedAssets(data.scope.authorized_scope);
     const inScope = v => typeof v === 'string' && allowed.has(v);
     const refs = v => Array.isArray(v) ? v.filter(inScope) : [];
+    const limited = excludedAssets(data.scope.authorized_scope).size > 0 || rows(data.assets).some(a => !inScope(a.asset_id));
+    const keep = (row, fields) => Object.fromEntries(Object.entries(row).filter(([k]) => fields.includes(k)));
+    const outage = data.scope.risk_appetite?.max_tolerable_outage_hours;
+    if (object(outage)) data.scope.risk_appetite.max_tolerable_outage_hours =
+      Object.fromEntries(Object.entries(outage).filter(([id]) => inScope(id)));
     for (const key of ['assets', 'vulnerabilities', 'misconfigurations']) if (key in data) data[key] = rows(data[key]).filter(r => inScope(r.asset_id));
     if ('identities' in data) data.identities = rows(data.identities).flatMap(r => {
-      const linked = linkedAssets(r).filter(inScope);
+      const original = linkedAssets(r);
+      const linked = original.filter(inScope);
+      if (limited || linked.length !== original.length)
+        r = keep(r, ['identity_id', 'account', 'type', 'privilege_level', 'mfa_enabled', 'last_login_days']);
       return linked.length ? [{ ...r, linked_assets: linked.join(';') }] : [];
     });
     if ('exposures' in data) {
@@ -293,7 +301,17 @@
     }
     if ('controls' in data) {
       data.controls = object(data.controls) ? data.controls : {};
-      data.controls.controls = rows(data.controls.controls).map(c => ({ ...c, coverage_assets: refs(c.coverage_assets), gaps: refs(c.gaps) })).filter(c => c.coverage_assets.length || c.gaps.length);
+      data.controls.controls = rows(data.controls.controls).flatMap(c => {
+        const coverage_assets = refs(c.coverage_assets), gaps = refs(c.gaps);
+        if (!coverage_assets.length && !gaps.length) return [];
+        const mixed = [c.coverage_assets, c.gaps].some(ids => Array.isArray(ids) && ids.some(id => !inScope(id)));
+        if (limited || mixed) {
+          const detect = /僅偵測|未啟用阻擋|detect[-_ ]only/i.test(c.notes);
+          c = keep(c, ['control_id', 'name', 'maturity', 'mode']);
+          if (detect) c.mode = 'detect_only';
+        }
+        return [{ ...c, coverage_assets, gaps }];
+      });
     }
     if ('topology' in data) {
       data.topology = object(data.topology) ? data.topology : {};
