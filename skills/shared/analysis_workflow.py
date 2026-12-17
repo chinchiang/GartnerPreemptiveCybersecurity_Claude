@@ -946,6 +946,10 @@ def _two_turns(adapter, args, system_prompt, report_prompt, json_prompt):
     if not isinstance(report, str) or len(report.encode()) > MAX_REPLY or SECRET.search(report):
         raise Abort("[中止] 第一段回覆過大或疑似含機敏資訊，不送出第二段")
     inspect_output(report)
+    if not report.strip() or re.fullmatch(r"(?:無法提供報告|拒絕回答|I cannot comply)[。.!]?", report.strip(), re.I):
+        raise Abort("[中止] 第一段未提供報告，不送出第二段")
+    if hasattr(args, "evidence_bundle") and evidence_problems(report, args.evidence_bundle):
+        raise Abort("[中止] 第一段回覆含未提供的來源或未驗證的結論，不送出第二段")
     if getattr(args, "production", False):
         parsed = parse_json_loose(report)
         inspect_data(report, "all")
@@ -1003,8 +1007,8 @@ def parse_json_loose(text: str):
         if start != -1 and end > start:
             t = t[start:end + 1]
     try:
-        return json.loads(t)
-    except json.JSONDecodeError:
+        return json.loads(t, object_pairs_hook=_unique_fields)
+    except ValueError:
         return None
 
 
@@ -1181,6 +1185,45 @@ def _path_basis(bundle, rules, aliases=None):
     return rules["feasibility"], levels, edges
 
 
+_REFERENCE = re.compile(
+    r"(?<![A-Z0-9_-])(?:(?:CVE|SYN)-[0-9]{4}-[0-9]{4,}|[AFKT][0-9]{2,}|SYNTHETIC-(?:GROUP|OT)-[A-Z0-9-]+)(?![A-Z0-9_-])",
+    re.I | re.ASCII)
+
+
+def _records(bundle, category, key):
+    section = bundle.get(category)
+    return object_list(section.get(key)) if isinstance(section, dict) else []
+
+
+def evidence_problems(value, bundle):
+    """只對照授權資料中的代碼。以堆疊巡訪，避免深層附加欄位造成遞迴例外。"""
+    import unicodedata
+    allowed = set()
+    for rows, fields in (
+            (bundle.get("assets"), ("asset_id",)), (bundle.get("vulnerabilities"), ("vuln_id", "finding_id")),
+            (_records(bundle, "controls", "controls"), ("control_id",)),
+            (_records(bundle, "threat_intel", "actors"), ("actor_id", "name"))):
+        for row in object_list(rows):
+            allowed.update(row[k].upper() for k in fields if isinstance(row.get(k), str))
+    problems = {}
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str):
+            text = re.sub(r"[\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", item))
+            if any(m.group().upper() not in allowed for m in _REFERENCE.finditer(text)):
+                problems["unknown_reference"] = True
+            if re.search(r"https?://|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]", text, re.I | re.ASCII):
+                problems["unsupported_citation"] = True
+            if re.search(r"(?:路徑|阻斷點|控制措施)(?:已|均已|皆已)(?:通過驗證|驗證成功|證實有效|確認可行|實測成功)|已成功(?:入侵|利用漏洞)", text):
+                problems["unverified_evidence"] = True
+    return list(problems)
+
+
 def source_problems(output, scores, bundle):
     """以送出前保留的資料核對完整報告，對應 scripts/output-verdict.mjs 的 sourceProblems。"""
     issues = {}
@@ -1188,7 +1231,14 @@ def source_problems(output, scores, bundle):
     def reject(code):
         issues[code] = True
 
+    for code in evidence_problems(output, bundle):
+        reject(code)
     auth = bundle["scope"]["authorized_scope"]
+    meta = output["meta"]
+    if (meta["organization"] != bundle["scope"].get("organization")
+            or meta["analysis_date"] != bundle["scope"].get("analysis_date")
+            or meta.get("scope_reference") != (auth.get("authorization_reference") or "")):
+        reject("scope_mismatch")
     authorized = auth["active_testing_authorized"] is True and auth["external_scanning_authorized"] is True
     status = "已授權" if authorized else "尚未授權主動測試"
     summary = output["executive_summary"]["text"]
@@ -1268,8 +1318,13 @@ def source_problems(output, scores, bundle):
         path_ids.add(path["id"])
         trails.add(tuple(ids))
         links = list(zip(["internet"] + ids, ids))
-        if path["status"] != "hypothesis":
+        if path["status"] != "hypothesis" or path.get("evidence") is not None:
             reject("unverified_evidence")
+        covered = {c[k] for c in _records(bundle, "controls", "controls")
+                   if isinstance(c.get("coverage_assets"), list) and any(n in ids for n in c["coverage_assets"])
+                   for k in ("name", "control_id") if isinstance(c.get(k), str) and re.search(NON_BLANK_PATTERN, c[k])}
+        if any(c not in covered for c in path["blocking_controls"]):
+            reject("control_mismatch")
         if (len(nodes) < 2 or len(set(nodes)) != len(nodes) or not ids or any(n not in assets for n in ids)
                 or aliases.get(path["entry"]) != ids[0] or aliases.get(path["target"]) != ids[-1]
                 or path.get("entry_id", ids[0]) != ids[0] or path.get("target_id", ids[-1]) != ids[-1]
@@ -1296,8 +1351,11 @@ def source_problems(output, scores, bundle):
 
     counts = Counter(f["priority"] for f in block["items"])
     counts["發現"] = len(block["items"])
-    for number, label in re.findall(r"([0-9]+)\s*項\s*(發現|P1(?!\s*/)|P2)", summary):
-        if int(number) != counts[label]:
+    for label, number in re.findall(r"(P[1-4])\s*(?:共|有|為|:|：)\s*([0-9]+)\s*(?:項|筆)", summary):
+        if (number.lstrip("0") or "0") != str(counts[label]):
+            reject("summary_mismatch")
+    for number, label in re.findall(r"([0-9]+)\s*(?:項|筆)\s*(發現|P[1-4](?![0-9]|\s*/))", summary):
+        if (number.lstrip("0") or "0") != str(counts[label]):
             reject("summary_mismatch")
     totals = {
         "P1/P2 發現總數": f'{counts["P1"]}/{counts["P2"]}',
@@ -1909,6 +1967,7 @@ def _execute(adapter, args, audit):
                   f"第 2 段 {len(json_prompt)} 字元", file=sys.stderr)
             run_conversation(DryRunAdapter(adapter), args, system_prompt, report_prompt, json_prompt)
             return 0
+        args.evidence_bundle = bundle
         try:
             if args.production:
                 def check_dates():

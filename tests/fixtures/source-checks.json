@@ -1,5 +1,5 @@
 {
-  "note": "full-report.json 是修正前 e6b6d2f 的 run-demo.mjs --json 輸出。下列預期錯誤依授權政策、合成清冊與原始拓樸手寫，兩套判定皆須通過。",
+  "note": "full-report.json 是合成案例的 run-demo.mjs --json 輸出。下列預期錯誤依授權政策、合成清冊與原始拓樸手寫，兩套判定皆須通過。",
   "gate": [
     ["文字限制須為字串陣列", {"excluded":"限制"}, false, false],
     ["期限含當日", {"expires_on":"2026-09-09"}, true, true],
@@ -18,6 +18,19 @@
     ["雙授權缺憑據", {"active_testing_authorized":true,"external_scanning_authorized":true,"authorizer":""}, false, false]
   ],
   "output": [
+    ["低優先級筆數不符","executive_summary.text","共 77 筆 P4","summary_mismatch"],
+    ["零寬字元隱藏參照","executive_summary.text","A\u200b99","unknown_reference"],
+    ["虛構弱點代碼","remediation.items.0.action","修正 ＣＶＥ－２０９９－９９９９９","unknown_reference"],
+    ["虛構資產","executive_summary.text","A99 應優先處理","unknown_reference"],
+    ["虛構控制","remediation.items.0.verify","檢視 K99","unknown_reference"],
+    ["虛構情資","executive_summary.text","T99 命中","unknown_reference"],
+    ["外部引文","executive_summary.text","參見 [G999]","unsupported_citation"],
+    ["自行加入外部網址","remediation.items.0.action","見 https://invalid.example/","unsupported_citation"],
+    ["假設升格為事實","executive_summary.text","路徑已確認可行","unverified_evidence"],
+    ["路徑控制無覆蓋","attack_path_hypotheses.items.0.blocking_controls",["WAF"],"control_mismatch"],
+    ["反向敘述筆數","executive_summary.text","P1 共 99 筆","summary_mismatch"],
+    ["錯誤組織","meta.organization","另一組織","scope_mismatch"],
+    ["錯誤授權文件","meta.scope_reference","OTHER","scope_mismatch"],
     ["漏列 P2 改善","remediation.items","pop","missing_remediation"],
     ["重複改善","remediation.items","repeat","remediation_mismatch"],
     ["缺負責角色","remediation.items.0.owner"," ","remediation_mismatch"],

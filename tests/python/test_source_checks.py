@@ -85,6 +85,9 @@ class SourceChecks(unittest.TestCase):
             self.assertFalse(any("入口" in s for s in first["factors"]))
             self.assertIn("topology_mismatch", aw.source_problems(BASE, TABLE, data))
 
+    def test_duplicate_response_key(self):
+        self.assertIsNone(aw.parse_json_loose('{"meta":{"organization":"X","organization":"Y"}}'))
+
     def test_authorization(self):
         for name, fields, production, ok in CHECKS["gate"]:
             with self.subTest(name=name):

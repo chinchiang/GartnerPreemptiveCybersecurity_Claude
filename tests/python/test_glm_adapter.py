@@ -102,11 +102,14 @@ class GlmAdapterTest(unittest.TestCase):
         self.assertEqual(record["clients"][0]["base_url"], "https://example.invalid/anthropic")
         self.assertEqual([c["max_tokens"] for c in record["calls"]], [4096, 4096])
 
-    def test_empty_openai_reply_is_saved_as_empty_report(self):
+    def test_empty_openai_reply_stops_before_second_call(self):
         openai, record = fake_openai([None, VALID_OUTPUT])
         code, out, err = self.run_main(modules={"openai": openai})
-        self.assertEqual(code, 0, err)
-        self.assertEqual((self.out / "glm-report.md").read_text(encoding="utf-8"), "")
+        self.assertEqual(code, 1, err)
+        self.assertIn("第一段未提供報告", err)
+        self.assertEqual(len(record["calls"]), 1)
+        self.assertFalse((self.out / "glm-report.md").exists())
+        self.assertFalse((self.out / "glm-output.json").exists())
 
     def test_each_mode_gets_its_own_client_on_the_same_adapter(self):
         adapter = self.module.GlmAdapter()
