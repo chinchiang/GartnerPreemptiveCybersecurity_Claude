@@ -49,6 +49,8 @@ downloads/                        建置產生的 ZIP 下載包
 
 ## 驗證
 
+日常 CI 使用離線 SDK 測試及合成資料。付費模型須另行核准，完成三種變體與人工評分後才能記為通過。詳見[部署指南](docs/guides/deployment.md)及[驗收範本](docs/evidence/model-acceptance-template.md)。
+
 ```bash
 npm run build
 npm run verify:static   # 資料、來源 ID、schema、下載檔、機敏字串（驗收在 npm test）
@@ -63,7 +65,7 @@ python3 skills/claude/api-workflow.py --dry-run
 
 ## 安全邊界
 
-正式連線須補齊供應商保存審查與各檔觀測日，舊政策請先依[資料保護指引](docs/guides/data-protection.md)移轉。六個平臺的 SDK 以 Python 3.12 鎖定版本及 SHA-256 安裝。正式站的下載清單另附 Ed25519 簽章，驗證需從獨立管道取得發布指紋。
+正式連線須補齊供應商保存審查與各檔觀測日，舊政策請先依[資料保護指引](docs/guides/data-protection.md)移轉。六個平臺的 SDK 以 Python 3.12 鎖定版本及 SHA-256 安裝。正式發布時另產生 Python 相依套件的 CycloneDX 軟體物料清單，與下載清單一併納入 Ed25519 簽章，驗證需從獨立管道取得發布指紋。
 
 正式分析須設定版本化費率、持久化帳本及一次性外傳核准。Python 腳本使用本機 SQLite，網站不提供模型 API 或帳號服務。請先閱讀[用量與核准說明](docs/guides/data-protection.md#正式用量政策與核准)。
 

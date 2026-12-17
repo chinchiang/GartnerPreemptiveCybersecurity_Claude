@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      digest: ${{ steps.proof.outputs.digest }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -29,11 +31,32 @@ jobs:
         run: npm run verify:static
       - name: Assemble and verify final Pages files and archives
         run: node scripts/verify-publish.mjs _site "$(git log -1 --format=%cI)" "/${GITHUB_REPOSITORY#*/}/" --sign
+      - name: Record signed provenance digest
+        id: proof
+        run: echo "digest=sha256:$(sha256sum _site/downloads/provenance.json | cut -d " " -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
-  deploy:
+  attest:
     needs: build
+    if: vars.PAGES_ATTESTATION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: provenance.json
+          subject-digest: ${{ needs.build.outputs.digest }}
+          create-storage-record: false
+  deploy:
+    needs: [build, attest]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          (needs.attest.result == 'success' ||
+           (vars.PAGES_ATTESTATION_ENABLED != 'true' && needs.attest.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

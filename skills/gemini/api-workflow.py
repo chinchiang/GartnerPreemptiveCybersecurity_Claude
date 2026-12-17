@@ -124,7 +124,7 @@ class GeminiAdapter:
             kwargs = dict(model=args.model, messages=messages, max_tokens=args.max_tokens)
             if json_mode:
                 kwargs["response_format"] = {"type": "json_object"}   # 相容端點是否支援 json_object，官方文件沒寫（待驗證）
-            reply = _create_with_json_fallback(analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create, kwargs, json_mode and not hasattr(args, "ledger"))
+            reply = _create_with_json_fallback(analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create, kwargs, json_mode and not analysis_workflow.limited_attempts(args))
             analysis_workflow.record_usage(args, stage, reply)
             analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
             return reply.choices[0].message.content or ""
@@ -141,7 +141,7 @@ class GeminiAdapter:
             kwargs["previous_interaction_id"] = self._previous_id
         if json_mode:
             kwargs["response_format"] = {**JSON_MIME, "schema": response_schema()}
-        interaction = _create_with_schema_fallback(self._genai_client(hasattr(args, "ledger")).interactions.create, kwargs, json_mode and not hasattr(args, "ledger"))
+        interaction = _create_with_schema_fallback(self._genai_client(analysis_workflow.limited_attempts(args)).interactions.create, kwargs, json_mode and not analysis_workflow.limited_attempts(args))
         _print_usage(interaction, stage, args)   # 先印用量再檢查是否完整：被截斷的那一段最需要知道思考用掉多少
         analysis_workflow.record_usage(args, stage, interaction)
         analysis_workflow.require_complete("interactions", getattr(interaction, "status", None), stage, args)

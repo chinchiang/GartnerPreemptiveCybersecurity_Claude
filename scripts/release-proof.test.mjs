@@ -26,6 +26,20 @@ test('簽章綁定工作流程、提交、清單及 ZIP，拒絕其他公鑰與�
   const proof = built.get('downloads/provenance.json');
   const zip = join(site, 'downloads/skills-glm.zip');
   assert.equal(verifyDownload(zip, fingerprint).commit, env.GITHUB_SHA);
+  for (const field of ['repository', 'commit', 'run', 'attempt'])
+    assert.throws(() => verifyDownload(zip, fingerprint, { [field]: 'wrong' }), /指定發布來源/);
+  const inventory = join(site, 'downloads/sbom.cdx.json');
+  const original = readFileSync(inventory);
+  const bill = JSON.parse(original);
+  assert.equal(bill.metadata.component.version, env.GITHUB_SHA);
+  assert.equal(bill.specVersion, '1.6');
+  const platforms = new Set(bill.components.map(c => c.properties.find(p => p.name === 'pea:platform').value));
+  assert.deepEqual([...platforms].sort(), ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok']);
+  assert.ok(bill.components.some(c => c['bom-ref'] === 'claude/anthropic'));
+  writeFileSync(inventory, '{}');
+  assert.throws(() => verifyDownload(zip, fingerprint), /物料/);
+  assert.throws(() => verifyPublish(site, built), /物料/);
+  writeFileSync(inventory, original);
   assert.throws(() => releaseProof(manifest, { ...env, GITHUB_WORKFLOW_REF: 'refs/heads/dev' }), /發布來源/);
   assert.throws(() => verifyProof(proof, releaseProof(manifest, env).fingerprint, manifest), /公鑰/);
   assert.throws(() => verifyProof(proof.toString().replace(env.GITHUB_SHA, 'a'.repeat(40)), fingerprint, manifest), /簽章/);
@@ -66,7 +80,12 @@ test('真實模型驗收與正式簽章只從 main 執行，金鑰與上傳範�
   for (const workflow of [model, read('ci.yml')]) {
     assert.match(workflow, /run: \|\n +(?:python3 -m )?pip install --require-hashes --only-binary=:all: -r /);
   }
+  assert.ok(model.includes('vars.MODEL_ACCEPTANCE_MODELS'));
+  assert.ok(model.indexOf('model-quality.mjs check') > 0 && model.indexOf('model-quality.mjs check') < model.indexOf('secrets.'));
+  assert.equal(model.match(/--max-tokens 16000/g).length, 18);
+  assert.ok(pages.includes('subject-digest: ${{ needs.build.outputs.digest }}'));
+  assert.ok(pages.includes("needs.attest.result == 'success'"));
   assert.ok(model.indexOf('vars.MODEL_ACCEPTANCE_ENABLED') < model.indexOf('secrets.'));
-  assert.match(model, /run: node scripts\/acceptance-artifacts\.mjs\n + - name: Upload[^\n]*\n +uses: actions\/upload-artifact/);
+  assert.match(model, /run: node scripts\/acceptance-artifacts\.mjs\n + - name: Bind[^\n]*\n +run: node scripts\/model-quality\.mjs prepare\n + - name: Upload[^\n]*\n +uses: actions\/upload-artifact/);
   assert.match(pages, /verify-publish\.mjs .* --sign/);
 });

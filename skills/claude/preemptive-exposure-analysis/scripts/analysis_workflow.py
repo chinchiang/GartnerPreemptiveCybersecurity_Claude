@@ -902,8 +902,12 @@ def require_complete(api: str, finish, stage: str, args) -> None:
     raise Abort(f"[錯誤] {STAGE_NAMES[stage]}的回覆不完整（結束原因：{finish}）：{hint}。這次不存任何輸出檔。")
 
 
+def limited_attempts(args):
+    return hasattr(args, "ledger") or os.environ.get("PEA_ACCEPTANCE") == "1"
+
+
 def single_attempt(client, args):
-    if not hasattr(args, "ledger"):
+    if not limited_attempts(args):
         return client
     import httpx2
     transport = args.transports.enter_context(httpx2.Client(verify=True, trust_env=False, follow_redirects=False,

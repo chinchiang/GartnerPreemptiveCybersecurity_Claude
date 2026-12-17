@@ -99,7 +99,7 @@ class GrokAdapter:
             analysis_workflow.record_usage(args, stage, reply)
             analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
             return reply.choices[0].message.content or ""
-        client, roles = self._xai_client_and_roles(hasattr(args, "ledger"))
+        client, roles = self._xai_client_and_roles(analysis_workflow.limited_attempts(args))
         # 注意：不傳入任何 tools=[...]，因此不會啟用 web_search / x_search / code_execution。
         chat = client.chat.create(model=args.model, **analysis_workflow.token_cap(args, "max_tokens"))
         for m in messages:

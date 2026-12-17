@@ -108,7 +108,7 @@ class DeepSeekAdapter:
         try:
             reply = client.chat.completions.create(**kwargs)
         except Exception as exc:  # noqa: BLE001 — 端點拒絕 response_format 時退回純提示詞模式，重試一次
-            if hasattr(args, "ledger") or not json_mode:
+            if analysis_workflow.limited_attempts(args) or not json_mode:
                 raise
             print(f"[警告] JSON Output 模式被端點拒絕（{type(exc).__name__}: {exc}）；改以提示詞要求純 JSON 重試一次。",
                   file=sys.stderr)

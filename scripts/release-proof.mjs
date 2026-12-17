@@ -6,16 +6,22 @@ import { fileURLToPath } from 'node:url';
 
 const hash = data => createHash('sha256').update(data).digest('hex');
 
-export function releaseProof(manifest, env) {
-  const { GITHUB_REPOSITORY: repository, GITHUB_SHA: commit, GITHUB_RUN_ID: run,
-    GITHUB_RUN_ATTEMPT: attempt, GITHUB_WORKFLOW_REF: workflow } = env;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(commit) ||
-      !/^\d+$/.test(run) || !/^\d+$/.test(attempt) ||
+function validateSource({ repository, commit, run, attempt, workflow }) {
+  if (![repository, commit, run, attempt, workflow].every(x => typeof x === 'string') ||
+      !/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(commit) ||
+      !/^[1-9]\d*$/.test(run) || !/^[1-9]\d*$/.test(attempt) ||
       workflow !== repository + '/.github/workflows/pages.yml@refs/heads/main')
     throw Error('發布來源必須是 main 的 Pages 工作流程');
+}
+
+export function releaseProof(manifest, env, sbom) {
+  const { GITHUB_REPOSITORY: repository, GITHUB_SHA: commit, GITHUB_RUN_ID: run,
+    GITHUB_RUN_ATTEMPT: attempt, GITHUB_WORKFLOW_REF: workflow } = env;
+  validateSource({ repository, commit, run, attempt, workflow });
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const der = publicKey.export({ type: 'spki', format: 'der' });
-  const payload = JSON.stringify({ repository, commit, run, attempt, workflow, manifestSHA256: hash(manifest) });
+  const payload = JSON.stringify({ repository, commit, run, attempt, workflow, manifestSHA256: hash(manifest),
+    sbomSHA256: sbom && hash(sbom) });
   const signature = sign(null, Buffer.from(payload), privateKey).toString('base64');
   const proof = JSON.stringify({ payload, signature, publicKey: der.toString('base64') }) + '\n';
   return { proof, fingerprint: hash(der) };
@@ -29,21 +35,29 @@ export function verifyProof(proof, fingerprint, manifest) {
   if (key.asymmetricKeyType !== 'ed25519' || !verify(null, Buffer.from(payload), key, Buffer.from(signature, 'base64')))
     throw Error('簽章不符');
   const source = JSON.parse(payload);
+  validateSource(source);
   if (source.manifestSHA256 !== hash(manifest)) throw Error('下載清單不符');
   return source;
 }
 
-export function verifyDownload(file, fingerprint) {
+export function verifyDownload(file, fingerprint, expected = {}) {
   const read = name => readFileSync(join(dirname(file), name));
   const manifest = read('manifest.json');
   const source = verifyProof(read('provenance.json'), fingerprint, manifest);
-  const target = JSON.parse(manifest).packages.find(p => p.name === basename(file));
+  for (const [name, value] of Object.entries(expected))
+    if (source[name] !== value) throw Error('指定發布來源不符');
+  if (source.sbomSHA256 && source.sbomSHA256 !== hash(read('sbom.cdx.json'))) throw Error('軟體物料清單不符');
+  const { packages, version } = JSON.parse(manifest);
+  if (hash(JSON.stringify(packages)) !== version || new Set(packages.map(p => p.name)).size !== packages.length)
+    throw Error('下載清單版本不符');
+  const target = packages.find(p => p.name === basename(file));
   if (!target || target.sha256 !== hash(readFileSync(file))) throw Error('下載檔不符');
   return source;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [, , file, fingerprint] = process.argv;
+  const [, , file, fingerprint, repository, commit, run, attempt] = process.argv;
   if (!file || !fingerprint) throw Error('請指定 ZIP 路徑及從發布工作摘要取得的 SHA-256 公鑰指紋');
-  console.log(verifyDownload(file, fingerprint));
+  if (process.argv.length !== 4 && process.argv.length !== 8) throw Error('來源須完整提供儲存庫、提交、執行編號、嘗試次數');
+  console.log(verifyDownload(file, fingerprint, repository ? { repository, commit, run, attempt } : {}));
 }

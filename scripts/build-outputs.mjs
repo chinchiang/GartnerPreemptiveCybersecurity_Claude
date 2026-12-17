@@ -93,6 +93,13 @@ export function inputFilesFrom(root) {
 }
 
 // files：[{ path, content }]，path 相對於 repo、用 /。回傳全部建置產物 [{ path, content }]
+export function lockedSpecs(content, path) {
+  const specs = content.replace(/\\\n/g, ' ').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+  if (!specs.length || specs.some(s => !/^[\w.-]+(?:\[[\w.,-]+\])?==[\w.+-]+(?:\s+--hash=sha256:[0-9a-f]{64})+$/.test(s)))
+    throw Error('套件鎖定檔不合格：' + path);
+  return specs;
+}
+
 export function buildOutputs(files) {
   // 建置需要的單檔：找不到就中止，不默默給空字串（網站上的區塊會悄悄變空白）
   const required = (path) => {
@@ -120,9 +127,7 @@ export function buildOutputs(files) {
   // 只接受固定版本及 SHA-256，禁止下載網址、額外索引及巢狀安裝選項。
   for (const { path } of files.filter(f => /^skills\/[a-z]+\/requirements\.txt$/.test(f.path))) {
     const content = required('.github/model-acceptance/' + path.split('/')[1] + '-requirements.txt');
-    const specs = content.replace(/\\\n/g, ' ').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
-    if (!specs.length || specs.some(s => !/^[\w.-]+(?:\[[\w.,-]+\])?==[\w.+-]+(?:\s+--hash=sha256:[0-9a-f]{64})+$/.test(s)))
-      throw Error('套件鎖定檔不合格：' + path);
+    lockedSpecs(content, path);
     generated.push({ path, content });
   }
   const skillFiles = under(files, 'skills', generated).map(f => {
