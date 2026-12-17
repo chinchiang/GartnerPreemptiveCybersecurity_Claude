@@ -64,7 +64,7 @@ platform: claude
 | 優先 | 資產 | 發現 | 分數 | 依據 |
 |---|---|---|---|---|
 | P1 | vpn-gw-01 | SYN-2026-0101 VPN pre-auth RCE | 86.0 | 對外曝露；公開利用程式；模擬 EPSS 0.91；模擬 KEV；身分弱點 ×1；控制缺口 ×3；情資命中 SYNTHETIC-GROUP-ALPHA（medium）；可達 crown jewel 之入口 |
-| P1 | web-portal-01 | SYN-2026-0210 SynthCMS upload RCE | 68.7 | 對外曝露；公開利用程式；模擬 EPSS 0.62；設定偏差 ×1；既有控制 EDR、WAF；入口 |
+| P1 | web-portal-01 | SYN-2026-0210 SynthCMS upload RCE | 74.9 | 對外曝露；公開利用程式；模擬 EPSS 0.62；設定偏差 ×1；預防控制 EDR、修補 SLA；入口 |
 | P1 | mes-srv-01 | SYN-2023-0044 MES unauthenticated API | 72.5 | 公開利用程式；身分弱點；設定偏差；控制缺口 ×5；情資（low）；crown jewel |
 
 ## 攻擊路徑假設（未驗證）

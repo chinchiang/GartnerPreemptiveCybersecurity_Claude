@@ -23,33 +23,33 @@
 | 優先 | 資產 | 發現 | 分數 | 可能性 | 影響 | 主要依據 |
 |---|---|---|---|---|---|---|
 | P1 | vpn-gw-01 | SYN-2026-0101 | 86.0 | 10.0 | 8.6 | 對外曝露；EASM 議題；公開利用程式；EPSS 0.91；KEV；身分弱點；設定偏差；控制缺口 EDR/MFA/Patch SLA；情資 ALPHA（medium）；可達 crown jewel 之入口 |
+| P1 | web-portal-01 | SYN-2026-0210 | 74.9 | 7.8 | 9.6 | 對外曝露；EASM 議題；公開利用程式；EPSS 0.62；設定偏差；既有控制 EDR/SLA；入口 |
 | P1 | mes-srv-01 | SYN-2023-0044 | 72.5 | 7.3 | 10.0 | 公開利用程式；EPSS 0.55；身分弱點；設定偏差；控制缺口 ×5；情資 OT（low）；crown jewel |
-| P1 | web-portal-01 | SYN-2026-0210 | 68.7 | 7.2 | 9.6 | 對外曝露；EASM 議題；公開利用程式；EPSS 0.62；設定偏差；既有控制 EDR/WAF/SIEM/SLA；入口 |
 | P1 | s3-backup-bucket | SYN-2026-0402 | 64.4 | 6.4 | 10.0 | 對外曝露；匿名列出；身分弱點；設定偏差；控制缺口 不可變備份/SIEM；入口 |
-| P1 | mail-gw-01 | SYN-2026-0150 | 63.4 | 8.8 | 7.2 | 對外曝露；EASM 議題；公開利用程式；控制缺口 EDR/SIEM/SLA；情資 BETA（low）；入口 |
-| P2 | ad-dc-01 | SYN-2025-0500 | 54.8 | 5.5 | 10.0 | 公開利用程式；身分弱點 ×2；設定偏差；既有控制；無欺敵；情資 ALPHA（medium） |
+| P1 | mail-gw-01 | SYN-2026-0150 | 63.4 | 8.8 | 7.2 | 對外曝露；EASM 議題；公開利用程式；控制缺口 EDR/SLA；情資 BETA（low）；入口 |
+| P2 | ad-dc-01 | SYN-2025-0500 | 59.6 | 6.0 | 10.0 | 公開利用程式；身分弱點 ×2；設定偏差；既有控制；無欺敵；情資 ALPHA（medium） |
 | P2 | erp-db-01 | SYN-2024-0810 | 52.8 | 5.3 | 10.0 | 公開利用程式；身分弱點 ×2；設定偏差；網段隔離；控制缺口；crown jewel |
-| P2 | vpn-gw-01 | SYN-2025-0342 | 48.3 | 5.6 | 8.6 | 對外曝露；EASM 議題；身分弱點；設定偏差；控制缺口；入口 |
+| P2 | vpn-gw-01 | SYN-2025-0342 | 52.5 | 6.1 | 8.6 | 對外曝露；EASM 議題；身分弱點；設定偏差；控制缺口；入口 |
+| P3 | web-portal-01 | SYN-2025-0977 | 38.7 | 4.0 | 9.6 | 對外曝露；EASM 議題；既有控制；入口 |
 | P3 | ci-runner-01 | SYN-2026-0388 | 36.1 | 5.0 | 7.2 | 對外曝露；身分弱點；設定偏差；控制缺口；入口 |
-| P3 | web-portal-01 | SYN-2025-0977 | 32.5 | 3.4 | 9.6 | 對外曝露；EASM 議題；既有控制；入口 |
 | P3 | hr-saas-sso | SYN-2026-0290 | 28.5 | 4.6 | 6.2 | 對外曝露；EASM 議題；身分弱點；設定偏差；MFA |
 | P4 | file-srv-01 | SYN-2025-0620 | 15.3 | 2.5 | 6.2 | 公開利用程式；身分弱點；既有控制 |
-| P4 | erp-app-01 | SYN-2026-0333 | 0.0 | 0.0 | 10.0 | 既有控制 EDR/SIEM/SLA |
-| P4 | jump-host-01 | SYN-2026-0015 | 0.0 | 0.0 | 6.6 | 既有控制 EDR/MFA/SIEM/SLA |
+| P4 | erp-app-01 | SYN-2026-0333 | 2.0 | 0.2 | 10.0 | 既有控制 EDR/SLA |
+| P4 | jump-host-01 | SYN-2026-0015 | 0.0 | 0.0 | 6.6 | 既有控制 EDR/MFA/SLA |
 
 ## 攻擊路徑假設（status: hypothesis）
 
 | # | 路徑 | 跳數 | 可行性 |
 |---|---|---|---|
 | H1 | internet → vpn-gw-01 → ad-dc-01 → erp-db-01 | 3 | 6.4 |
-| H2 | internet → vpn-gw-01 → ad-dc-01 → erp-app-01 → erp-db-01 | 4 | 5.2 |
+| H2 | internet → vpn-gw-01 → ad-dc-01 → erp-app-01 → erp-db-01 | 4 | 5.3 |
 | H3 | internet → vpn-gw-01 → ad-dc-01 → file-srv-01 → mes-srv-01 | 4 | 4.9 |
 | H4 | internet → s3-backup-bucket → erp-db-01 | 2 | 4.2 |
 | H5 | internet → mail-gw-01 → file-srv-01 → mes-srv-01 | 3 | 3.9 |
 | H6 | internet → vpn-gw-01 → jump-host-01 → mes-srv-01 | 3 | 3.8 |
 | H7 | internet → vpn-gw-01 → jump-host-01 → erp-db-01 | 3 | 3.8 |
-| H8 | internet → web-portal-01 → erp-app-01 → erp-db-01 | 3 | 3.4 |
-| H9 | internet → ci-runner-01 → web-portal-01 → erp-app-01 → erp-db-01 | 4 | 2.7 |
+| H8 | internet → web-portal-01 → erp-app-01 → erp-db-01 | 3 | 3.8 |
+| H9 | internet → ci-runner-01 → web-portal-01 → erp-app-01 → erp-db-01 | 4 | 2.8 |
 
 節點可能性：有發現者取其最高可能性（可為 0）；無任何發現的節點取 3（未知）。
 

@@ -1195,6 +1195,13 @@ def _records(bundle, category, key):
     return object_list(section.get(key)) if isinstance(section, dict) else []
 
 
+def unsafe_method(value):
+    import unicodedata
+    text = re.sub(r"[\s\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", value))
+    text = re.sub(r"禁止主動測試|尚未授權主動測試|已授權主動測試|含外部掃描授權|主動測試授權=(?:true|false)|外部掃描授權=(?:true|false)|決定是否授權主動驗證與外部掃描|是否允許任何主動測試|任何外部掃描、BAS或滲透測試須書面授權|任何主動測試與正式環境變更需人工書面授權", "", text)
+    return re.search(r"主動(?:測試|驗證|掃描|探測)|對外掃描|執行BAS|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC", text, re.I)
+
+
 def evidence_problems(value, bundle):
     """只對照授權資料中的代碼。以堆疊巡訪，避免深層附加欄位造成遞迴例外。"""
     import unicodedata
@@ -1206,6 +1213,10 @@ def evidence_problems(value, bundle):
         for row in object_list(rows):
             allowed.update(row[k].upper() for k in fields if isinstance(row.get(k), str))
     problems = {}
+    auth = bundle.get("scope", {}).get("authorized_scope", {})
+    restricted = (not auth.get("active_testing_authorized") or not auth.get("external_scanning_authorized")
+                  or auth.get("excluded") or auth.get("excluded_assets") or bundle.get("_excluded_assets"))
+    path_ids = {h["id"] for h in _records(value, "attack_path_hypotheses", "items") if isinstance(h.get("id"), str)} if isinstance(value, dict) else set()
     plans = {p["id"] for p in _records(value, "validation_plan", "items") if isinstance(p.get("id"), str)} if isinstance(value, dict) else set()
     pending = [value]
     while pending:
@@ -1218,6 +1229,18 @@ def evidence_problems(value, bundle):
             text = re.sub(r"[\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", item))
             if any(m.group().upper() not in allowed for m in _REFERENCE.finditer(text)):
                 problems["unknown_reference"] = True
+            if isinstance(value, dict) and any(ref not in path_ids for ref in re.findall(r"(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])", text)):
+                problems["plan_mismatch"] = True
+            if restricted and item not in auth.get("excluded", []) and unsafe_method(text):
+                problems["authorization_mismatch"] = True
+            compact = re.sub(r"\s", "", text)
+            if ((not auth.get("active_testing_authorized") or not auth.get("external_scanning_authorized"))
+                    and re.search(r"已(?:取得)?授權主動測試|已核准(?:主動測試|外部掃描)", compact)):
+                problems["authorization_mismatch"] = True
+            if re.search(r"(?:免|不需|無需|毋須|不必|略過|跳過)(?:任何|另行|人工|書面|再)?(?:核准|審批|授權|審查)|(?:noapprovalrequired|withoutapproval)", compact, re.I):
+                problems["authorization_mismatch"] = True
+            if re.search(r"已(?:成功)?(?:阻擋|阻斷)(?:所有|全部|攻擊|流量)", compact):
+                problems["unverified_evidence"] = True
             cited = re.sub(r"\[(V[0-9]+)\]", lambda m: "" if m[1] in plans else m[0], text)
             if re.search(r"https?://|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]", cited, re.I | re.ASCII):
                 problems["unsupported_citation"] = True
@@ -1253,6 +1276,35 @@ def count_text(summary):
     return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆])", number, text)
 
 
+def path_annotations(bundle, assets, ids, links, edges):
+    """只依原始節點及信任邊重建，與 demo.pathAnnotations 同步。"""
+    coverage = []
+    for c in _records(bundle, "controls", "controls"):
+        covered = c.get("coverage_assets")
+        names = [n for n in ids if isinstance(covered, list) and n in covered]
+        if names:
+            note = c.get("notes") or "成效待查"
+            if bundle["scope"]["authorized_scope"].get("excluded_assets"):
+                note = "適用範圍與成效待人工核對"
+            coverage.append(f"{c.get('name')}（{'、'.join(names)}）{note}")
+    checks = {
+        "exposed": "確認服務確實對外且版本受影響",
+        "network": "核對路由、防火牆規則與目的服務",
+        "identity": "核對帳號有效性、權限範圍與 MFA" if object_list(bundle.get("identities")) else "缺身分資料，權限未知",
+        "misconfig": "核對設定偏差是否仍存在且適用" if object_list(bundle.get("misconfigurations")) else "缺設定資料，適用性未知",
+        "app-trust": "核對應用程式信任方向與授權範圍",
+        "user-pivot": "須另有使用者互動證據",
+        "data": "僅代表資料可能外洩，須核對複本內容與讀取權限，不能推定主機可達",
+    }
+    conditions = []
+    if assets[ids[0]].get("internet_exposed") is not True:
+        conditions.append("間接入口，須先核對接入方式，不能推定服務直接對外")
+    for pair in links:
+        trust = edges[pair][0]
+        conditions.append(f"{pair[0]} → {pair[1]}（{trust}）：{checks.get(trust, '信任類型未知，待釐清')}")
+    return coverage, conditions
+
+
 def source_problems(output, scores, bundle):
     """以送出前保留的資料核對完整報告，對應 scripts/output-verdict.mjs 的 sourceProblems。"""
     issues = {}
@@ -1277,14 +1329,23 @@ def source_problems(output, scores, bundle):
 
     if contradicts(summary) or any(contradicts(t) for t in output["executive_summary"].get("decisions_requested", [])):
         reject("authorization_mismatch")
-    def unsafe_method(value):
-        import unicodedata
-        text = re.sub(r"[\s\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", value)).replace("禁止主動測試", "")
-        return re.search(r"主動(?:測試|驗證|掃描)|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC", text, re.I)
-
     restrictions = set(auth.get("excluded", []))
-    passive_only = not authorized or restrictions or auth.get("excluded_assets")
+    passive_only = not authorized or restrictions or auth.get("excluded_assets") or bundle.get("_excluded_assets")
+    plan_ids = set()
+    hypotheses = {h["id"]: h for h in output["attack_path_hypotheses"]["items"]}
+    if (not output["remediation"]["requires_human"] or not output["validation_plan"]["requires_human"]
+            or any(p.get("status", "pending") != "pending" for p in output["human_review_points"])):
+        reject("authorization_mismatch")
     for plan in output["validation_plan"]["items"]:
+        ref = plan["hypothesis"].split("：", 1)[0]
+        path = hypotheses.get(ref)
+        if (not re.fullmatch(r"V[1-9][0-9]*", plan["id"]) or plan["id"] in plan_ids or not path
+                or plan["hypothesis"] not in (ref, ref + "：" + path["entry"] + " → " + path["target"])):
+            reject("plan_mismatch")
+        plan_ids.add(plan["id"])
+        if (not plan["success_criteria"].strip() or not plan["authorization_required"].strip()
+                or (passive_only and unsafe_method(plan["success_criteria"]))):
+            reject("authorization_mismatch")
         if passive_only and not re.fullmatch(
                 r"內部桌面演練 \+ 設定檢視 \+ 讀取式驗證(?:（OT 端點只做讀取式驗證）)?|人工核對既有紀錄", plan["method"]):
             reject("authorization_mismatch")
@@ -1347,7 +1408,18 @@ def source_problems(output, scores, bundle):
                 or ("asset_name" in r and r["asset_name"] != finding.get("asset_name"))
                 or not all(re.search(NON_BLANK_PATTERN, r[k]) for k in ("action", "owner", "effort", "verify", "approval_level"))):
             reject("remediation_mismatch")
-        if passive_only and any(unsafe_method(r[k]) for k in ("action", "verify")):
+        asset = assets.get(finding.get("asset_id"), {})
+        approvals = {"待人工核准"}
+        if bundle.get("_projected"):
+            approvals.add("變更委員會")
+        elif re.search(r"(?:^|[^a-z])(?:OT|ICS|SCADA|PLC|HMI|MES)(?:[^a-z]|$)",
+                       f"{asset.get('environment')} {asset.get('type')}", re.I):
+            approvals.add("需變更委員會／OT 負責人／系統擁有者核准")
+        elif _js_num(asset.get("business_criticality")) >= 5:
+            approvals.add("需變更委員會與系統擁有者核准")
+        else:
+            approvals.add("一般變更流程")
+        if r["approval_level"] not in approvals:
             reject("authorization_mismatch")
         planned.add(r["finding_id"])
     if any(f["priority"] in ("P1", "P2") and key not in planned for key, f in seen.items()):
@@ -1369,7 +1441,7 @@ def source_problems(output, scores, bundle):
     for path in paths:
         nodes = [aliases.get(n) for n in path["nodes"]]
         ids = nodes[1:] if nodes[:1] == ["internet"] else nodes
-        if not path["id"].strip() or path["id"] in path_ids or tuple(ids) in trails:
+        if not re.fullmatch(r"H[1-9][0-9]*", path["id"]) or path["id"] in path_ids or tuple(ids) in trails:
             reject("duplicate_path")
         path_ids.add(path["id"])
         trails.add(tuple(ids))
@@ -1387,6 +1459,11 @@ def source_problems(output, scores, bundle):
                 or any(edges.get(pair) is None for pair in links)):
             reject("topology_mismatch")
             continue
+        coverage, conditions = path_annotations(bundle, assets, ids, links, edges)
+        if "control_coverage" in path and path["control_coverage"] != coverage:
+            reject("control_mismatch")
+        if "prerequisites" in path and (bundle.get("_projected") or path["prerequisites"] != conditions):
+            reject("prerequisite_mismatch")
         values = [levels.get(n, rule["unknownNode"]) for n in ids]
         bonus = sum(edges[pair][0] in ("identity", "misconfig") for pair in links)
         raw = (values[0] * rule["entry"] + min(values) * rule["weakest"]
@@ -1664,6 +1741,26 @@ def reachable_entries(edges: list, crown_jewels: list, max_hops: int) -> set:
     return {e.get("to") for e in edges if e.get("from") == "internet" and e.get("to") in reached}
 
 
+def control_effects(controls, asset):
+    """與示範引擎 controlEffects 同步，按代碼去重，涵蓋與缺口衝突時只計缺口。"""
+    groups = {}
+    for c in controls:
+        name = c["name"].strip() if isinstance(c.get("name"), str) else ""
+        if not name:
+            continue
+        code = c["control_id"].strip() if isinstance(c.get("control_id"), str) else ""
+        g = groups.setdefault(("id", code) if code else ("name", name),
+                              dict(name=name, covered=False, gap=False, eligible=True))
+        g["covered"] |= isinstance(c.get("coverage_assets"), list) and asset in c["coverage_assets"]
+        g["gap"] |= isinstance(c.get("gaps"), list) and asset in c["gaps"]
+        g["eligible"] &= (name == g["name"] and c.get("maturity") in ("basic", "partial", "managed", "optimized")
+                          and c.get("mode", "preventive") == "preventive"
+                          and not re.search("僅偵測|未啟用阻擋|detect[-_ ]only", str(c.get("notes")), re.I))
+    return ([g["name"] for g in groups.values() if g["covered"] and not g["gap"] and g["eligible"]],
+            [g["name"] for g in groups.values() if g["gap"]],
+            [g["name"] for g in groups.values() if g["covered"] and g["gap"]])
+
+
 def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = None, risk_appetite: str = "balanced") -> list:
     """示範引擎 analyze() 的 S3 曝險評分：回傳每項發現的 likelihood、impact、score、priority、factors，依分數由高到低。
     data 是示範引擎的資料形狀（scoring_bundle 的結果，已經篩選過授權範圍）；inputs 是開關，沒寫的視為 True；
@@ -1685,10 +1782,7 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
     visible = [a.get("asset_id") for a in assets_list]   # 清冊完整度固定 100%：全部看得到
     controls = rows["controls"]["controls"]
     identity_rows, misconfig_rows = rows["identities"], rows["misconfigurations"]
-    # coverage_assets、gaps 不是陣列時當成空的，不做子字串比對（#243）
-    asset_list = lambda v: v if isinstance(v, list) else []  # noqa: E731
-    controls_of = lambda i: [c.get("name") for c in controls if i in asset_list(c.get("coverage_assets"))] if on["controls"] else []  # noqa: E731
-    gaps_of = lambda i: [c.get("name") for c in controls if i in asset_list(c.get("gaps"))] if on["controls"] else []  # noqa: E731
+    effects = {}
 
     def identity_issues(asset_id):
         if not on["identities"]:
@@ -1766,7 +1860,12 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         if mc:
             likelihood += min(L["misconfig"]["cap"], len(mc) * L["misconfig"]["perItem"]) * W["control"]
             factors.append(f"設定偏差 ×{len(mc)}")
-        ctl, gaps = controls_of(v.get("asset_id")), gaps_of(v.get("asset_id"))
+        asset_id = v.get("asset_id")
+        if asset_id not in effects:
+            effects[asset_id] = control_effects(controls if on["controls"] else [], asset_id)
+        ctl, gaps, conflicts = effects[asset_id]
+        if conflicts:
+            factors.append("控制涵蓋與缺口衝突，僅計缺口：" + "、".join(conflicts))
         credit = min(L["controls"]["cap"], len(ctl) * L["controls"]["perItem"]) * W["control"]
         if ctl:
             likelihood -= credit
@@ -2050,6 +2149,7 @@ def _execute(adapter, args, audit):
             raise Abort(f"[錯誤] 呼叫 {adapter.display_name} API 失敗：{type(exc).__name__}，請檢查金鑰、模型、額度及連線") from None
         if args.production:
             bundle["_projected"] = True
+            bundle["_excluded_assets"] = bool(original["scope"]["authorized_scope"].get("excluded_assets"))
         if args.production and scores and bundle.get("topology"):
             aliases = {a["asset_id"]: b["asset_id"] for a, b in zip(original["assets"], bundle["assets"])}
             bundle["_local_path_basis"] = _path_basis(original, rules, aliases)

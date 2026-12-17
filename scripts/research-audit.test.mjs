@@ -36,12 +36,12 @@ test('核對 Gartner 來源、證據分級與長引文（離線）', () => {
 
 const scenarios = [
   ['平衡', {}, [5,3,3,3,9]],
-  ['嚴格', { riskAppetite: 'strict' }, [7,3,2,2,9]],
-  ['寬鬆', { riskAppetite: 'tolerant' }, [2,5,4,3,9]],
+  ['嚴格', { riskAppetite: 'strict' }, [8,2,2,2,9]],
+  ['寬鬆', { riskAppetite: 'tolerant' }, [3,5,3,3,9]],
   ['清冊不足', { inventoryCompleteness: 70 }, [4,3,1,2,5]],
   ...Object.entries({
-    threatIntel: [4,3,4,3,9], identities: [4,2,5,3,9], controls: [4,5,2,3,9],
-    misconfig: [4,4,3,3,9], epss: [5,4,2,3,9], topology: [2,5,4,3,0], exposures: [3,5,3,3,9]
+    threatIntel: [4,4,3,3,9], identities: [4,3,4,3,9], controls: [4,5,2,3,9],
+    misconfig: [4,4,3,3,9], epss: [6,4,1,3,9], topology: [2,6,3,3,0], exposures: [3,5,3,3,9]
   }).map(([key, expected]) => [key, { inputs: { [key]: false } }, expected])
 ];
 for (const [name, params, expected] of scenarios) test('案例分級與路徑數 ' + name, () => {
@@ -53,13 +53,13 @@ for (const [name, params, expected] of scenarios) test('案例分級與路徑數
 test('控制缺漏可雙向跨級，節點捨入不影響路徑重算', () => {
   const base = analyze({});
   const missing = analyze({ inputs: { controls: false } });
-  for (const [id, before, after] of [['F006',54.8,66],['F012',64.4,58],['F005',63.4,56.5]]) {
+  for (const [id, before, after] of [['F006',59.6,66],['F012',64.4,58],['F005',63.4,56.5]]) {
     assert.deepEqual([base, missing].map(r => r.findings.find(f => f.finding_id === id).score), [before, after]);
   }
   assert.deepEqual([0,2,4].map(i => base.hypotheses[i].feasibility), [6.4,4.9,3.9]);
 });
 test('逐項將權重歸零的敏感度', () => {
-  for (const [key, expected] of Object.entries({ exposure:2, exploit:0, identity:4, control:3, intel:4, impact:0 })) {
+  for (const [key, expected] of Object.entries({ exposure:2, exploit:1, identity:4, control:3, intel:4, impact:0 })) {
     const { findings } = analyze({ weights: { [key]: 0 } });
     assert.equal(findings.filter(f => f.priority === 'P1').length, expected, key);
   }
@@ -80,7 +80,7 @@ test('敏感度情境由未截斷的可能性重算，基準分級不變', () =>
   const base = analyze({});
   const report = JSON.parse(read('tests/fixtures/full-report.json'));
   assert.deepEqual(base.findings.map(f => f.sensitivity), report.exposure_priorities.items.map(f => f.sensitivity));
-  for (const [id, expected] of [['F001',[86,72.1,86]],['F009',[72.5,46,72.5]],['F006',[54.8,30.8,69.2]],['F007',[0,0,11.6]]]) {
+  for (const [id, expected] of [['F001',[86,76.2,86]],['F009',[72.5,46,72.5]],['F006',[59.6,35.6,69.2]],['F007',[2,2,11.6]]]) {
     const f = base.findings.find(row => row.finding_id === id);
     assert.deepEqual([f.score, f.sensitivity.strongest_only.score, f.sensitivity.without_credit.score], expected);
   }

@@ -91,17 +91,17 @@
         "score": 86,
         "sensitivity": {
           "strongest_only": {
-            "score": 72.1,
+            "score": 76.2,
             "priority": "P1"
           },
           "without_credit": {
             "score": 86,
             "priority": "P1"
           },
-          "raw_likelihood": 14.6,
+          "raw_likelihood": 15.1,
           "raw_impact": 8.6,
           "signal_sum": 9.2,
-          "control_credit": 0.5
+          "control_credit": 0
         },
         "likelihood": 10,
         "impact": 8.6,
@@ -113,9 +113,45 @@
           "模擬 KEV（已知遭利用）",
           "身分弱點 ×1",
           "設定偏差 ×1",
-          "既有控制：Central logging / SIEM",
           "控制缺口：EDR、MFA、Patch SLA",
           "威脅情資命中：SYNTHETIC-GROUP-ALPHA（medium）",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F003",
+        "asset_id": "A02",
+        "asset_name": "web-portal-01",
+        "vuln_id": "SYN-2026-0210",
+        "title": "SynthCMS file upload leads to RCE (synthetic)",
+        "priority": "P1",
+        "score": 74.9,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 57,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 84.1,
+            "priority": "P1"
+          },
+          "raw_likelihood": 7.8,
+          "raw_impact": 9.6,
+          "signal_sum": 3.9,
+          "control_credit": 1
+        },
+        "likelihood": 7.8,
+        "impact": 9.6,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：outdated-cms、http-redirect-missing",
+          "公開利用程式",
+          "模擬 EPSS 0.62",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "既有控制：EDR、Patch SLA",
           "可達 crown jewel 之入口（blast radius）"
         ],
         "missing": [],
@@ -153,43 +189,6 @@
           "控制缺口：EDR、Network segmentation、MFA、Central logging / SIEM、Patch SLA",
           "威脅情資命中：SYNTHETIC-OT-CAMPAIGN（low）",
           "crown jewel"
-        ],
-        "missing": [],
-        "confidence": "高"
-      },
-      {
-        "finding_id": "F003",
-        "asset_id": "A02",
-        "asset_name": "web-portal-01",
-        "vuln_id": "SYN-2026-0210",
-        "title": "SynthCMS file upload leads to RCE (synthetic)",
-        "priority": "P1",
-        "score": 68.7,
-        "sensitivity": {
-          "strongest_only": {
-            "score": 50.9,
-            "priority": "P2"
-          },
-          "without_credit": {
-            "score": 84.1,
-            "priority": "P1"
-          },
-          "raw_likelihood": 7.2,
-          "raw_impact": 9.6,
-          "signal_sum": 3.9,
-          "control_credit": 1.6
-        },
-        "likelihood": 7.2,
-        "impact": 9.6,
-        "factors": [
-          "對外曝露",
-          "EASM 議題：outdated-cms、http-redirect-missing",
-          "公開利用程式",
-          "模擬 EPSS 0.62",
-          "身分弱點 ×1",
-          "設定偏差 ×1",
-          "既有控制：EDR、WAF、Central logging / SIEM、Patch SLA",
-          "可達 crown jewel 之入口（blast radius）"
         ],
         "missing": [],
         "confidence": "高"
@@ -271,28 +270,28 @@
         "vuln_id": "SYN-2025-0500",
         "title": "Kerberos ticket handling weakness (synthetic)",
         "priority": "P2",
-        "score": 54.8,
+        "score": 59.6,
         "sensitivity": {
           "strongest_only": {
-            "score": 30.8,
+            "score": 35.6,
             "priority": "P3"
           },
           "without_credit": {
             "score": 69.2,
             "priority": "P1"
           },
-          "raw_likelihood": 5.5,
+          "raw_likelihood": 6,
           "raw_impact": 10,
           "signal_sum": 4.4,
-          "control_credit": 1.4
+          "control_credit": 1
         },
-        "likelihood": 5.5,
+        "likelihood": 6,
         "impact": 10,
         "factors": [
           "公開利用程式",
           "身分弱點 ×2",
           "設定偏差 ×1",
-          "既有控制：EDR、Central logging / SIEM、Patch SLA",
+          "既有控制：EDR、Patch SLA",
           "控制缺口：Deception (honey accounts/tokens)",
           "威脅情資命中：SYNTHETIC-GROUP-ALPHA（medium）"
         ],
@@ -341,30 +340,64 @@
         "vuln_id": "SYN-2025-0342",
         "title": "VPN admin panel weak session handling (synthetic)",
         "priority": "P2",
-        "score": 48.3,
+        "score": 52.5,
         "sensitivity": {
           "strongest_only": {
-            "score": 48.3,
+            "score": 52.5,
             "priority": "P2"
           },
           "without_credit": {
             "score": 52.5,
             "priority": "P2"
           },
-          "raw_likelihood": 5.6,
+          "raw_likelihood": 6.1,
           "raw_impact": 8.6,
           "signal_sum": 0.2,
-          "control_credit": 0.5
+          "control_credit": 0
         },
-        "likelihood": 5.6,
+        "likelihood": 6.1,
         "impact": 8.6,
         "factors": [
           "對外曝露",
           "EASM 議題：outdated-firmware、legacy-tls",
           "身分弱點 ×1",
           "設定偏差 ×1",
-          "既有控制：Central logging / SIEM",
           "控制缺口：EDR、MFA、Patch SLA",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F004",
+        "asset_id": "A02",
+        "asset_name": "web-portal-01",
+        "vuln_id": "SYN-2025-0977",
+        "title": "Nginx outdated version (synthetic)",
+        "priority": "P3",
+        "score": 38.7,
+        "sensitivity": {
+          "strongest_only": {
+            "score": 38.7,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 47.9,
+            "priority": "P2"
+          },
+          "raw_likelihood": 4,
+          "raw_impact": 9.6,
+          "signal_sum": 0.1,
+          "control_credit": 1
+        },
+        "likelihood": 4,
+        "impact": 9.6,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：outdated-cms、http-redirect-missing",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "既有控制：EDR、Patch SLA",
           "可達 crown jewel 之入口（blast radius）"
         ],
         "missing": [],
@@ -400,41 +433,6 @@
           "設定偏差 ×1",
           "既有控制：Patch SLA",
           "控制缺口：EDR、Central logging / SIEM",
-          "可達 crown jewel 之入口（blast radius）"
-        ],
-        "missing": [],
-        "confidence": "高"
-      },
-      {
-        "finding_id": "F004",
-        "asset_id": "A02",
-        "asset_name": "web-portal-01",
-        "vuln_id": "SYN-2025-0977",
-        "title": "Nginx outdated version (synthetic)",
-        "priority": "P3",
-        "score": 32.5,
-        "sensitivity": {
-          "strongest_only": {
-            "score": 32.5,
-            "priority": "P3"
-          },
-          "without_credit": {
-            "score": 47.9,
-            "priority": "P2"
-          },
-          "raw_likelihood": 3.4,
-          "raw_impact": 9.6,
-          "signal_sum": 0.1,
-          "control_credit": 1.6
-        },
-        "likelihood": 3.4,
-        "impact": 9.6,
-        "factors": [
-          "對外曝露",
-          "EASM 議題：outdated-cms、http-redirect-missing",
-          "身分弱點 ×1",
-          "設定偏差 ×1",
-          "既有控制：EDR、WAF、Central logging / SIEM、Patch SLA",
           "可達 crown jewel 之入口（blast radius）"
         ],
         "missing": [],
@@ -514,26 +512,26 @@
         "vuln_id": "SYN-2026-0333",
         "title": "SynthERP deserialization RCE (synthetic)",
         "priority": "P4",
-        "score": 0,
+        "score": 2,
         "sensitivity": {
           "strongest_only": {
-            "score": 0,
+            "score": 2,
             "priority": "P4"
           },
           "without_credit": {
             "score": 11.6,
             "priority": "P4"
           },
-          "raw_likelihood": -0.3,
+          "raw_likelihood": 0.2,
           "raw_impact": 10,
           "signal_sum": 0.4,
-          "control_credit": 1.4
+          "control_credit": 1
         },
-        "likelihood": 0,
+        "likelihood": 0.2,
         "impact": 10,
         "factors": [
           "身分弱點 ×1",
-          "既有控制：EDR、Central logging / SIEM、Patch SLA"
+          "既有控制：EDR、Patch SLA"
         ],
         "missing": [],
         "confidence": "高"
@@ -555,15 +553,15 @@
             "score": 1,
             "priority": "P4"
           },
-          "raw_likelihood": -1.4,
+          "raw_likelihood": -1.3,
           "raw_impact": 6.6,
           "signal_sum": 0.2,
-          "control_credit": 1.6
+          "control_credit": 1.4
         },
         "likelihood": 0,
         "impact": 6.6,
         "factors": [
-          "既有控制：EDR、MFA、Central logging / SIEM、Patch SLA"
+          "既有控制：EDR、MFA、Patch SLA"
         ],
         "missing": [],
         "confidence": "高"
@@ -643,7 +641,7 @@
           "ad-dc-01 → erp-app-01（網域信任 / svc-erp-sync 網域管理員；identity）",
           "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
         ],
-        "feasibility": 5.2,
+        "feasibility": 5.3,
         "blocking_controls": [],
         "control_coverage": [
           "EDR（A04、A05）VPN/郵件閘道與 OT 主機無 EDR",
@@ -861,7 +859,7 @@
           "web-portal-01 → erp-app-01（應用 API 8443；app-trust）",
           "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
         ],
-        "feasibility": 3.4,
+        "feasibility": 3.8,
         "blocking_controls": [],
         "control_coverage": [
           "EDR（A02、A05）VPN/郵件閘道與 OT 主機無 EDR",
@@ -902,7 +900,7 @@
           "web-portal-01 → erp-app-01（應用 API 8443；app-trust）",
           "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
         ],
-        "feasibility": 2.7,
+        "feasibility": 2.8,
         "blocking_controls": [],
         "control_coverage": [
           "EDR（A02、A05）VPN/郵件閘道與 OT 主機無 EDR",
@@ -945,23 +943,6 @@
         }
       },
       {
-        "finding_id": "F009",
-        "asset_name": "mes-srv-01",
-        "priority": "P1",
-        "action": "確認無修補：查核廠商緩解措施，經核准後限制存取來源並加強監控",
-        "owner": "Plant IT",
-        "effort": "高（需維護窗口／OT 變更審查）",
-        "verify": "僅使用獲准的唯讀紀錄，禁止主動測試；核對限制規則及既有紀錄，確認未授權來源受限，列管未修補風險，確認業務服務正常",
-        "approval_level": "需變更委員會／OT 負責人／系統擁有者核准",
-        "plan": {
-          "kind": "暫時緩解",
-          "impact": "產線可能中斷，須協調生產排程",
-          "dependency": "先取得 OT 工程同意、廠商相容性確認及停機窗口，備妥復原方案",
-          "compensation": "由 OT 工程審查區段隔離與既有告警紀錄",
-          "residual": "保留原發現，指定複查期限並追蹤廠商修正"
-        }
-      },
-      {
         "finding_id": "F003",
         "asset_name": "web-portal-01",
         "priority": "P1",
@@ -976,6 +957,23 @@
           "dependency": "確認相依服務與變更窗口，保留回復設定",
           "compensation": "審查最小存取權限與異常告警覆蓋範圍",
           "residual": "保留驗收證據並重算風險，未達標時回復並重新排程"
+        }
+      },
+      {
+        "finding_id": "F009",
+        "asset_name": "mes-srv-01",
+        "priority": "P1",
+        "action": "確認無修補：查核廠商緩解措施，經核准後限制存取來源並加強監控",
+        "owner": "Plant IT",
+        "effort": "高（需維護窗口／OT 變更審查）",
+        "verify": "僅使用獲准的唯讀紀錄，禁止主動測試；核對限制規則及既有紀錄，確認未授權來源受限，列管未修補風險，確認業務服務正常",
+        "approval_level": "需變更委員會／OT 負責人／系統擁有者核准",
+        "plan": {
+          "kind": "暫時緩解",
+          "impact": "產線可能中斷，須協調生產排程",
+          "dependency": "先取得 OT 工程同意、廠商相容性確認及停機窗口，備妥復原方案",
+          "compensation": "由 OT 工程審查區段隔離與既有告警紀錄",
+          "residual": "保留原發現，指定複查期限並追蹤廠商修正"
         }
       },
       {

@@ -41,7 +41,7 @@ const failing = (n) => Array.from({ length: n }, (_, i) => ({ config_id: `M${i}`
 const identity = (i, fields = {}) => ({ identity_id: `I${i}`, account: `u${i}`, privilege_level: 'user', linked_assets: 'A',
                                         mfa_enabled: true, last_login_days: 1, ...fields });
 const noMfa = (n) => Array.from({ length: n }, (_, i) => identity(i, { mfa_enabled: false }));
-const control = (i, { coverage_assets = [], gaps = [] }) => ({ control_id: `C${i}`, name: `控制${i}`, coverage_assets, gaps, maturity: 'full' });
+const control = (i, { coverage_assets = [], gaps = [] }) => ({ control_id: `C${i}`, name: `控制${i}`, coverage_assets, gaps, maturity: 'managed' });
 const covering = (n) => Array.from({ length: n }, (_, i) => control(i, { coverage_assets: ['A'] }));
 const gapping = (n) => Array.from({ length: n }, (_, i) => control(i, { gaps: ['A'] }));
 const EASM_ISSUE = { asset_id: 'A', hostname: 'a.example', issues: ['TLS 過期'] };

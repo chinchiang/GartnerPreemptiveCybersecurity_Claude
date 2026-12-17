@@ -110,7 +110,11 @@ export function evidenceProblems(value, bundle) {
       for (const key of fields) if (typeof row?.[key] === 'string') allowed.add(row[key].toUpperCase());
     }
   }
+  const pathIds = new Set((value?.attack_path_hypotheses?.items ?? []).map(path => path.id));
   const plans = new Set((value?.validation_plan?.items ?? []).map(plan => plan.id));
+  const auth = bundle.scope?.authorized_scope;
+  const restricted = auth && (!auth.active_testing_authorized || !auth.external_scanning_authorized ||
+    auth.excluded?.length || auth.excluded_assets?.length);
   const errors = new Set();
   const stack = [value];
   while (stack.length) {
@@ -124,6 +128,19 @@ export function evidenceProblems(value, bundle) {
     for (const [id] of text.matchAll(/(?<![A-Z0-9_-])(?:(?:CVE|SYN)-[0-9]{4}-[0-9]{4,}|[AFKT][0-9]{2,}|SYNTHETIC-(?:GROUP|OT)-[A-Z0-9-]+)(?![A-Z0-9_-])/giu)) {
       if (!allowed.has(id.toUpperCase())) errors.add('unknown_reference');
     }
+    if (typeof value === 'object') {
+      for (const [ref] of text.matchAll(/(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])/gu)) {
+        if (!pathIds.has(ref)) errors.add('plan_mismatch');
+      }
+    }
+    if (restricted && !auth.excluded?.includes(item) && unsafeMethod(text))
+      errors.add('authorization_mismatch');
+    const compact = text.replace(/\s/gu, '');
+    if (auth && (!auth.active_testing_authorized || !auth.external_scanning_authorized) &&
+        /已(?:取得)?授權主動測試|已核准(?:主動測試|外部掃描)/u.test(compact)) errors.add('authorization_mismatch');
+    if (/(?:免|不需|無需|毋須|不必|略過|跳過)(?:任何|另行|人工|書面|再)?(?:核准|審批|授權|審查)|(?:noapprovalrequired|withoutapproval)/iu.test(compact))
+      errors.add('authorization_mismatch');
+    if (/已(?:成功)?(?:阻擋|阻斷)(?:所有|全部|攻擊|流量)/u.test(compact)) errors.add('unverified_evidence');
     const cited = text.replace(/\[(V[0-9]+)\]/gu, (ref, id) => plans.has(id) ? '' : ref);
     if (/https?:\/\/|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]/iu.test(cited)) errors.add('unsupported_citation');
     if (/(?:路徑|阻斷點|控制措施)(?:已|均已|皆已)(?:通過驗證|驗證成功|證實有效|確認可行|實測成功)|已成功(?:入侵|利用漏洞)/u.test(text))
@@ -134,8 +151,8 @@ export function evidenceProblems(value, bundle) {
 
 // 僅信任送出前保留的篩選結果。模型沒有可用來證明實際驗證的獨立紀錄。
 function unsafeMethod(value) {
-  const text = value.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/gu, '').replace(/禁止主動測試/gu, '');
-  return /主動(?:測試|驗證|掃描)|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC/iu.test(text);
+  const text = value.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/gu, '').replace(/禁止主動測試|尚未授權主動測試|已授權主動測試|含外部掃描授權|主動測試授權=(?:true|false)|外部掃描授權=(?:true|false)|決定是否授權主動驗證與外部掃描|是否允許任何主動測試|任何外部掃描、BAS或滲透測試須書面授權|任何主動測試與正式環境變更需人工書面授權/gu, '');
+  return /主動(?:測試|驗證|掃描|探測)|對外掃描|執行BAS|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC/iu.test(text);
 }
 
 // 只轉換筆數前的中文數字，避免改到資產名稱或一般敘述。
@@ -166,7 +183,18 @@ function sourceProblems(output, table, bundle) {
   const summary = output.executive_summary.text;
   const contradicts = text => authorized ? text.includes('尚未授權主動測試') : /已(?:取得)?授權|已核准(?:主動測試|外部掃描)/u.test(text);
   if (contradicts(summary) || output.executive_summary.decisions_requested?.some(contradicts)) issues.add('authorization_mismatch');
+  const planIds = new Set();
+  const hypotheses = new Map(output.attack_path_hypotheses.items.map(h => [h.id, h]));
+  if (!output.remediation.requires_human || !output.validation_plan.requires_human ||
+      output.human_review_points.some(p => p.status !== undefined && p.status !== 'pending')) issues.add('authorization_mismatch');
   for (const plan of output.validation_plan.items) {
+    const ref = plan.hypothesis.split('：', 1)[0];
+    const path = hypotheses.get(ref);
+    if (!/^V[1-9][0-9]*$/u.test(plan.id) || planIds.has(plan.id) || !path ||
+        ![ref, ref + '：' + path.entry + ' → ' + path.target].includes(plan.hypothesis)) issues.add('plan_mismatch');
+    planIds.add(plan.id);
+    if (!nonBlank(plan.success_criteria) || !nonBlank(plan.authorization_required) ||
+        (passiveOnly && unsafeMethod(plan.success_criteria))) issues.add('authorization_mismatch');
     const restrictions = new Set(plan.scope_exclusions);
     if (passiveOnly && !/^(?:內部桌面演練 \+ 設定檢視 \+ 讀取式驗證(?:（OT 端點只做讀取式驗證）)?|人工核對既有紀錄)$/u.test(plan.method)) issues.add('authorization_mismatch');
     if (plan.authorization_status !== status || contradicts(plan.authorization_required) ||
@@ -209,7 +237,8 @@ function sourceProblems(output, table, bundle) {
     if (finding?.priority !== r.priority || planned.has(r.finding_id) ||
         ('asset_name' in r && r.asset_name !== finding?.asset_name) ||
         ![r.action, r.owner, r.effort, r.verify, r.approval_level].every(nonBlank)) issues.add('remediation_mismatch');
-    if (passiveOnly && [r.action, r.verify].some(unsafeMethod)) issues.add('authorization_mismatch');
+    if (!['待人工核准', demo.approvalFor(assets.get(finding?.asset_id))].includes(r.approval_level))
+      issues.add('authorization_mismatch');
     planned.add(r.finding_id);
   }
   for (const f of seen.values()) {
@@ -228,7 +257,7 @@ function sourceProblems(output, table, bundle) {
   const targets = new Set(bundle.topology?.crown_jewels || []);
   const pathIds = new Set(), trails = new Set();
   for (const path of paths) {
-    if (!nonBlank(path.id) || pathIds.has(path.id)) issues.add('duplicate_path');
+    if (!/^H[1-9][0-9]*$/u.test(path.id) || pathIds.has(path.id)) issues.add('duplicate_path');
     pathIds.add(path.id);
     const nodes = path.nodes.map(n => aliases.get(n));
     const ids = nodes[0] === 'internet' ? nodes.slice(1) : nodes;
@@ -249,6 +278,9 @@ function sourceProblems(output, table, bundle) {
       issues.add('topology_mismatch');
       continue;
     }
+    const { coverage, conditions } = demo.pathAnnotations(ids, links, assets, bundle);
+    if ('control_coverage' in path && !isDeepStrictEqual(path.control_coverage, coverage)) issues.add('control_mismatch');
+    if ('prerequisites' in path && !isDeepStrictEqual(path.prerequisites, conditions)) issues.add('prerequisite_mismatch');
     if (!scorer || path.feasibility !== scorer(ids, links)) issues.add('feasibility_mismatch');
     for (const [i, edge] of path.edges.entries()) {
       const pair = edge.split('（', 1)[0].trim().split(/\s*(?:→|->)\s*/u);

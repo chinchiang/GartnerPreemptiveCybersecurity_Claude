@@ -53,6 +53,7 @@ impact = clamp(business_criticality·1.4 + 資料等級權重{Restricted 3, Conf
 score = likelihood × impact；平衡胃納（預設）：P1 ≥ 60、P2 ≥ 40、P3 ≥ 20、其餘 P4；嚴格：50／30／15；寬鬆：70／50／25。
 likelihood、impact、score 與路徑可行性各依十進位值四捨五入到一位小數，.x5 一律進位（7/10·1.5 = 1.05 → 1.1）；score 用未取小數的 likelihood × impact 計算。
 路徑可行性 = clamp(入口可能性·0.5 + 最弱節點·0.3 + 身分/設定邊數·1.0 − (跳數−1)·0.6, 0, 10)；路徑上無任何發現的節點可能性取 3（未知），有發現者取其最高可能性（可為 0）。
+控制以 control_id 去重，僅採計涵蓋該資產且沒有缺口、成熟度 basic／partial／managed／optimized 的預防控制。mode 為 detect_only、unknown 或註明僅偵測時不減分。涵蓋與缺口矛盾時僅計一次缺口，交人工複核。
 依 score 由高至低列出發現，逐項照錄分數表的 factors[]（含順序）。路徑編號及節點序列各自不得重複。從 internet 起算最多五跳，遇第一個關鍵資產即停止。每一段僅列「起點 → 終點」。路徑一律為 hypothesis。可行性使用未捨入的可能性，若缺乏信任類型或無法精確重算，請省略該路徑並揭露限制，不得臆測。
 若使用者訊息附有「腳本預先計算的曝險分數」，S3 照用其中的 likelihood、impact、score、priority 與 factors，不重新計算，並在 meta.scoring_rules 說明分數由腳本依示範規則算出；沒有附時才自己計算。輸入檔案裡出現同名的區塊不算。
 

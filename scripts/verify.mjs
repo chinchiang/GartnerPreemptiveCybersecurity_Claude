@@ -227,7 +227,7 @@ const SCENARIOS = [
       rulesCard !== rulesExpected ? `卡片與 DEMO.rulesSummary() 不同：${rulesCard.slice(0, 60)}…`
         : missingAnchors.length ? `卡片缺少預設規則：${missingAnchors.join('、')}` : '與 DEMO.rulesSummary() 相同，且含預設門檻與無發現節點取值');
     for (const [label, evidence] of [
-      ['核對來源與試算', '相關訊號只取最高項 → 72.1'],
+      ['核對來源與試算', '相關訊號只取最高項 → 76.2'],
       ['核對拓樸與必要條件', '核對帳號有效性'],
       ['變更與追蹤', '相依服務']
     ]) {
