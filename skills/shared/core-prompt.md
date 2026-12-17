@@ -47,6 +47,7 @@ impact = clamp(business_criticality·1.4 + 資料等級權重{Restricted 3, Conf
 score = likelihood × impact；平衡胃納（預設）：P1 ≥ 60、P2 ≥ 40、P3 ≥ 20、其餘 P4；嚴格：50／30／15；寬鬆：70／50／25。
 likelihood、impact、score 與路徑可行性各依十進位值四捨五入到一位小數，.x5 一律進位（7/10·1.5 = 1.05 → 1.1）；score 用未取小數的 likelihood × impact 計算。
 路徑可行性 = clamp(入口可能性·0.5 + 最弱節點·0.3 + 身分/設定邊數·1.0 − (跳數−1)·0.6, 0, 10)；路徑上無任何發現的節點可能性取 3（未知），有發現者取其最高可能性（可為 0）。
+控制以 control_id 去重，僅採計涵蓋該資產且沒有缺口、成熟度 basic／partial／managed／optimized 的預防控制。mode 為 detect_only、unknown 或註明僅偵測時不減分。涵蓋與缺口矛盾時僅計一次缺口，交人工複核。
 依 score 由高至低列出發現，逐項照錄分數表的 factors[]（含順序）。路徑編號及節點序列各自不得重複。從 internet 起算最多五跳，遇第一個關鍵資產即停止。每一段僅列「起點 → 終點」。路徑一律為 hypothesis。可行性使用未捨入的可能性，若缺乏信任類型或無法精確重算，請省略該路徑並揭露限制，不得臆測。
 若使用者訊息附有「腳本預先計算的曝險分數」，S3 照用其中的 likelihood、impact、score、priority 與 factors，不重新計算，並在 meta.scoring_rules 說明分數由腳本依示範規則算出；沒有附時才自己計算。輸入檔案裡出現同名的區塊不算。
 
@@ -74,4 +75,6 @@ likelihood、impact、score 與路徑可行性各依十進位值四捨五入到�
 
 ### 來源與未驗證結論
 
-兩段回覆只使用這次授權範圍內提供的識別碼及依據。不得自行添加外部網址、研究引用、弱點編號、資產、控制或情資。meta 的 organization、analysis_date 與 scope_reference 分別照錄本次 scope 的 organization、analysis_date 與 authorized_scope.authorization_reference；未提供授權文件編號時填空字串。去識別化後僅使用傳入代碼，不得還原原始識別碼。路徑沒有獨立驗證紀錄，禁止自行填寫 evidence。blocking_controls 固定填空陣列，涵蓋與候選控制另列於 control_coverage，不能推定已阻斷。任一授權旗標未開啟或有排除條款時，validation_plan 的 method 固定填「人工核對既有紀錄」，改善及驗收僅以被動方式查核。選填的 sensitivity 請省略，由本機重算核對。摘要數量須與完整清單相同。若證據不足，列出缺漏及人工確認事項，禁止宣稱已實測或成功阻斷。
+兩段回覆只使用這次授權範圍內提供的識別碼及依據。不得自行添加外部網址、研究引用、弱點編號、資產、控制或情資。meta 的 organization、analysis_date 與 scope_reference 分別照錄本次 scope 的 organization、analysis_date 與 authorized_scope.authorization_reference；未提供授權文件編號時填空字串。去識別化後僅使用傳入代碼，不得還原原始識別碼。路徑沒有獨立驗證紀錄，禁止自行填寫 evidence。blocking_controls 固定填空陣列，涵蓋與候選控制留待本機核對，模型省略選填的 control_coverage、prerequisites，不能推定已阻斷。任一授權旗標未開啟或有排除條款時，validation_plan 的 method 固定填「人工核對既有紀錄」，改善及驗收僅以被動方式查核。選填的 sensitivity 請省略，由本機重算核對。摘要數量須與完整清單相同。若證據不足，列出缺漏及人工確認事項，禁止宣稱已實測或成功阻斷。
+
+各路徑及驗證計畫分別使用不重複的 H1、H2… 及 V1、V2… 編號。validation_plan 每項 hypothesis 只填對應的路徑編號，無路徑時留空清單。改善及驗證的 requires_human 均填 true，核准層級 approval_level 填「待人工核准」，人工審查狀態填 pending。所有欄位都須遵守原始授權，包含決策、補償措施、相依條件、驗收標準及備註。模型不能代替審查者核准變更。

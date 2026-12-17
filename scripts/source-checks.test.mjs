@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import gate from '../assets/scope-gate.js';
 import demo from '../assets/demo.js';
-import { outputVerdict } from './output-verdict.mjs';
+import { evidenceProblems, outputVerdict } from './output-verdict.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const checks = JSON.parse(read('tests/fixtures/source-checks.json'));
@@ -69,6 +69,11 @@ test('來源核對拒絕直接曝露矛盾及資料邊中繼', () => {
   }
 });
 
+test('第一段草稿也須遵守授權，保留限制文字', () => {
+  assert.ok(evidenceProblems('要求進行主動探測', bundle).includes('authorization_mismatch'));
+  assert.deepEqual(evidenceProblems('尚未授權主動測試', bundle), []);
+});
+
 test('中文筆數、內部驗證計畫及被動查核可同時通過', () => {
   const report = structuredClone(baseline);
   report.executive_summary.text = '十四筆發現，最高優先級共五筆';
@@ -87,4 +92,21 @@ test('直接分析原始清冊時，排除資產的專屬缺口與混合備註�
   assert.doesNotMatch(JSON.stringify(report), /s3-backup-bucket|F012|Immutable backups|僅供排除資產查閱/);
   assert.doesNotMatch(JSON.stringify(result.compensating), /A10/);
   assert.ok(raw.assets.some(a => a.asset_id === 'A10'));
+});
+
+for (const [name, rows, credit, conflict] of checks.controls) test('控制計分：' + name, () => {
+  const data = structuredClone(bundle);
+  data.controls.controls = rows.map(row => ({ control_id: 'K01', name: 'EDR', coverage_assets: ['A04'], gaps: [], ...row }));
+  const row = demo.scoreDetails(data).find(f => f.finding_id === 'F006');
+  assert.equal(row.sensitivity.control_credit, demo.round1(credit));
+  assert.equal(row.factors.some(v => v.includes('僅計缺口')), conflict);
+  if (conflict) assert.equal(row.score, 69.2);
+});
+
+test('控制資料整批重複仍維持全部評分與路徑可行性', () => {
+  const data = structuredClone(ctx.window.CASE_DATA);
+  data.controls.controls.push(...structuredClone(data.controls.controls));
+  const result = demo.analyze(data);
+  assert.deepEqual(demo.scoreTable({ ...bundle, controls: data.controls }), table);
+  assert.deepEqual(result.hypotheses.map(h => h.feasibility), baseline.attack_path_hypotheses.items.map(h => h.feasibility));
 });

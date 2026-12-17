@@ -28,7 +28,7 @@
       { "asset_id": "A03", "status": "pass" }
     ],
     "controls": { "controls": [
-      { "name": "EDR", "coverage_assets": ["A02"], "gaps": [] },
+      { "name": "EDR", "maturity": "managed", "coverage_assets": ["A02"], "gaps": [] },
       { "name": "G1", "coverage_assets": [], "gaps": ["A03"] },
       { "name": "G2", "coverage_assets": [], "gaps": ["A03"] },
       { "name": "G3", "coverage_assets": [], "gaps": ["A03"] },
@@ -261,7 +261,7 @@
       "inputs": {},
       "data": { "controls": { "controls": [
         null, "EDR",
-        { "name": "EDR", "coverage_assets": ["A02"], "gaps": [] },
+        { "name": "EDR", "maturity": "managed", "coverage_assets": ["A02"], "gaps": [] },
         { "name": "G1", "coverage_assets": [], "gaps": ["A03"] },
         { "name": "G2", "coverage_assets": [], "gaps": ["A03"] },
         { "name": "G3", "coverage_assets": [], "gaps": ["A03"] },
@@ -279,7 +279,7 @@
       "name": "control 的 coverage_assets、gaps 不是陣列：當成空的，不做子字串比對（#243）",
       "inputs": {},
       "data": { "controls": { "controls": [
-        { "name": "EDR", "coverage_assets": "A02,A04", "gaps": [] },
+        { "name": "EDR", "maturity": "managed", "coverage_assets": "A02,A04", "gaps": [] },
         { "name": "G1", "coverage_assets": [], "gaps": "A03,A05" },
         { "name": "G2", "coverage_assets": [], "gaps": ["A03"] },
         { "name": "G3", "coverage_assets": [], "gaps": ["A03"] },

@@ -794,7 +794,7 @@ class WorkflowRunTest(unittest.TestCase):
                     # 修正前原始小寫合成案例的三筆回歸基準。
                     results = {r["finding_id"]: (r["score"], r["priority"]) for r in rows}
                     self.assertEqual([results[key] for key in ("F005", "F012", "F002")],
-                                     [(63.4, "P1"), (64.4, "P1"), (48.3, "P2")])
+                                     [(63.4, "P1"), (64.4, "P1"), (52.5, "P2")])
 
     def test_required_csv_errors_before_approval_and_model(self):
         folder = self.production_folder()
@@ -1099,10 +1099,10 @@ class WorkflowRunTest(unittest.TestCase):
         table = json.loads(report.split("【腳本預先計算的曝險分數】")[1].split("```json\n", 1)[1].split("\n```", 1)[0])
         self.assertEqual(table["thresholds"], {"P1": 60, "P2": 40, "P3": 20})
         self.assertEqual([(f["finding_id"], f["priority"], f["score"]) for f in table["findings"]], [
-            ("F001", "P1", 86), ("F009", "P1", 72.5), ("F003", "P1", 68.7), ("F012", "P1", 64.4), ("F005", "P1", 63.4),
-            ("F006", "P2", 54.8), ("F008", "P2", 52.8), ("F002", "P2", 48.3), ("F013", "P3", 36.1), ("F004", "P3", 32.5),
-            ("F014", "P3", 28.5), ("F010", "P4", 15.3), ("F007", "P4", 0), ("F011", "P4", 0)])
-        self.assertEqual(table["findings"][1], {
+            ("F001", "P1", 86), ("F003", "P1", 74.9), ("F009", "P1", 72.5), ("F012", "P1", 64.4), ("F005", "P1", 63.4),
+            ("F006", "P2", 59.6), ("F008", "P2", 52.8), ("F002", "P2", 52.5), ("F004", "P3", 38.7), ("F013", "P3", 36.1),
+            ("F014", "P3", 28.5), ("F010", "P4", 15.3), ("F007", "P4", 2), ("F011", "P4", 0)])
+        self.assertEqual(table["findings"][2], {
             "finding_id": "F009", "asset_id": "A07", "vuln_id": "SYN-2023-0044", "likelihood": 7.3, "impact": 10,
             "score": 72.5, "priority": "P1",
             "factors": ["公開利用程式", "模擬 EPSS 0.55", "身分弱點 ×1", "設定偏差 ×1",
@@ -1201,11 +1201,11 @@ class WorkflowRunTest(unittest.TestCase):
         # 改名成 F099 時，改善建議也跟著指向 F099：否則參照完整性先不合格，輸出判定只回內容不一致（#275）
         renamed = changed(finding_id="F099")
         for r in renamed["remediation"]["items"]:
-            if r["finding_id"] == "F009":
+            if r["finding_id"] == "F003":
                 r["finding_id"] = "F099"
         cases = [
-            ("score", changed(score=70), "F009 腳本算的是 P1／72.5，輸出是 P1／70"),
-            ("priority", changed(score=55, priority="P2"), "F009 腳本算的是 P1／72.5，輸出是 P2／55"),
+            ("score", changed(score=70), "F003 腳本算的是 P1／74.9，輸出是 P1／70"),
+            ("priority", changed(score=55, priority="P2"), "F003 腳本算的是 P1／74.9，輸出是 P2／55"),
             ("不在分數表", renamed, "F099 不在腳本預先計算的分數表裡"),
         ]
         # 只有 priority 不同：模型自己換了門檻，score 照用、分級跟它自己的門檻自洽，仍要判不合格
@@ -1214,7 +1214,7 @@ class WorkflowRunTest(unittest.TestCase):
             if row["priority"] == "P1":
                 row["priority"] = "P2"
         own_thresholds["exposure_priorities"]["thresholds"] = {"P1": 80, "P2": 40, "P3": 20}
-        cases.append(("只有 priority", own_thresholds, "F009 腳本算的是 P1／72.5，輸出是 P2／72.5"))
+        cases.append(("只有 priority", own_thresholds, "F003 腳本算的是 P1／74.9，輸出是 P2／74.9"))
         for name, output, message in cases:
             with self.subTest(name):
                 for f in self.out.glob("*"):

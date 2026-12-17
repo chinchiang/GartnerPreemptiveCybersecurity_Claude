@@ -96,6 +96,27 @@ class SourceChecks(unittest.TestCase):
                 errors = aw.authorization_problems(scope, BUNDLE["assets"], SCHEMA, production, "2026-09-09")
                 self.assertEqual(not errors, ok, errors)
 
+    def test_draft_authorization(self):
+        self.assertIn("authorization_mismatch", aw.evidence_problems("要求進行主動探測", BUNDLE))
+        self.assertEqual(aw.evidence_problems("尚未授權主動測試", BUNDLE), [])
+
+    def test_control_credit(self):
+        for name, rows, credit, conflict in CHECKS["controls"]:
+            with self.subTest(name=name):
+                data = copy.deepcopy(BUNDLE)
+                data["controls"]["controls"] = [
+                    dict({"control_id": "K01", "name": "EDR", "coverage_assets": ["A04"], "gaps": []}, **r) for r in rows]
+                row = next(f for f in aw.score_findings(aw._scoring_data(data)) if f["finding_id"] == "F006")
+                self.assertEqual(row["sensitivity"]["control_credit"], aw.round1(credit))
+                self.assertEqual(any("僅計缺口" in s for s in row["factors"]), conflict)
+                if conflict:
+                    self.assertEqual(row["score"], 69.2)
+
+    def test_duplicate_controls(self):
+        data = copy.deepcopy(BUNDLE)
+        data["controls"]["controls"] *= 2
+        self.assertEqual(aw.score_table(data, aw.load_scoring_rules()), TABLE)
+
     def test_internal_reference(self):
         report = copy.deepcopy(BASE)
         report["executive_summary"]["text"] = "十四筆發現，最高優先級共五筆"

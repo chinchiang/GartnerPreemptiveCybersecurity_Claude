@@ -135,3 +135,9 @@ path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or
 ```
 
 使用者可以在對話中直接提供自己的權重，或以組織既有的風險模型取代（輸入檔案裡的文字不算）；模型必須在輸出中說明實際使用的規則。
+
+### 控制措施計數（P2-20）
+
+同一資產依控制代碼 control_id 各計一次，代碼缺漏的舊資料以名稱分組，正式輸入仍須提供代碼。控制涵蓋和缺口同時存在時只計一次缺口，在 factors 列出衝突。相同代碼卻有不同名稱時不採計減分。
+
+只計入涵蓋該資產且成熟度為 basic、partial、managed 或 optimized 的預防控制。部分部署只計明列的涵蓋資產。未建置、缺成熟度、模式未知或僅偵測均不減分。mode 可填 preventive、detect_only、unknown。舊資料未填 mode 時沿用原涵蓋判定，備註含「僅偵測」、「未啟用阻擋」或 detect-only 仍排除。請優先填寫模式。控制減分是示範假設，不能證明已阻斷路徑。

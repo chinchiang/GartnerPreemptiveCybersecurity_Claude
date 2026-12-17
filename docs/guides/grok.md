@@ -53,7 +53,7 @@ Markdown 報告 + JSON（符合 `output-schema.json`）。縮短版合成範例�
 
 ## 曝險優先序（節錄）
 | P1 | vpn-gw-01 | SYN-2026-0101 | 86.0 | 對外曝露；公開利用程式；EPSS 0.91；KEV；情資命中；可達 crown jewel 之入口 |
-| P1 | web-portal-01 | SYN-2026-0210 | 68.7 | 對外曝露；公開利用程式；EPSS 0.62；入口 |
+| P1 | web-portal-01 | SYN-2026-0210 | 74.9 | 對外曝露；公開利用程式；EPSS 0.62；入口 |
 
 ## 攻擊路徑假設（未驗證）
 1. internet → vpn-gw-01 → ad-dc-01 → erp-db-01（可行性 6.4/10）

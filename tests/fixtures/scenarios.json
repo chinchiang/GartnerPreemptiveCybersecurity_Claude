@@ -1,8 +1,8 @@
 [
   {"id": "enterprise", "label": "一般企業", "expected": [14, 5, 8, 9, "高"]},
   {"id": "small", "label": "中小企業", "assets": ["A01", "A02", "A03", "A12"], "omit": ["identities", "threatIntel"], "owner": "委外維運窗口", "expected": [6, 1, 3, 0, "中"]},
-  {"id": "finance", "label": "金融業", "assets": ["A01", "A04", "A05", "A06", "A10"], "exclude": ["A10"], "restricted": "A01", "mask": true, "expected": [5, 1, 4, 2, "高"]},
-  {"id": "ot", "label": "製造業與 OT", "assets": ["A01", "A04", "A07", "A08", "A09"], "omit": ["threatIntel"], "expected": [6, 2, 3, 2, "中"]},
+  {"id": "finance", "label": "金融業", "assets": ["A01", "A04", "A05", "A06", "A10"], "exclude": ["A10"], "restricted": "A01", "mask": true, "expected": [5, 2, 4, 2, "高"]},
+  {"id": "ot", "label": "製造業與 OT", "assets": ["A01", "A04", "A07", "A08", "A09"], "omit": ["threatIntel"], "expected": [6, 2, 4, 2, "中"]},
   {"id": "hybrid", "label": "混合雲", "assets": ["A02", "A05", "A06", "A10", "A11", "A12"], "expected": [7, 2, 3, 3, "高"]},
   {"id": "missing", "label": "資料缺漏", "omit": ["threatIntel", "controls", "topology", "identities"], "expected": [14, 2, 4, 0, "低"]},
   {"id": "conflict", "label": "矛盾輸入", "contradiction": "A01", "expected": [14, 5, 7, 4, "高"]},
