@@ -141,3 +141,9 @@ path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or
 同一資產依控制代碼 control_id 各計一次，代碼缺漏的舊資料以名稱分組，正式輸入仍須提供代碼。控制涵蓋和缺口同時存在時只計一次缺口，在 factors 列出衝突。相同代碼卻有不同名稱時不採計減分。
 
 只計入涵蓋該資產且成熟度為 basic、partial、managed 或 optimized 的預防控制。部分部署只計明列的涵蓋資產。未建置、缺成熟度、模式未知或僅偵測均不減分。mode 可填 preventive、detect_only、unknown。舊資料未填 mode 時沿用原涵蓋判定，備註含「僅偵測」、「未啟用阻擋」或 detect-only 仍排除。請優先填寫模式。控制減分是示範假設，不能證明已阻斷路徑。
+
+### 本機核對與最小揭露（P2-21 至 P2-23）
+
+本機用篩選後的清冊、發現、路徑與改善清單產生 executive_summary.verified_counts，包含 assets、findings、paths、recommendations 與 P1 至 P4。核對摘要與決策請求中的常見數量寫法，六項指標的名稱及計算方式見核心提示詞。自由文字仍需人工複核。
+
+各區塊共用缺漏清單與最低齊備等級。檔案筆數以送出內容為準。正式模式僅列出去識別化後提供的資料，標示「原始評分欄位未外傳」，清冊完整度估計填 null。涉及排除資產時，身分和控制措施只保留必要欄位，移除備註，保留僅偵測的狀態。

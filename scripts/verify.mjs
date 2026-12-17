@@ -263,6 +263,7 @@ const SCENARIOS = [
     // 直接注入未篩選的合成清冊，避免事先套用 scopedBundle 掩蓋畫面或下載的缺口。
     const raw = runScenario(scenarios.find(spec => spec.id === 'enterprise')).data;
     raw.scope.authorized_scope.excluded_assets = ['A10'];
+    raw.controls.controls.find(c => c.control_id === 'K06').notes = 'SYN-NOTE-ONLY';
     await page.route('**/data/case.js', route => route.fulfill({
       contentType: 'application/javascript', body: 'window.CASE_DATA = ' + JSON.stringify(raw) + ';'
     }), { times: 1 });
@@ -270,7 +271,7 @@ const SCENARIOS = [
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
     const checked = JSON.parse(readFileSync(await file.path(), 'utf8'));
     ok('原始清冊排除資產後不顯示備份缺口', checked.data_quality.out_of_scope_excluded.includes('A10') &&
-      !/s3-backup-bucket|F012|Immutable backups/.test(JSON.stringify(checked) + await page.locator('#case-output').innerText()));
+      !/s3-backup-bucket|F012|Immutable backups|SYN-NOTE-ONLY/.test(JSON.stringify(checked) + await page.locator('#case-output').innerText()));
     for (const spec of scenarios) {
       const { data, report } = runScenario(spec);
       // 在隔離瀏覽器內只替換本機合成資料，走實際頁面、重設及 JSON 下載。

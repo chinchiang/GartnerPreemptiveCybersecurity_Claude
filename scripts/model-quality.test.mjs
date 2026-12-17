@@ -69,6 +69,7 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   const bad = join(dir, 'claude', 'baseline', 'claude-output.json');
   const fewer = JSON.parse(readFileSync(bad));
   fewer.attack_path_hypotheses.items.pop();
+  fewer.executive_summary.verified_counts.paths = 8;
   fewer.metrics.items.find(m => m.name.includes('攻擊路徑假設數')).value = 8;
   writeFileSync(bad, JSON.stringify(fewer));
   const modified = reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit);

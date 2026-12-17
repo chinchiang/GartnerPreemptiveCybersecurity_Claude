@@ -1,5 +1,91 @@
 [
   {
+    "name": "混合授權範圍移除備註並保留偵測狀態",
+    "bundle": {
+      "scope": {
+        "authorized_scope": {
+          "in_scope_assets": [
+            "A01",
+            "A02"
+          ],
+          "excluded_assets": [
+            "A02"
+          ]
+        }
+      },
+      "assets": [
+        {
+          "asset_id": "A01"
+        },
+        {
+          "asset_id": "A02"
+        }
+      ],
+      "identities": [
+        {
+          "identity_id": "I01",
+          "linked_assets": "A01;A02",
+          "notes": "SYN-NOTE-ONLY",
+          "extra": "SYN-NOTE-ONLY"
+        }
+      ],
+      "controls": {
+        "controls": [
+          {
+            "control_id": "K02",
+            "name": "WAF",
+            "maturity": "basic",
+            "coverage_assets": [
+              "A01",
+              "A02"
+            ],
+            "gaps": [],
+            "notes": "僅偵測模式 SYN-NOTE-ONLY",
+            "extra": "SYN-NOTE-ONLY"
+          }
+        ]
+      }
+    },
+    "expected": {
+      "scope": {
+        "authorized_scope": {
+          "in_scope_assets": [
+            "A01",
+            "A02"
+          ],
+          "excluded_assets": [
+            "A02"
+          ]
+        }
+      },
+      "assets": [
+        {
+          "asset_id": "A01"
+        }
+      ],
+      "identities": [
+        {
+          "identity_id": "I01",
+          "linked_assets": "A01"
+        }
+      ],
+      "controls": {
+        "controls": [
+          {
+            "control_id": "K02",
+            "name": "WAF",
+            "maturity": "basic",
+            "coverage_assets": [
+              "A01"
+            ],
+            "gaps": [],
+            "mode": "detect_only"
+          }
+        ]
+      }
+    }
+  },
+  {
     "name": "正常資產與關聯",
     "bundle": {
       "scope": {

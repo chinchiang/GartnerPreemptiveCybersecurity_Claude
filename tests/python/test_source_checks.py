@@ -24,6 +24,21 @@ TABLE = aw.precomputed_scores(INPUTS, aw.load_scoring_rules())
 
 
 class SourceChecks(unittest.TestCase):
+    def test_scoped_prompt(self):
+        from data_protection import project, protected_prompt
+        inputs = copy.deepcopy(INPUTS)
+        inputs.scope["authorized_scope"]["excluded_assets"] = ["A07", "A10"]
+        data = {f["category"]: f["data"] for f in inputs.files}
+        control = next(c for c in data["controls"]["controls"] if c["control_id"] == "K06")
+        control.update(notes="SYN-NOTE-ONLY", extra="SYN-NOTE-ONLY")
+        data["identities"][0].update(linked_assets="A01;A10", notes="SYN-NOTE-ONLY")
+        bundle = aw.scoring_input_bundle(inputs)
+        self.assertNotIn("A07", bundle["scope"]["risk_appetite"]["max_tolerable_outage_hours"])
+        prompt = aw.build_report_prompt(inputs)
+        self.assertIn("assets.csv：10", prompt)
+        self.assertNotIn("assets.csv：12", prompt)
+        self.assertNotIn("SYN-NOTE-ONLY", str(bundle) + prompt + protected_prompt(*project(bundle, None)))
+
     def test_policy_duplicate_keys(self):
         import usage_ledger
         from unittest.mock import patch

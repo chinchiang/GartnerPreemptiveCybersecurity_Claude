@@ -2,6 +2,7 @@
  * output-verdict.mjs — 輸出判定：模型輸出依序對照 output schema、內容一致性與分數表（#275）；schema 不支援的關鍵字明確拒絕。
  */
 import { isDeepStrictEqual } from 'node:util';
+import gate from '../assets/scope-gate.js';
 import demo from '../assets/demo.js';
 
 export function outputProblems(value, schema, root = schema, path = '$') {
@@ -157,8 +158,8 @@ function unsafeMethod(value) {
 
 // 只轉換筆數前的中文數字，避免改到資產名稱或一般敘述。
 function countText(summary) {
-  return summary.normalize('NFKC').replace(/最高優先(?:級|層級)/gu, 'P1')
-    .replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆])/gu, token => {
+  return summary.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '').replace(/最高優先(?:級|層級)/gu, 'P1')
+    .replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個])/gu, token => {
       let total = 0, digit = 0;
       for (const ch of token.replaceAll('兩', '二').replaceAll('〇', '零')) {
         const unit = { 十: 10, 百: 100, 千: 1000, 萬: 10000 }[ch];
@@ -170,6 +171,32 @@ function countText(summary) {
       }
       return String(total + digit);
     });
+}
+
+function sameLabels(values, expected) {
+  return Array.isArray(values) && values.length === expected.size &&
+    new Set(values).size === values.length && values.every(v => expected.has(v));
+}
+
+function checkQuality(output, bundle, level, missing, issues) {
+  const files = new Map();
+  for (const key of gate.INPUT_CATEGORIES) {
+    if (!Object.hasOwn(bundle, key)) continue;
+    const csv = ['assets', 'vulnerabilities', 'identities', 'misconfigurations'].includes(key);
+    const name = key.replace('_', '-') + (csv ? '.csv' : '.json');
+    files.set(name, key === 'scope' ? 1 : demo.recordCount(name, bundle[key]));
+  }
+  const quality = output.data_quality;
+  for (const file of quality.files) {
+    if (files.get(file.name) !== file.records) issues.add('file_mismatch');
+    files.delete(file.name);
+  }
+  if (files.size || quality.inventory_completeness_estimate !== 100) issues.add('file_mismatch');
+  for (const key of ['data_quality', 'exposure_priorities', 'attack_path_hypotheses', 'remediation',
+    'validation_plan', 'executive_summary', 'metrics']) {
+    if (output[key].confidence !== level) issues.add('confidence_mismatch');
+    if (!sameLabels(output[key].missing_inputs, missing)) issues.add('missing_mismatch');
+  }
 }
 
 function sourceProblems(output, table, bundle) {
@@ -222,12 +249,18 @@ function sourceProblems(output, table, bundle) {
     if (table && (!score || f.likelihood !== score.likelihood || f.impact !== score.impact)) issues.add('score_detail_mismatch');
   }
   for (const id of expected.keys()) if (!seen.has(id)) issues.add('missing_finding');
-  const details = new Map(demo.scoreDetails(bundle).map(f => [f.finding_id, f]));
+  const facts = demo.scoreFacts(bundle);
+  const details = new Map(facts.findings.map(f => [f.finding_id, f]));
   const levels = new Set([...details.values()].map(f => f.confidence));
   const level = !levels.size || levels.has('低') ? '低' : levels.has('中') ? '中' : '高';
-  if (block.confidence !== level) issues.add('confidence_mismatch');
+  const missing = new Set(facts.findings.flatMap(f => f.missing));
+  if (facts.excludedEdges) missing.add('排除 ' + facts.excludedEdges + ' 條與對外狀態矛盾或無法支持後續移動的資料關係');
+  if ([...demo.indexPathEdges(facts.edges ?? []).values()].includes(null))
+    missing.add('相同起訖的拓樸描述有衝突，僅計入可達性，不列入路徑假設');
+  checkQuality(output, bundle, level, missing, issues);
   for (const f of block.items) {
     const local = details.get(f.finding_id);
+    if ('missing' in f && !sameLabels(f.missing, new Set(local?.missing))) issues.add('missing_mismatch');
     if (f.confidence !== local?.confidence) issues.add('confidence_mismatch');
     if ('sensitivity' in f && !isDeepStrictEqual(f.sensitivity, local?.sensitivity)) issues.add('sensitivity_mismatch');
   }
@@ -291,22 +324,44 @@ function sourceProblems(output, table, bundle) {
   }
   const count = level => block.items.filter(f => f.priority === level).length;
   const p1 = count('P1'), p2 = count('P2');
-  const normalized = countText(summary);
-  for (const match of normalized.matchAll(/([0-9]+)\s*(?:項|筆)\s*(發現|P[1-4](?![0-9]|\s*\/))/gu)) {
-    if (Number(match[1]) !== (match[2] === '發現' ? block.items.length : count(match[2]))) issues.add('summary_mismatch');
+  if ('verified_counts' in output.executive_summary && !isDeepStrictEqual(output.executive_summary.verified_counts,
+    demo.reportCounts(rows(bundle.assets), block.items, paths, output.remediation.items))) issues.add('summary_mismatch');
+  const exposed = block.items.filter(f => f.priority === 'P1' && assets.get(f.asset_id)?.internet_exposed === true).length;
+  const counts = new Map([['發現', block.items.length], ['資產', assets.size], ['改善建議', planned.size],
+    ['攻擊路徑假設', paths.length], ['攻擊路徑', paths.length], ['路徑假設', paths.length],
+    ['對外曝露', exposed], ...['P1','P2','P3','P4'].map(k => [k, count(k)])]);
+  for (const line of [summary, ...(output.executive_summary.decisions_requested ?? [])]) {
+    const normalized = countText(line)
+      .replace(/P1\s*\/\s*P2\s*(?:分別為|為|:)?\s*(\d+)\s*\/\s*(\d+)/giu, (_, first, second) => {
+        if (+first !== p1 || +second !== p2) issues.add('summary_mismatch');
+        return '';
+      })
+      .replace(/(P[1-4])\s*(?:共計|共有|共|有|為|:)?\s*(\d+)\s*[項筆件]\s*(?:發現)?/giu, (_, label, n) => {
+        if (+n !== counts.get(label.toUpperCase())) issues.add('summary_mismatch');
+        return '';
+      });
+    for (const [, n, label] of normalized.matchAll(/([0-9]+)\s*[項筆件條個]\s*(發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設|對外曝露|P[1-4](?![0-9]|\s*\/))/gu)) {
+      if (Number(n) !== counts.get(label)) issues.add('summary_mismatch');
+    }
+    for (const [, label, n] of normalized.matchAll(/(P[1-4]|發現|資產|改善建議|攻擊路徑假設|攻擊路徑|路徑假設)\s*(?:共計|共有|共|有|為|:|\()\s*([0-9]+)\s*[項筆件條個](?!\s*對外曝露)/gu)) {
+      if (Number(n) !== counts.get(label)) issues.add('summary_mismatch');
+    }
   }
-  for (const [, label, n] of normalized.matchAll(/(P[1-4])\s*(?:共|有|為|:|：)\s*([0-9]+)\s*(?:項|筆)/gu)) {
-    if (Number(n) !== count(label)) issues.add('summary_mismatch');
-  }
+  const high = [...details.values()].filter(f => f.confidence === '高').length;
   const totals = new Map([
     ['P1/P2 發現總數', p1 + '/' + p2],
-    ['對外曝露且 P1 的發現數', String(block.items.filter(f => f.priority === 'P1' && assets.get(f.asset_id)?.internet_exposed === true).length)],
+    ['對外曝露且 P1 的發現數', String(exposed)],
     ['可達 crown jewel 的攻擊路徑假設數', String(paths.length)],
-    ['未納入清冊的對外資產', String(bundle.unlisted_count ?? rows(bundle.exposures?.exposures).filter(e => e.asset_id == null).length)]
+    ['資料齊備程度為高的比例', details.size ? (high / details.size * 100).toFixed(0) + '%為高' : '-'],
+    ['資產清冊完整度（模擬）', '100%'],
+    ['未納入清冊的對外資產', 'exposures' in bundle ? String(rows(bundle.exposures?.exposures).filter(gate.isUnlistedExposure).length) : '未知']
   ]);
   for (const { name, value } of output.metrics.items) {
-    if (totals.has(name) && (!['string', 'number'].includes(typeof value) || String(value).replace(/\s/g, '') !== totals.get(name))) issues.add('metric_mismatch');
+    if (!totals.has(name) || !['string', 'number'].includes(typeof value) ||
+        String(value).replace(/\s/g, '') !== totals.get(name)) issues.add('metric_mismatch');
+    totals.delete(name);
   }
+  if (totals.size) issues.add('metric_mismatch');
   return [...issues];
 }
 

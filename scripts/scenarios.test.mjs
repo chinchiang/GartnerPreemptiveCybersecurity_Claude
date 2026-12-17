@@ -66,6 +66,14 @@ test('缺四類資料不得將優先序區塊改標為高齊備程度', () => {
   const spec = scenarios.find(s => s.id === 'missing');
   const { report } = runScenario(spec);
   const { bundle } = prepare(spec);
+  for (const [key, section] of Object.entries(report)) {
+    if (!section?.missing_inputs) continue;
+    const changed = structuredClone(report);
+    changed[key].missing_inputs = [];
+    assert.ok(outputVerdict(changed, schema, demo.scoreTable(bundle), bundle).problems.includes('missing_mismatch'), key);
+    changed[key].confidence = '高';
+    assert.ok(outputVerdict(changed, schema, demo.scoreTable(bundle), bundle).problems.includes('confidence_mismatch'), key);
+  }
   report.exposure_priorities.confidence = '高';
   assert.ok(outputVerdict(report, schema, demo.scoreTable(bundle), bundle).problems.includes('confidence_mismatch'));
 });
