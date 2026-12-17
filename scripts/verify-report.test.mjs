@@ -60,9 +60,9 @@ test('sameReportIgnoringRunTime：只差「執行時間：」那一行算相同�
 
 // --only 的參數錯誤在啟動瀏覽器之前就以結束碼 2 結束，unit job 不需要 playwright 也能測（#100）
 const runVerify = (...args) => spawnSync(process.execPath, [VERIFY, ...args], { encoding: 'utf8' });
-const SCENARIO_NAMES = ['導覽', '方法論', '搜尋', 'I/O 篩選', 'Skills', '教學', '案例', '來源頁', '部署頁', '行動裝置', '無障礙', '儲存庫連結', '最後更新時間', '搜尋框與 topbar'];
+const SCENARIO_NAMES = ['導覽', '方法論', '搜尋', 'I/O 篩選', 'Skills', '教學', '案例', '多情境驗收', '來源頁', '部署頁', '行動裝置', '無障礙', '儲存庫連結', '最後更新時間', '搜尋框與 topbar'];
 
-test('verify --only 名稱打錯：結束碼 2，列出全部 14 個情境名稱，不改寫 verify-report.md', () => {
+test('verify --only 名稱打錯：結束碼 2，列出全部 15 個情境名稱，不改寫 verify-report.md', () => {
   const before = readFileSync(REPORT, 'utf8');
   const run = runVerify('--only', '最後更新時間,不存在的情境');
   assert.equal(run.status, 2, run.stdout + run.stderr);

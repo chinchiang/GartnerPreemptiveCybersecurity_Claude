@@ -53,6 +53,7 @@ downloads/                        建置產生的 ZIP 下載包
 
 ```bash
 npm run build
+node scripts/scenarios.mjs  # 八種合成情境，核對授權、分數、路徑與改善建議
 npm run verify:static   # 資料、來源 ID、schema、下載檔、機敏字串（驗收在 npm test）
 npm run verify          # 加上 Playwright 瀏覽器檢查（導覽、搜尋、篩選、複製、下載、案例互動、行動裝置）；需先 npm ci
 python3 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py examples/synthetic-org
