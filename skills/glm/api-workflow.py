@@ -47,6 +47,8 @@ import sys
 from pathlib import Path
 
 # 分析工作流程核心在 skills/shared/（ZIP 維持 repo 目錄結構，解壓後同樣找得到）
+if __name__ == "__main__" and "--dry-run" in sys.argv:
+    sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shared"))
 import analysis_workflow  # noqa: E402
 

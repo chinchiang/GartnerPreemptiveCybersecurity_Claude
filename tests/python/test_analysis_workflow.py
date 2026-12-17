@@ -722,6 +722,47 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertFalse(success.exists())
         self.assertTrue((self.out / "fake-output.raw.txt").exists())
 
+    def test_preview_is_read_only(self):
+        import hashlib
+        import sqlite3
+        import usage_ledger
+        root = Path(self.tmp.name)
+        db = root / "jobs.db"
+        reports = root / "reports"
+        reports.mkdir()
+        folder = root / "inputs"
+        shutil.copytree(ROOT / "examples/synthetic-org", folder)
+        scope = folder / "scope.json"
+        value = json.loads(scope.read_text(encoding="utf-8"))
+        value["authorized_scope"]["expires_on"] = "9999-12-31"
+        scope.write_text(json.dumps(value), encoding="utf-8")
+        args = ["--input-dir", str(folder), "--dry-run", "--transfer-policy",
+                str(ROOT / "tests/fixtures/transfer-policy.json")]
+        adapter = FakeAdapter([])
+
+        def snapshot():
+            return {p: hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None for p in root.rglob("*")}
+
+        with mock.patch.dict(os.environ, USAGE_DB=str(db), MANAGED_REPORT_DIR=str(reports)):
+            before = snapshot()
+            self.assertEqual(self.run_main(adapter, *args)[0], 0)
+            self.assertEqual(before, snapshot())
+            usage_ledger.maintain()
+            report = usage_ledger.publish_managed(b"previous")
+            conn = sqlite3.connect(db)
+            with conn:
+                conn.execute("UPDATE managed SET at=0")
+                conn.execute("INSERT INTO audit VALUES(0, 'previous')")
+            conn.close()
+            before = snapshot()
+            with mock.patch.object(usage_ledger, "_connect", side_effect=AssertionError("預覽不得開啟帳本")):
+                self.assertEqual(self.run_main(adapter, *args)[0], 0)
+                self.assertEqual(self.run_main(adapter, *args, "--input-dir", str(root / "missing"))[0], 1)
+            self.assertEqual(before, snapshot())
+            self.assertFalse(adapter.calls)
+            usage_ledger.maintain()
+            self.assertFalse(report.exists())
+
     def test_protected_transfer(self):
         folder = Path(self.tmp.name) / "approved"
         shutil.copytree(ROOT / "examples/synthetic-org", folder)

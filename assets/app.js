@@ -31,7 +31,7 @@
     try { await navigator.clipboard.writeText(text); toast('已複製到剪貼簿'); }
     catch {
       const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('aria-hidden', 'true');
-      ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none';
+      ta.className = 'copy-buffer';
       document.body.appendChild(ta); ta.select();
       try { document.execCommand('copy'); toast('已複製到剪貼簿'); } catch { toast('複製失敗，請手動選取'); }
       ta.remove();
@@ -77,13 +77,13 @@
   // ---------- 路由 ----------
   const routes = {
     '/': viewHome, '/methodology': viewMethodology, '/process': viewProcess, '/io': viewIO, '/platforms': viewPlatforms,
-    '/skills': viewSkills, '/guides': viewGuides, '/case': viewCase, '/sources': viewSources, '/deploy': viewDeploy
+    '/skills': viewSkills, '/guides': viewGuides, '/case': viewCase, '/sources': viewSources, '/data-protection': viewProtection, '/deploy': viewDeploy
   };
   // [路由, 名稱, 側欄圖示（幾何符號，不用 emoji 以維持字型一致）, 英文 eyebrow]
   const NAV = [
     ['總覽', [['/', '首頁', '⌂', 'OVERVIEW'], ['/methodology', '方法論導覽', '◆', 'METHODOLOGY'], ['/process', '可執行流程', '⇄', 'EXECUTABLE PROCESS'], ['/io', 'Inputs／Outputs 對照', '▦', 'INPUTS & OUTPUTS']]],
     ['實作', [['/platforms', '平臺比較', '⬡', 'PLATFORM MATRIX'], ['/skills', 'Skills 專區', '✎', 'SKILLS LIBRARY'], ['/guides', '安裝與使用教學', '▶', 'SETUP GUIDES'], ['/case', '案例互動展示', '◎', 'INTERACTIVE CASE']]],
-    ['證據', [['/sources', '證據與來源', '≡', 'EVIDENCE & SOURCES'], ['/deploy', '部署與維護', '⚙', 'DEPLOYMENT']]]
+    ['證據', [['/data-protection', '資料保護與安全使用', '◇', 'DATA PROTECTION'], ['/sources', '證據與來源', '≡', 'EVIDENCE & SOURCES'], ['/deploy', '部署與維護', '⚙', 'DEPLOYMENT']]]
   ];
   // 行動版底部 dock 只放最常用的五個路由
   const DOCK = ['/', '/process', '/skills', '/case', '/sources'];
@@ -112,6 +112,7 @@
     $$('.sidebar nav a, .mobile-dock a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === `#${path}` ? 'page' : 'false'));
     $('.sidebar').classList.remove('open'); $('#menu-btn').setAttribute('aria-expanded', 'false');
     try { view(main, parseQuery(hash)); } catch (e) { main.innerHTML = `<div class="callout danger"><strong>頁面渲染錯誤：</strong>${esc(e.message)}</div>`; console.error(e); }
+    $$('a[href*="data-protection.md"]', main).forEach(a => { if (/(^|\/)data-protection\.md$/.test(a.getAttribute('href'))) a.href = '#/data-protection'; });
     let anchor = hash.split('#')[2];
     if (anchor) { try { anchor = decodeURIComponent(anchor); } catch { } const el = document.getElementById(anchor); if (el) { el.scrollIntoView(); el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); return; } }
     window.scrollTo(0, 0);
@@ -146,6 +147,7 @@
       ['#/skills', 'Skills 專區', '共用任務規格 + 各平臺完整檔案，一鍵複製與下載（含 ZIP）。'],
       ['#/guides', '安裝與使用教學', '切換平臺查看逐步設定、使用範例、驗收方式與常見問題。'],
       ['#/case', '案例互動展示', '以合成資料示範輸入如何影響優先序、攻擊路徑假設與輸出；可切換輸入與權重。'],
+      ['#/data-protection', '資料保護與安全使用', '先確認哪些資料可外傳，了解本機預覽、核准流程、資料保存及清理方式。'],
       ['#/sources', '證據與來源', '所有引用連結、發布日期、查閱日期、查證等級、付費牆狀態、原始證據檔與待驗證清單。']];
     el.innerHTML = `
       <section class="hero">
@@ -174,11 +176,11 @@
         <a class="metric-card accent-pink" href="#/sources"><div class="metric-topline"><span>Sources</span><span class="metric-icon" aria-hidden="true">≡</span></div><strong>${D.sources.length} <em>筆</em></strong><small>引用來源，其中 ${gartnerCount} 筆為 Gartner 官方公開資料</small></a>
       </section>
       <div class="callout warn"><strong>誠實聲明：</strong>本站區分四種內容標記：${TAG.fact}${TAG.third}${TAG.infer}${TAG.todo}。凡標示「本專案推論」的流程、分類與評分規則，均為本專案依證據整理的實作框架，<strong>不是 Gartner 官方方法論</strong>。付費牆內的 Gartner 研究僅引用公開摘要，未宣稱讀過全文；唯一讀過全文的 Gartner 文件是使用者提供的授權轉載版《Emerging Tech Impact Radar: Preemptive Cybersecurity》。</div>
-      <div class="section-heading"><div><p class="eyebrow">Site Map</p><h2 style="margin-top:0">本站導覽</h2></div><span class="panel-note">八個區域，點選即前往</span></div>
+      <div class="section-heading"><div><p class="eyebrow">Site Map</p><h2 class="flush">本站導覽</h2></div><span class="panel-note">九個區域，點選即前往</span></div>
       <div class="zone-tiles">
         ${TILES.map(([h, t, d], i) => `<a class="zone-tile c${i + 1}" href="${h}"><span class="scope-number">0${i + 1}</span><span class="zt-label">${t}</span><p class="zt-desc">${d}</p><span class="zt-arrow" aria-hidden="true">→</span></a>`).join('')}
       </div>
-      <div class="section-heading"><div><p class="eyebrow">Summary</p><h2 style="margin-top:0">三句話總結</h2></div></div>
+      <div class="section-heading"><div><p class="eyebrow">Summary</p><h2 class="flush">三句話總結</h2></div></div>
       <div class="card"><ol>
         <li>${TAG.fact} Gartner 將 preemptive cybersecurity 描述為在攻擊發生<strong>之前</strong>就預測、阻斷或轉移攻擊者的能力組合，並以 2030 年的市場預測凸顯其重要性。細節與原文引用見 <a href="#/methodology">方法論導覽</a>。</li>
         <li>${TAG.infer} 本專案將其轉化為「授權範圍 → 資料匯集 → 曝險優先序 → 攻擊路徑假設 → 改善與驗證計畫 → 人工審查 → 追蹤」的可執行流程，並明確標示語言模型的能力邊界。</li>
@@ -198,7 +200,7 @@
       <p class="lead">研究文件完整呈現於本站。內容標記：${TAG.fact}${TAG.third}${TAG.infer}${TAG.rec}${TAG.todo}</p>
       <div class="tabs" role="tablist" aria-label="研究章節">${docs.map(d => tabButton(d.id, esc(d.title), d.id === cur.id, 'doc', 'doc-panel')).join('')}</div>
       <div class="two-col">
-        <article class="doc card" id="doc-panel" role="tabpanel" aria-labelledby="tab-${esc(cur.id)}"><h2 style="border:0;margin-top:0">${esc(cur.title)}</h2>${cur.summary ? `<p class="lead">${esc(cur.summary)}</p>` : ''}${r.html}
+        <article class="doc card" id="doc-panel" role="tabpanel" aria-labelledby="tab-${esc(cur.id)}"><h2 class="flush plain-title">${esc(cur.title)}</h2>${cur.summary ? `<p class="lead">${esc(cur.summary)}</p>` : ''}${r.html}
           <div class="btn-row"><button class="btn small secondary" id="copy-doc">複製本章 Markdown</button><button class="btn small secondary" id="dl-doc">下載 ${esc(cur.id)}.md</button></div>
         </article>
         <aside><nav class="card doc-toc" aria-label="本章目錄"><strong>本章目錄</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/methodology?doc=${cur.id}#${encodeURIComponent(t.id)}">${esc(t.text)}</a>`).join('')}</nav></aside>
@@ -219,7 +221,7 @@
       <p class="lead">${TAG.infer} 以下八個步驟是本專案依 Gartner 公開描述與 CTEM 五階段整理出的實作框架，並非 Gartner 官方流程。每步標示目的、輸入、處理、輸出、限制與人工決策點。</p>
       <div class="flow" role="group" aria-label="流程步驟">${stages.map(s => `<button class="stage" aria-pressed="${s.id === cur.id}" data-stage="${s.id}"><div class="n">步驟 ${s.n}</div><div class="t">${esc(s.name)}</div><div class="small">${esc(s.en)}</div></button>`).join('')}</div>
       ${cur ? `<div class="card">
-        <h2 style="border:0;margin-top:0">步驟 ${cur.n}：${esc(cur.name)} <span class="small">${esc(cur.en)}</span> ${cur.basis === 'gartner' ? TAG.fact : cur.basis === 'ctem' ? '<span class="pill fact">對應 Gartner CTEM 階段</span>' : TAG.infer}</h2>
+        <h2 class="flush plain-title">步驟 ${cur.n}：${esc(cur.name)} <span class="small">${esc(cur.en)}</span> ${cur.basis === 'gartner' ? TAG.fact : cur.basis === 'ctem' ? '<span class="pill fact">對應 Gartner CTEM 階段</span>' : TAG.infer}</h2>
         <dl class="kv">
           <dt>目的</dt><dd>${inline(cur.purpose)}</dd>
           <dt>輸入</dt><dd>${cur.inputs.map(id => { const i = ioById(id); return i ? `<a href="#/io?focus=${id}" class="pill ${i.necessity === 'required' ? 'req' : 'opt'}">${esc(i.name)}</a>` : esc(id); }).join(' ')}${(cur.derivedFrom || []).length ? `<br><span class="small">另使用前段結果：</span>${cur.derivedFrom.map(stagePill).join(' ')}` : ''}</dd>
@@ -264,7 +266,7 @@
       $('#io-list').innerHTML = list.map(i => `
         <details id="io-${i.id}" ${q.focus === i.id ? 'open' : ''}>
           <summary>${i.kind === 'input' ? '⬇ 輸入' : '⬆ 輸出'}：${esc(i.name)} <span class="small">${esc(i.en)}</span> ${NEC[i.necessity] || ''} ${i.stages.map(s => `<span class="pill">${esc(stageName(s))}</span>`).join('')}</summary>
-          <dl class="kv" style="margin-top:10px">
+          <dl class="kv spaced">
             <dt>用途與必要性</dt><dd>${md(i.purpose)}</dd>
             ${i.kind === 'input' ? `
             <dt>資料來源</dt><dd>${md(i.sources)}</dd>
@@ -309,7 +311,7 @@
       ${subheading('COMMON PRINCIPLES', '共通原則')}
       <div class="card">${md(window.PLATFORM_COMMON || '')}</div>
       ${subheading('PLATFORM CARDS', '各平臺摘要卡')}
-      <div class="grid">${D.platforms.map(p => `<div class="card"><h3 style="margin-top:0">${esc(p.name)} ${ST[p.status] || ''}</h3><p class="small">${md(p.summary)}</p><div class="btn-row"><a class="btn small" href="#/skills?platform=${p.id}">查看 Skill</a><a class="btn small secondary" href="#/guides?platform=${p.id}">安裝教學</a></div></div>`).join('')}</div>`;
+      <div class="grid">${D.platforms.map(p => `<div class="card"><h3 class="flush">${esc(p.name)} ${ST[p.status] || ''}</h3><p class="small">${md(p.summary)}</p><div class="btn-row"><a class="btn small" href="#/skills?platform=${p.id}">查看 Skill</a><a class="btn small secondary" href="#/guides?platform=${p.id}">安裝教學</a></div></div>`).join('')}</div>`;
   }
 
   // ---------- Skills ----------
@@ -322,16 +324,24 @@
     el.innerHTML = `
       ${heading('/skills', 'Skills 專區')}
       <p class="lead">先閱讀「共用規格」，再選擇平臺。所有檔案可一鍵複製或下載；ZIP 下載包由建置腳本產生。</p>
+      <p class="callout">下載前請先閱讀<a href="#/data-protection">資料保護與安全使用</a>。聊天平臺只使用核准合成資料，請勿上傳企業清冊或金鑰。</p>
       <div class="btn-row">
         ${dl.includes('downloads/skills-all-platforms.zip') ? '<a class="btn" href="downloads/skills-all-platforms.zip" download>下載全部 Skills + 合成資料（ZIP）</a>' : ''}
         ${dl.includes('downloads/synthetic-example-data.zip') ? '<a class="btn secondary" href="downloads/synthetic-example-data.zip" download>下載合成資料（ZIP）</a>' : ''}
         <a class="btn secondary" href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/tree/main/skills" target="_blank" rel="noopener">在 GitHub 檢視 skills/</a>
       </div>
+      <details class="card integrity">
+        <summary>核對下載檔案（SHA-256）</summary>
+        <p>版本 <code>${esc(D.manifest.version?.slice(0, 12) || '')}</code> · <a download href="downloads/SHA256SUMS.txt">下載摘要清單</a> · <a download href="downloads/manifest.json">下載 JSON 清單</a></p>
+        <p>比對完整摘要，確認檔案與這一版相符。若不一致，請勿執行。<a href="#/data-protection">查看核對方式</a></p>
+        ${(D.manifest.packages || []).map(p => `<div class="checksum"><strong>${esc(p.name)}</strong> · ${p.bytes.toLocaleString('zh-TW')} 位元組
+          <code>${esc(p.sha256)}</code><button type="button" class="btn small secondary" data-hash="${esc(p.sha256)}" aria-label="複製 ${esc(p.name)} 的 SHA-256">複製摘要</button></div>`).join('')}
+      </details>
       <div class="tabs" role="tablist" aria-label="平臺">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'skills-panel')).join('')}</div>
       <div class="two-col">
         <div id="skills-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">
           <div class="card">
-            <div class="btn-row"><strong style="flex:1;overflow-wrap:anywhere">${esc(curFile?.path || '')}</strong>
+            <div class="btn-row"><strong class="file-path">${esc(curFile?.path || '')}</strong>
               <button class="btn small" id="copy-file">複製內容</button>
               <button class="btn small secondary" id="dl-file">下載檔案</button>
               ${dl.includes(`downloads/skills-${cur}.zip`) ? `<a class="btn small secondary" href="downloads/skills-${cur}.zip" download>下載 ${PLATFORM_META[cur]} ZIP</a>` : ''}
@@ -343,6 +353,7 @@
         </div>
         <aside><nav class="card file-list" aria-label="${PLATFORM_META[cur]} 檔案清單"><strong>${PLATFORM_META[cur]} 檔案（${files.length}）</strong><div class="doc-toc">${files.map(f => `<a href="#/skills?platform=${cur}&file=${encodeURIComponent(f.path)}" aria-current="${f === curFile}">${esc(f.path.replace(`skills/${cur}/`, ''))}</a>`).join('')}</div></nav></aside>
       </div>`;
+    $$('[data-hash]', el).forEach(b => b.addEventListener('click', () => copyText(b.dataset.hash)));
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/skills?platform=${t.dataset.platform}`; });
     if (curFile) {
       $('#copy-file').addEventListener('click', () => copyText(curFile.content));
@@ -364,7 +375,7 @@
     const r = g ? window.MD.render(g.body, { shift: 0 }) : { html: '<p>尚無教學。</p>', toc: [] };
     el.innerHTML = `
       ${heading('/guides', '安裝與使用教學')}
-      <p class="lead">切換平臺查看逐步設定、輸入格式、使用範例、預期結果、驗收方式、常見問題與機敏資料邊界。</p>
+      <p class="lead">切換平臺查看逐步設定、輸入格式、使用範例、預期結果、驗收方式、常見問題與機敏資料邊界。 <a href="#/data-protection">資料保護與安全使用</a></p>
       <div class="tabs" role="tablist" aria-label="平臺">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'guide-panel')).join('')}</div>
       <div class="two-col">
         <article class="doc card" id="guide-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">${r.html}<div class="btn-row"><button class="btn small secondary" id="copy-guide">複製本教學 Markdown</button></div></article>
@@ -386,7 +397,7 @@
       <div class="two-col">
         <div>
           <div class="card">
-            <h2 style="margin-top:0;border:0;padding-top:0;font-size:1.15rem">1. 輸入資料（可切換以觀察影響）</h2>
+            <h2 class="case-title">1. 輸入資料（可切換以觀察影響）</h2>
             <div id="input-toggles">${[['exposures', '外部曝險（EASM）'], ['epss', 'EPSS／KEV 利用可能性'], ['identities', '身分與權限'], ['misconfig', '設定基準偏差'], ['controls', '既有控制措施'], ['threatIntel', '威脅情資'], ['topology', '網路拓樸／信任關係（攻擊路徑）']].map(([k, l]) => `<label class="checkbox-row"><input type="checkbox" data-input="${k}" checked> ${l}</label>`).join('')}</div>
             <div class="range-row"><label for="inv">資產清冊完整度</label><input type="range" id="inv" min="30" max="100" step="10" value="100"><span id="inv-v">100%</span></div>
             <label class="checkbox-row">風險胃納 <select id="appetite"><option value="strict">嚴格</option><option value="balanced" selected>平衡</option><option value="tolerant">寬鬆</option></select></label>
@@ -413,10 +424,10 @@
         ${R.missingSummary.length ? `<div class="callout warn"><strong>資料缺漏影響：</strong>${R.missingSummary.map(esc).join('；')}。資料齊備程度已相應下修，輸出應視為「初步」。</div>` : '<div class="callout ok">所有輸入類別皆提供；仍須人工審查與授權驗證。</div>'}
         <div class="card"><h2 class="card-h">2. 曝險優先序（輸出 O1）</h2>
         <div class="table-wrap"><table><thead><tr><th>優先序</th><th>資產</th><th>發現</th><th>分數</th><th>可能性</th><th>影響</th><th>資料齊備程度</th><th>判斷依據</th></tr></thead>
-        <tbody>${R.findings.map(f => `<tr><td><span class="score ${f.priority}">${f.priority}</span></td><td>${esc(f.asset.name)}<br><span class="small">${esc(f.asset.type)}${f.asset.internet_exposed ? ' · 對外' : ''}</span></td><td>${esc(f.title)}<br><span class="small">${esc(f.vuln_id)} · CVSS ${f.cvss_base}</span></td><td><strong>${f.score}</strong><div class="bar" aria-hidden="true"><span style="width:${f.score}%"></span></div></td><td>${window.DEMO.format1(f.likelihood)}</td><td>${window.DEMO.format1(f.impact)}</td><td>${f.confidence}${f.missing.length ? `<br><span class="small">缺：${f.missing.map(esc).join('、')}</span>` : ''}</td><td class="small">${f.factors.map(esc).join('；')}</td></tr>`).join('')}</tbody></table></div>
+        <tbody>${R.findings.map(f => `<tr><td><span class="score ${f.priority}">${f.priority}</span></td><td>${esc(f.asset.name)}<br><span class="small">${esc(f.asset.type)}${f.asset.internet_exposed ? ' · 對外' : ''}</span></td><td>${esc(f.title)}<br><span class="small">${esc(f.vuln_id)} · CVSS ${f.cvss_base}</span></td><td><strong>${f.score}</strong><progress class="bar" aria-hidden="true" value="${f.score}" max="100"></progress></td><td>${window.DEMO.format1(f.likelihood)}</td><td>${window.DEMO.format1(f.impact)}</td><td>${f.confidence}${f.missing.length ? `<br><span class="small">缺：${f.missing.map(esc).join('、')}</span>` : ''}</td><td class="small">${f.factors.map(esc).join('；')}</td></tr>`).join('')}</tbody></table></div>
         <p class="small">門檻（分數）：P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}（風險胃納：${{ strict: '嚴格', balanced: '平衡', tolerant: '寬鬆' }[R.params.riskAppetite]}）</p></div>
         <div class="card"><h2 class="card-h">3. 攻擊路徑假設（輸出 O2）</h2>
-        ${R.hypotheses.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>路徑（入口 → 目標）</th><th>跳數</th><th>可行性（0–10）</th><th>假設依據</th><th>可能阻斷點（既有控制）</th><th>狀態</th></tr></thead><tbody>${R.hypotheses.map((h, i) => `<tr><td>${esc(h.id)}</td><td>internet → ${h.nodes.map(assetName(R)).map(esc).join(' → ')}</td><td>${h.hops}</td><td><strong>${h.feasibility}</strong><div class="bar" aria-hidden="true"><span style="width:${h.feasibility * 10}%"></span></div></td><td class="small">${h.edges.map(e => esc(e.via)).join(' → ')}</td><td class="small">${h.blockingControls.map(esc).join('、') || '—'}</td><td><span class="pill">${esc(h.status)}</span></td></tr>`).join('')}</tbody></table></div>` : '<p>未提供拓樸資料，無法產生攻擊路徑假設（改為僅依單一資產曝險排序）。</p>'}
+        ${R.hypotheses.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>路徑（入口 → 目標）</th><th>跳數</th><th>可行性（0–10）</th><th>假設依據</th><th>可能阻斷點（既有控制）</th><th>狀態</th></tr></thead><tbody>${R.hypotheses.map((h, i) => `<tr><td>${esc(h.id)}</td><td>internet → ${h.nodes.map(assetName(R)).map(esc).join(' → ')}</td><td>${h.hops}</td><td><strong>${h.feasibility}</strong><progress class="bar" aria-hidden="true" value="${h.feasibility * 10}" max="100"></progress></td><td class="small">${h.edges.map(e => esc(e.via)).join(' → ')}</td><td class="small">${h.blockingControls.map(esc).join('、') || '—'}</td><td><span class="pill">${esc(h.status)}</span></td></tr>`).join('')}</tbody></table></div>` : '<p>未提供拓樸資料，無法產生攻擊路徑假設（改為僅依單一資產曝險排序）。</p>'}
         <p class="small">「假設」表示依據拓樸與弱點推論的可能路徑，<strong>未經驗證</strong>；驗證需授權的安全測試。</p></div>
         <div class="card"><h2 class="card-h">4. 改善建議（輸出 O3）</h2>
         <div class="table-wrap"><table><thead><tr><th>優先</th><th>資產</th><th>行動</th><th>負責</th><th>工作量</th><th>驗證方式</th><th>核准</th></tr></thead><tbody>${R.recs.map(r => `<tr><td><span class="score ${r.priority}">${r.priority}</span></td><td>${esc(r.asset)}</td><td>${esc(r.action)}</td><td>${esc(r.owner)}</td><td>${esc(r.effort)}</td><td class="small">${esc(r.verify)}</td><td class="small">${esc(r.approval)}</td></tr>`).join('')}</tbody></table></div>
@@ -489,9 +500,13 @@
   }
 
   // ---------- 部署 ----------
+  function viewProtection(el) {
+    const guide = D.guides.find(g => g.id === 'data-protection');
+    el.innerHTML = heading('/data-protection', guide.title) + '<article id="protection" class="doc card">' + md(guide.body) + '</article>';
+  }
   function viewDeploy(el) {
     const g = D.guides.find(x => x.id === 'deployment') || D.guides.find(x => x.platform === '' && /deploy/i.test(x.id));
-    el.innerHTML = `${heading('/deploy', '部署與維護')}<article class="doc card">${g ? md(g.body, { shift: 0 }) : '<p>尚無部署文件。</p>'}</article>
+    el.innerHTML = `${heading('/deploy', '部署與維護')}<p><a href="#/data-protection">資料保護與安全使用</a></p><article class="doc card">${g ? md(g.body, { shift: 0 }) : '<p>尚無部署文件。</p>'}</article>
       ${subheading('APPENDIX', '附錄')}
       ${D.extra.verifyReport ? docDetails('最近一次驗證報告（verify-report.md）', D.extra.verifyReport, { shift: 2 }) : ''}
       ${D.extra.readme ? docDetails('儲存庫 README', D.extra.readme, { shift: 2 }) : ''}`;
@@ -512,7 +527,7 @@
     for (const s of D.stages) idx.push({ kind: '流程', title: `步驟 ${s.n} ${s.name}`, text: [s.purpose, s.processing, s.limits, s.humanDecision].join(' '), href: `#/process?stage=${s.id}` });
     for (const p of D.platforms) idx.push({ kind: '平臺', title: p.name, text: [p.models, p.hosting, p.mechanism, p.limits, p.notes].join(' '), href: '#/platforms' });
     for (const f of D.skills) idx.push({ kind: 'Skill', title: f.path, text: f.content, href: `#/skills?platform=${f.platform}&file=${encodeURIComponent(f.path)}` });
-    for (const g of D.guides) idx.push({ kind: '教學', title: g.title, text: g.body, href: g.platform ? `#/guides?platform=${g.platform}` : '#/deploy' });
+    for (const g of D.guides) idx.push({ kind: '教學', title: g.title, text: g.body, href: g.platform ? `#/guides?platform=${g.platform}` : g.id === 'data-protection' ? '#/data-protection' : '#/deploy' });
     for (const s of D.sources) idx.push({ kind: '來源', title: s.title, text: [s.url, s.publisher, s.note].join(' '), href: `#/sources?focus=${s.id}` });
     for (const e of (D.extra.evidence || [])) idx.push({ kind: '證據檔', title: e.title, text: e.body, href: '#/sources' });
     return idx;

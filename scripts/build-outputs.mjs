@@ -142,12 +142,19 @@ export function buildOutputs(files) {
   // CI 建置後才能要求整份工作樹沒有變動（`git status --porcelain` 必須是空的），守住整個 data/ 目錄。
   // 實際部署時間請看 GitHub Actions 的執行紀錄。
   const contentHash = createHash('sha256').update(JSON.stringify({ research, guides, skillFiles, caseData })).digest('hex').slice(0, 12);
+  const archives = [...platformZips,
+    { path: 'downloads/skills-all-platforms.zip', content: buildZip(allEntries) },
+    { path: 'downloads/synthetic-example-data.zip', content: buildZip(exampleFiles.map(toEntry)) }];
+  const packages = archives.map(({ path, content }) => ({
+    name: posix.basename(path), bytes: content.length, sha256: createHash('sha256').update(content).digest('hex')
+  }));
+  const version = createHash('sha256').update(JSON.stringify(packages)).digest('hex');
   const manifest = {
     contentHash,
     research: research.map(r => ({ id: r.id, title: r.title, path: r.path })),
     guides: guides.map(g => ({ id: g.id, title: g.title, path: g.path })),
     skills: skillFiles.map(s => ({ path: s.path, platform: s.platform, bytes: Buffer.byteLength(s.content) })),
-    downloads: [...platformZips.map(z => z.path), 'downloads/skills-all-platforms.zip', 'downloads/synthetic-example-data.zip']
+    downloads: archives.map(z => z.path), version, packages
   };
 
   return [deploymentGuide, ...generated,
@@ -157,7 +164,7 @@ export function buildOutputs(files) {
     { path: 'data/case.js', content: jsExport('CASE_DATA', caseData) },
     { path: 'data/extra.js', content: jsExport('EXTRA_DOCS', extra) },
     { path: 'data/manifest.js', content: jsExport('BUILD_MANIFEST', manifest) },
-    ...platformZips,
-    { path: 'downloads/skills-all-platforms.zip', content: buildZip(allEntries) },
-    { path: 'downloads/synthetic-example-data.zip', content: buildZip(exampleFiles.map(toEntry)) }];
+    ...archives,
+    { path: 'downloads/manifest.json', content: JSON.stringify({ version, packages }, null, 2) + '\n' },
+    { path: 'downloads/SHA256SUMS.txt', content: packages.map(p => p.sha256 + '  ' + p.name + '\n').join('') }];
 }

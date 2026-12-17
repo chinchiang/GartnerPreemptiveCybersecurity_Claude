@@ -1635,8 +1635,9 @@ def main(adapter, argv=None) -> int:
     from usage_ledger import audit, maintain
     try:
         if args.production:
-            maintain(args.input_dir)
-            audit("start")
+            maintain(args.input_dir, preview=args.dry_run)
+            if not args.dry_run:
+                audit("start")
         return _execute(adapter, args, audit)
     except sqlite3.Error:
         print("[中止] 稽核帳本無法使用", file=sys.stderr)
@@ -1670,6 +1671,7 @@ def _execute(adapter, args, audit):
             policy = json.loads(args.transfer_policy.read_text(encoding="utf-8-sig")) if args.transfer_policy else {}
             if args.transfer_policy or not args.dry_run:
                 check_policy(policy, adapter.platform)
+            if not args.dry_run:
                 from usage_ledger import policy_event
                 policy_event(policy)
             if not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", args.model):
@@ -1732,8 +1734,6 @@ def _execute(adapter, args, audit):
             print(f"[DRY-RUN] 不會呼叫 API；system prompt {len(system_prompt)} 字元、第 1 段 {len(report_prompt)} 字元、"
                   f"第 2 段 {len(json_prompt)} 字元", file=sys.stderr)
             run_conversation(DryRunAdapter(adapter), args, system_prompt, report_prompt, json_prompt)
-            if args.production:
-                audit("preview")
             return 0
         try:
             if args.production:
@@ -1758,12 +1758,12 @@ def _execute(adapter, args, audit):
             audit("output_rejected" if result else "published")
         return result
     except (ValueError, OSError, RecursionError, KeyError, TypeError, AttributeError):
-        if args.production:
+        if args.production and not args.dry_run:
             audit(stage + "_rejected")
         print("[中止] 輸入或外傳政策不合格、含機敏內容或檔案無法處理", file=sys.stderr)
         return 1
     except Abort as exc:
-        if args.production:
+        if args.production and not args.dry_run:
             audit(stage + "_rejected")
         print(str(exc), file=sys.stderr)
         return exc.exit_code

@@ -68,8 +68,13 @@ function staticChecks(ok) {
   // 示範引擎的行為、輸出結構與快照在 npm test：scoring.test.mjs、attack-paths.test.mjs、demo-output.test.mjs，驗收在 acceptance.test.mjs（#63、#98）
   // 站點層級檔案與 index.html 的 head
   const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
-  ok('index.html 有 CSP meta 且允許 inline style（app.js 用 style 屬性）',
-    /http-equiv="Content-Security-Policy"/.test(html) && /style-src [^"]*'unsafe-inline'/.test(html));
+  for (const name of ['index.html', '404.html']) {
+    const source = readFileSync(join(ROOT, name), 'utf8');
+    const directives = source.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1].split('; ') || [];
+    ok(name + ' 限制資源、連線與來源資訊', ["default-src 'none'", "script-src 'self'", "style-src 'self'",
+      "connect-src 'none'", "base-uri 'none'", "form-action 'none'", "object-src 'none'"].every(d => directives.includes(d)) &&
+      source.includes('name="referrer" content="no-referrer"') && !/<style\b|\sstyle=|<script(?![^>]*\bsrc=)/i.test(source));
+  }
   ok('index.html 有 OG／Twitter 卡片與 canonical', ['og:title', 'og:url', 'twitter:card', 'rel="canonical"'].every(k => html.includes(k)));
   // 最後更新時間由部署時的 stamp-last-updated.mjs 寫入：提交的版本要恰好一個空的 <meta>，否則要到部署才失敗；填了時間的版本也不該提交
   let stampable = true;
@@ -113,6 +118,10 @@ const SCENARIOS = [
     const page = await open('#/', DESK);
     ok('首頁渲染', (await page.textContent('h1')).includes('Preemptive'));
     await shot(page, 'home');
+    await page.click('main a[href="#/data-protection"]');
+    await page.waitForSelector('#protection');
+    ok('首頁導向資料保護頁且標題層級正確', await page.locator('main h1').count() === 1 &&
+      await page.locator('#protection h2').count() > 0);
     for (const r of ROUTES) {
       await page.goto(r); await page.waitForTimeout(150);
       const h1 = await page.textContent('h1');
@@ -120,6 +129,10 @@ const SCENARIOS = [
       ok(`導覽 ${r}`, !!h1 && !hasError, h1?.slice(0, 30));
       await shot(page, r.replace('#/', ''));
     }
+    await page.context().setOffline(true);
+    await page.goto('#/data-protection');
+    await page.waitForSelector('#protection');
+    ok('斷線後仍可閱讀完整資料保護指引', (await page.textContent('#protection')).includes('SHA256SUMS.txt'));
   } },
   { name: '方法論', run: async ({ open, ok }) => {
     // 方法論分頁切換
@@ -153,6 +166,10 @@ const SCENARIOS = [
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
     ok('搜尋鍵盤導覽：aria-activedescendant', (await page.getAttribute('#search', 'aria-activedescendant')) === 'search-opt-1');
     ok('搜尋片段含 mark', (await page.$$eval('#search-results .small mark', m => m.length)) > 0);
+    await page.fill('#search', '資料保護與安全使用');
+    await page.click('#search-results a[href="#/data-protection"]');
+    await page.waitForSelector('#protection');
+    ok('資料保護搜尋導向完整指引', (await page.textContent('#protection')).includes('RETENTION_POLICY'));
   } },
   { name: 'I/O 篩選', run: async ({ open, ok }) => {
     const page = await open('#/io', DESK); await page.waitForTimeout(100);
@@ -181,6 +198,11 @@ const SCENARIOS = [
       notOriginal.length ? `${notOriginal.join('、')}與原文不同` : '三者皆與原文（含 frontmatter）相同');
     const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('a[href="downloads/skills-claude.zip"]')]);
     ok('Skills ZIP 下載', (await dl2.suggestedFilename()).endsWith('.zip'));
+    await page.click('.integrity summary');
+    await page.click('[data-hash]');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    ok('九個下載包的完整摘要及複製', await page.locator('[data-hash]').count() === 9 &&
+      /^[a-f0-9]{64}$/.test(copied) && copied === await page.getAttribute('[data-hash]', 'data-hash'));
     await page.click('#toggle-view'); await page.waitForTimeout(50);
     ok('Skills 原始／渲染切換', await page.$eval('#file-rendered', el => !el.hidden));
     // 渲染檢視略過 frontmatter：從正文第一個標題開始，看不到欄位文字與分隔線
@@ -243,7 +265,7 @@ const SCENARIOS = [
   { name: '行動裝置', run: async ({ open, ok, shot }) => {
     const mp = await open('#/', { width: 390, height: 844 });
     const overflow = [];
-    for (const r of ['#/', ...ROUTES, '#/skills?platform=claude', '#/guides?platform=claude', '#/methodology?doc=03-process']) {
+    for (const r of ['#/', ...ROUTES, '#/data-protection', '#/skills?platform=claude', '#/guides?platform=claude', '#/methodology?doc=03-process']) {
       await mp.goto(r); await mp.waitForTimeout(150);
       const w = await mp.evaluate(() => document.documentElement.scrollWidth);
       if (w > 390) overflow.push(`${r}:${w}`);
@@ -251,7 +273,7 @@ const SCENARIOS = [
     ok('行動裝置 390px：所有路由無水平捲動', overflow.length === 0, overflow.join(' '));
     await mp.setViewportSize({ width: 320, height: 700 });
     const overflow320 = [];
-    for (const r of ['#/', '#/io', '#/case', '#/skills', '#/deploy']) { await mp.goto(r); await mp.waitForTimeout(150); const w = await mp.evaluate(() => document.documentElement.scrollWidth); if (w > 320) overflow320.push(`${r}:${w}`); }
+    for (const r of ['#/', '#/io', '#/case', '#/skills', '#/data-protection', '#/deploy']) { await mp.goto(r); await mp.waitForTimeout(150); const w = await mp.evaluate(() => document.documentElement.scrollWidth); if (w > 320) overflow320.push(`${r}:${w}`); }
     ok('行動裝置 320px：無水平捲動', overflow320.length === 0, overflow320.join(' '));
     await mp.setViewportSize({ width: 390, height: 844 }); await mp.goto('#/platforms'); await mp.waitForTimeout(150);
     await mp.click('#menu-btn'); await mp.waitForTimeout(100);

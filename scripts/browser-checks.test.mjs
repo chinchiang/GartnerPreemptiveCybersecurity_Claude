@@ -46,6 +46,16 @@ function fakeBrowser() {
   return { launch: async () => browser, log, contexts };
 }
 
+test('監看所有頁面的外部請求與同站資料連線，不記錄查詢字串', async () => {
+  const fake = fakeBrowser();
+  const rows = await run([{ name: '連線', run: async ({ open }) => {
+    await open('#/', { width: 900 });
+    for (const [url, type] of [[BASE, 'script'], ['https://outside.invalid/?private', 'image'], [BASE, 'fetch']])
+      fake.contexts[0].emit('request', { url: () => url, resourceType: () => type, method: () => 'GET' });
+  } }], { fake });
+  assert.deepEqual(rows.at(-1), ['無 JS 執行錯誤', false, '非預期的網路連線：image | 非預期的網路連線：fetch']);
+});
+
 // 跑骨架，回傳 record 收到的每一列 [name, pass, detail]
 async function run(scenarios, { only, fake = fakeBrowser() } = {}) {
   const rows = [];
