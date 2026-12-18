@@ -27,21 +27,37 @@
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800);
   }
+  let exportEpoch = 0;
+  const pendingUrls = new Set();
+  function discardExports() {
+    exportEpoch++;
+    for (const url of pendingUrls) URL.revokeObjectURL(url);
+    pendingUrls.clear();
+  }
   async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); toast('已複製到剪貼簿'); }
+    const epoch = exportEpoch;
+    try { await navigator.clipboard.writeText(text); if (epoch === exportEpoch) toast('已複製到剪貼簿'); }
     catch {
+      if (epoch !== exportEpoch) return;
       const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('aria-hidden', 'true');
       ta.className = 'copy-buffer';
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); toast('已複製到剪貼簿'); } catch { toast('複製失敗，請手動選取'); }
-      ta.remove();
+      try {
+        document.body.appendChild(ta); ta.select();
+        toast(document.execCommand('copy') ? '已複製到剪貼簿' : '複製失敗，請手動選取');
+      } catch { toast('複製失敗，請手動選取'); }
+      finally { ta.value = ''; ta.remove(); }
     }
   }
   function download(name, text, type = 'text/plain;charset=utf-8') {
     const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    pendingUrls.add(url);
+    const a = document.createElement('a');
+    try { a.href = url; a.download = name; document.body.appendChild(a); a.click(); }
+    finally {
+      a.remove();
+      setTimeout(() => { if (pendingUrls.delete(url)) URL.revokeObjectURL(url); }, 1000);
+    }
     toast(`已開始下載 ${name}`);
   }
   const srcLink = (id) => {
@@ -95,6 +111,7 @@
   const subheading = (eyebrow, h2, note) => `<div class="section-heading"><div><p class="eyebrow">${esc(eyebrow)}</p><h2>${h2}</h2></div>${note ? `<p class="section-note">${note}</p>` : ''}</div>`;
   let lastPath = null;
   function render() {
+    discardExports();
     const hash = location.hash || '#/';
     // 非路由 hash（例如 skip link 的 #main）：只移動焦點，不重新渲染
     if (!hash.startsWith('#/')) {
@@ -423,6 +440,21 @@
         <ul>${c.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)} · 資料齊備程度${esc(f.confidence)}</li>`).join('')}</ul></details>` : ''}`;
   }
 
+  function exportReport(value, name, description) {
+    const text = name ? JSON.stringify(value, null, 2) : value;
+    const risks = window.DEMO.exportRisks(text);
+    if (risks.includes('憑證')) {
+      toast('偵測到疑似憑證，已阻擋匯出。請移除後重新分析。');
+      return;
+    }
+    const warning = risks.length ? '另偵測到疑似' + risks.join('、') + '。' : '';
+    if ((description || warning) && !window.confirm((description || '') + warning +
+        '請確認用途與接收者已獲授權。重設不會刪除已下載的檔案或剪貼簿內容。確定要' +
+        (name ? '下載' : '複製') + '嗎？')) return;
+    if (name) download(name, text, 'application/json');
+    else copyText(text);
+  }
+
   function bindComparison(R, el) {
     const controls = $$('[data-remedy]', el);
     if (!controls.length) return;
@@ -442,7 +474,7 @@
       controls[0].focus();
     });
     save.addEventListener('click', () => {
-      if (comparison) download('remediation-simulation.json', JSON.stringify(comparison, null, 2), 'application/json');
+      if (comparison) exportReport(comparison, 'remediation-simulation.json', '改善試算含資產代碼、路徑和負責人。');
     });
   }
 
@@ -467,7 +499,12 @@
             <div class="range-row"><label for="inv">模擬資產清冊完整度</label><input type="range" id="inv" min="0" max="100" step="1" value="100"><span id="inv-v">100%</span></div>
             <label class="checkbox-row">風險胃納 <select id="appetite"><option value="strict">嚴格</option><option value="balanced" selected>平衡</option><option value="tolerant">寬鬆</option></select></label>
             <details id="weights"><summary>權重（進階）</summary>${Object.keys(params.weights).map(k => `<div class="range-row"><label for="w-${k}">${WEIGHT_LABEL[k]}</label><input type="range" id="w-${k}" data-weight="${k}" min="0" max="2" step="0.1" value="${params.weights[k]}"><span id="w-${k}-v">${params.weights[k]}</span></div>`).join('')}<label class="checkbox-row"><input type="checkbox" id="paired-weights">同時調整兩項權重</label><div class="small" id="stability"></div></details>
-            <div class="btn-row"><button class="btn small secondary" id="reset">重設</button><button class="btn small secondary" id="dl-json">下載輸出 JSON（output-schema 格式）</button><button class="btn small secondary" id="copy-md">複製報告 Markdown</button></div>
+            <h3>分享報告</h3>
+            <p class="small">管理摘要僅含統計與提醒。去識別技術版保留代碼、分數與路徑，仍可能由關聯辨識來源。請先核對分享範圍。</p>
+            <div class="btn-row"><button class="btn small" id="copy-summary">複製管理摘要</button><button class="btn small secondary" id="dl-safe">下載去識別技術版 JSON</button></div>
+            <h3>完整技術資料</h3>
+            <p class="small">限授權人員使用。重設會清除本頁試算，無法刪除下載檔與系統剪貼簿。</p>
+            <div class="btn-row"><button class="btn small secondary" id="reset">重設</button><button class="btn small secondary" id="dl-json">下載完整 JSON（output-schema 格式）</button><button class="btn small secondary" id="copy-md">複製完整 Markdown</button></div>
           </div>
           <div id="case-output" aria-live="polite"></div>
         </div>
@@ -516,21 +553,26 @@
     $('#paired-weights').addEventListener('change', showStability);
     $('#weights').addEventListener('toggle', showStability);
     function draw() {
+      discardExports();
+      last = null;
+      const buttons = $$('#dl-json, #copy-md, #dl-safe, #copy-summary', el);
+      buttons.forEach(b => { b.disabled = true; });
+      $('#case-output').replaceChildren();
       let R;
       try {
         R = window.DEMO.analyze(data, params);
+        if (!R.refused) R.report = window.DEMO.toSchema(R, data, 'demo-engine (website) / skill 1.0.0');
       } catch (error) {
         if (error.code !== 'PATH_LIMIT') throw error;
         R = { refused: true, reason: error.message };
       }
       last = R.refused ? null : R;
       showStability();
-      $('#dl-json').disabled = $('#copy-md').disabled = !!R.refused;
+      buttons.forEach(b => { b.disabled = !!R.refused; });
       if (R.refused) {
         $('#case-output').innerHTML = `<p role="alert" class="callout danger">${esc(R.reason)}</p>`;
         return;
       }
-      R.report = window.DEMO.toSchema(R, data, 'demo-engine (website) / skill 1.0.0');
       const review = R.report.data_quality.decision_review;
       const inventory = window.DEMO.inventoryView(R.rows.assets, R.params.inventoryCompleteness).basis;
       $('#case-output').innerHTML = `
@@ -586,8 +628,12 @@
       $$('[data-weight]', el).forEach(r => { r.value = def.weights[r.dataset.weight]; });
       setParamsFromUI(); draw(); toast('已重設為預設參數');
     });
-    $('#dl-json').addEventListener('click', () => last && download('preemptive-analysis-output.json', JSON.stringify(last.report, null, 2), 'application/json'));
-    $('#copy-md').addEventListener('click', () => last && copyText(reportMd(last)));
+    const restricted = '完整技術報告含資產、弱點、網路關係與負責人。';
+    $('#dl-json').addEventListener('click', () => last && exportReport(last.report, 'preemptive-analysis-output.json', restricted));
+    $('#copy-md').addEventListener('click', () => last && exportReport(reportMd(last), null, restricted));
+    $('#dl-safe').addEventListener('click', () => last && exportReport(window.DEMO.shareReport(last, true),
+      'deidentified-analysis.json', '去識別技術版仍含分數與路徑關聯。'));
+    $('#copy-summary').addEventListener('click', () => last && exportReport(window.DEMO.shareReport(last)));
     draw();
   }
 
@@ -725,6 +771,8 @@
     themeBtn.addEventListener('click', () => { theme = theme === 'dark' ? 'light' : theme === 'light' ? null : 'dark'; try { theme ? localStorage.setItem('theme', theme) : localStorage.removeItem('theme'); } catch { } applyTheme(theme); });
     setupSearch();
     window.addEventListener('hashchange', render);
+    window.addEventListener('pagehide', discardExports);
+    window.addEventListener('pageshow', event => { if (event.persisted) render(); });
     render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

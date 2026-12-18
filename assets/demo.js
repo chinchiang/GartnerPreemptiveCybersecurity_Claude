@@ -877,7 +877,70 @@
     return trials;
   }
 
-  const api = { weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  // 分享版只從本機計算結果挑選數值和固定列舉。即使關閉管理摘要遮罩，也不沿用任何報告文字。
+  function shareReport(result, technical = false) {
+    if (!result || result.refused) throw Error('無授權結果');
+    const { visible } = inventoryView(result.rows.assets, result.params.inventoryCompleteness);
+    const counts = reportCounts(visible, result.findings, result.hypotheses, result.recs);
+    const summary = [countLine(counts), 'P1 / P2 / P3 / P4 各 ' + [counts.P1, counts.P2, counts.P3, counts.P4].join(' / ') + ' 項',
+      counts.paths + ' 條未驗證路徑假設，' + counts.recommendations + ' 項改善建議',
+      !counts.assets ? '無可分析資產，無法判斷風險' : !counts.findings ? '無發現不代表零風險' : '排程前請核對資料涵蓋、時效與跨級項目'
+    ].join('。\n') + '。';
+    if (!technical) return summary;
+    const aliases = new Map(visible.map((a, i) => [a.asset_id, '資產' + (i + 1)]));
+    const asset = id => {
+      if (!aliases.has(id)) throw Error('無法對應授權資產');
+      return aliases.get(id);
+    };
+    const number = (n, max) => {
+      if (!Number.isFinite(n) || n < 0 || n > max) throw Error('數值異常');
+      return n;
+    };
+    const weaknesses = new Map();
+    const findings = result.findings.map((f, i) => {
+      if (!['P1','P2','P3','P4'].includes(f.priority)) throw Error('分級異常');
+      const key = typeof f.vuln_id === 'string' && f.vuln_id.trim();
+      if (key && !weaknesses.has(key)) weaknesses.set(key, '弱點' + (weaknesses.size + 1));
+      return { id: '發現' + (i + 1), asset: asset(f.asset_id), weakness: key ? weaknesses.get(key) : null,
+        priority: f.priority, score: number(f.score, 100) };
+    });
+    const paths = result.hypotheses.map((h, i) => ({ id: '假設' + (i + 1), status: 'hypothesis',
+      nodes: h.nodes.map(asset), feasibility: number(h.feasibility, 10) }));
+    return { format: 'deidentified-v1', summary, findings, paths };
+  }
+
+  // 掃描最終輸出，不把命中的原文放入提示。字串正規化只供辨識，不修改下載內容。
+  function exportRisks(text) {
+    const risks = new Set();
+    const normalize = s => s.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
+    function scan(s) {
+      if (/-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{12,}|\bbearer\s+\S{6,}|eyJ[\w-]{6,}\.[\w-]+\.[\w-]+|(?:password|passwd|passphrase|pwd|api[_-]?key|token|secret|session[_-]?id|cookie|authorization|private[_-]?key|密碼|金鑰|權杖)[\\"']*\s*[:=]\s*\S|(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|amqps?|mssql|sqlserver):\/\//i.test(s))
+        risks.add('憑證');
+      if (/@[\w.-]+\.[a-z]{2,}|(?:^|\D)(?:0|\+?886[ .-]?)(?:9\d{2}[ .-]?\d{3}[ .-]?\d{3}|[2-8]\)?[ .-]?\d{3,4}[ .-]?\d{4})(?!\d)/i.test(s)) risks.add('聯絡資訊');
+      for (const [, letter, digits] of s.matchAll(/\b([a-z])([1289]\d{8})\b/ig)) {
+        const code = 'ABCDEFGHJKLMNPQRSTUVXYWZIO'.indexOf(letter.toUpperCase()) + 10;
+        const sum = [...digits].reduce((n, d, i) => n + Number(d) * (8 - i || 1), Math.floor(code / 10) + code % 10 * 9);
+        if (sum % 10 === 0) risks.add('身分證號');
+      }
+      if (/\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\b|::[a-f\d]|(?:[a-f\d]{1,4}:){4}|\.(?:internal|corp|local)\b|arn:aws:|\/subscriptions\//i.test(s)) risks.add('網路或雲端識別資訊');
+      if (/customer[_-]?id|廠商編號|VND-\d/i.test(s)) risks.add('客戶或廠商識別資訊');
+    }
+    const plain = normalize(text);
+    scan(plain);
+    const decoded = normalize(plain.replace(/%[a-f\d]{2}/ig, x => String.fromCharCode(parseInt(x.slice(1), 16)))
+      .replace(/\\u([a-f\d]{4})|&#(\d{1,5});/ig, (_, hex, dec) => String.fromCharCode(hex ? parseInt(hex, 16) : Number(dec))));
+    if (decoded !== plain) scan(decoded);
+    for (const [word] of decoded.matchAll(/[a-z\d+/_-]{8,}={0,2}/ig)) {
+      if (word.length % 4 === 1) continue;
+      try {
+        const raw = atob(word.replaceAll('-', '+').replaceAll('_', '/'));
+        scan(normalize(new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0)))));
+      } catch { /* 非 Base64 */ }
+    }
+    return [...risks];
+  }
+
+  const api = { shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

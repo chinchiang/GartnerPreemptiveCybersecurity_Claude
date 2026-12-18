@@ -1,6 +1,9 @@
 """與 JavaScript 共用去識別化和政策案例。"""
 import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +21,51 @@ cases = read("data-protection-cases.json")
 
 
 class ProtectionTest(unittest.TestCase):
+    def test_six_platform_previews(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "sample"
+            shutil.copytree(ROOT / "examples/synthetic-org", folder)
+            path = folder / "scope.json"
+            scope = json.loads(path.read_text(encoding="utf-8"))
+            scope["authorized_scope"]["expires_on"] = "9999-12-31"
+            scope["organization"] = "PRIVATE-MARKER"
+            path.write_text(json.dumps(scope), encoding="utf-8")
+            reference = None
+            policy = Path(tmp) / "deny.json"
+            policy.write_text(json.dumps(read("transfer-policy.json")), encoding="utf-8")
+            for platform in ("chatgpt", "claude", "gemini", "glm", "grok", "deepseek"):
+                with self.subTest(platform=platform):
+                    cmd = [sys.executable, "-X", "utf8", str(ROOT / "skills" / platform / "api-workflow.py"),
+                           "--production", "--dry-run", "--input-dir", str(folder)]
+                    run = subprocess.run(cmd, capture_output=True, encoding="utf-8", timeout=30, check=True)
+                    self.assertNotRegex(run.stdout + run.stderr, r"PRIVATE-MARKER|vpn-gw-01|old-test\.northwind")
+                    payload = json.loads(next(s for s in run.stdout.splitlines() if s.startswith('{"bundle":')))
+                    self.assertEqual(len(payload["scores"]["findings"]), 14)
+                    self.assertTrue(all(set(e) == {"from", "to"} for e in payload["bundle"]["topology"]["edges"]))
+                    if reference is None:
+                        reference = payload
+                    self.assertEqual(reference, payload)
+                    denied = subprocess.run(cmd + ["--transfer-policy", str(policy)],
+                                            capture_output=True, encoding="utf-8", timeout=30)
+                    self.assertEqual(denied.returncode, 1)
+                    self.assertFalse(denied.stdout)
+                    self.assertNotIn("SHA-256=", denied.stderr)
+
+    def test_projection_allowlist(self):
+        table = json.loads(json.dumps(cases["table"]))
+        table["thresholds"]["extra"] = "PRIVATE"
+        _, safe = dp.project(cases["bundle"], table)
+        self.assertEqual(set(safe["thresholds"]), {"P1", "P2", "P3"})
+        for key, value in [("score", True), ("score", float("nan")), ("priority", "PRIVATE"),
+                           ("impact", {"note": "PRIVATE"}), ("likelihood", 11)]:
+            modified = json.loads(json.dumps(table))
+            modified["findings"][0][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                dp.project(cases["bundle"], modified)
+        duplicate = cases["bundle"]["assets"] * 2
+        with self.assertRaises(ValueError):
+            dp.project({**cases["bundle"], "assets": duplicate}, None)
+
     def test_categories(self):
         for category, samples in read("classification.json").items():
             for sample in samples:
