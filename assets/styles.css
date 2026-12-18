@@ -448,6 +448,13 @@ summary { cursor: pointer; font-weight: 700; }
 .doc-toc a:hover { color: var(--accent-ink); }
 .doc-toc a.l3 { padding-left: 14px; color: var(--muted); }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 24px; }
+.table-wrap:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+#case-retry, #case-cancel { min-height: 44px; }
+#case-output button, #case-output summary { scroll-margin-top: calc(var(--topbar-h) + 24px); }
+@media (max-width: 420px) {
+  #case-output summary, #case-output button { min-height: 44px; }
+  .compare-options { min-width: 0; overflow-wrap: anywhere; }
+}
 .two-col > * { min-width: 0; }
 .two-col aside { position: sticky; top: calc(var(--topbar-h) + var(--topbar-gap) + 12px); align-self: start; max-height: calc(100vh - var(--topbar-h) - 40px); overflow: auto; }
 @media (max-width: 1000px) { .two-col { grid-template-columns: 1fr; } .two-col aside { position: static; order: -1; max-height: none; } }

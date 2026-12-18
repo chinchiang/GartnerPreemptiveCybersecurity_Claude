@@ -168,5 +168,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const summary = renderSummary(rows);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   else process.stdout.write(summary);
-  if (rows.length) console.log(`::warning::${rows.length} 張截圖跟已提交的版本不同，見 job summary`);
+  if (rows.length && process.argv[3] !== '--annotate')
+    console.log(`::warning::${rows.length} 張截圖跟已提交的版本不同，見 job summary`);
 }
