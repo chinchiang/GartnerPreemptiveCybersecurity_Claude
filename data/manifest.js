@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "1fa4b6e6cf73",
+ "contentHash": "b5001ad9a119",
  "research": [
   {
    "id": "00-method",

@@ -8,6 +8,13 @@ import re
 import unittest
 from pathlib import Path
 
+try:
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+except ImportError:
+    from pip._vendor.packaging.requirements import Requirement
+    from pip._vendor.packaging.version import Version
+
 ROOT = Path(__file__).resolve().parents[2]
 LOCK_DIR = ROOT / ".github" / "model-acceptance"
 PLATFORMS = ["chatgpt", "claude", "deepseek", "gemini", "glm", "grok"]
@@ -22,6 +29,32 @@ def requirement_lines(path):
 def normalize(name):
     """套件名稱的比對形式：小寫，連續的 - _ . 視為一個 -（PEP 503）。"""
     return re.sub(r"[-_.]+", "-", name.lower())
+
+
+def validate_direct(lines, lock_text):
+    """六平臺只允許無條件、來自套件索引的需求。"""
+    locked = {}
+    for line in lock_text.splitlines():
+        if not line or line[0].isspace() or line.startswith("#"):
+            continue
+        req = Requirement(line.split()[0])
+        name = normalize(req.name)
+        specs = list(req.specifier)
+        if name in locked or len(specs) != 1 or specs[0].operator != "==":
+            raise ValueError(f"鎖定項目重複或未固定 {name}")
+        locked[name] = Version(specs[0].version), {normalize(x) for x in req.extras}
+    seen = set()
+    for line in lines:
+        req = Requirement(line)
+        name = normalize(req.name)
+        if req.url or req.marker or name in seen or name not in locked:
+            raise ValueError(f"需求重複、缺漏或來源不支援 {name}")
+        seen.add(name)
+        version, extras = locked[name]
+        if version not in req.specifier or not {normalize(x) for x in req.extras} <= extras:
+            raise ValueError(f"版本或額外功能不符 {name} {version}")
+    if not seen:
+        raise ValueError("直接需求不可為空")
 
 
 def pinned(lock_text):
@@ -57,10 +90,21 @@ class ModelAcceptanceLockTest(unittest.TestCase):
     def test_every_direct_requirement_is_pinned(self):
         for platform in PLATFORMS:
             with self.subTest(platform=platform):
-                packages = pinned((LOCK_DIR / f"{platform}-requirements.txt").read_text(encoding="utf-8"))
-                for line in requirement_lines(LOCK_DIR / f"{platform}-requirements.in"):
-                    name = normalize(re.match(r"[A-Za-z0-9._-]+", line).group(0))
-                    self.assertIn(name, packages, line)
+                validate_direct(requirement_lines(LOCK_DIR / f"{platform}-requirements.in"),
+                                (LOCK_DIR / f"{platform}-requirements.txt").read_text(encoding="utf-8"))
+
+    def test_constraints(self):
+        lock = "openai==3.72.0\nTest_sdk[http2]==1.2.3"
+        validate_direct(["openai>=3,<4,!=3.71", "test-sdk[http2]~=1.2.0"], lock)
+        for req in ["openai>=999.0", "openai<3.72", "openai!=3.72.*", "openai~=3.71.0",
+                    "openai>=4,<3", "test-sdk[extra]", "missing", "openai; os_name=='nt'",
+                    "openai @ https://example.invalid/sdk"]:
+            with self.subTest(req=req), self.assertRaises(ValueError):
+                validate_direct([req], lock)
+        with self.assertRaises(ValueError):
+            validate_direct(["openai", "OpenAI"], lock)
+        with self.assertRaises(ValueError):
+            validate_direct(["openai"], lock + "\nOpenAI==3.72.0")
 
 
 if __name__ == "__main__":

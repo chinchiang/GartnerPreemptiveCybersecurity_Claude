@@ -3,14 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '23 1 * * 1'
-  pull_request:
-    paths:
-      - 'package*.json'
-      - '.github/model-acceptance/*-requirements.*'
-      - 'skills/*/requirements.txt'
-      - 'scripts/dependency-audit.mjs'
-      - 'scripts/build-outputs.mjs'
-      - '.github/workflows/dependency-audit.yml'
+  workflow_call:
 
 permissions:
   contents: read
@@ -28,13 +21,22 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Check npm lock including development dependencies
-        run: npm audit --include=dev --audit-level=low --registry=https://registry.npmjs.org
+        run: |
+          npm audit --include=dev --audit-level=low --registry=https://registry.npmjs.org --json > "$RUNNER_TEMP/npm-audit.json" || status=$?
+          node scripts/dependency-audit.mjs npm "$RUNNER_TEMP/npm-audit.json"
+          exit "${status:-0}"
+      - name: Validate direct Python constraints
+        if: ${{ !cancelled() }}
+        run: python3 tests/python/test_model_acceptance_locks.py
       - name: Rebuild dependency outputs and require a clean tree
         id: rebuild
         if: ${{ !cancelled() }}
         run: |
           node scripts/build-data.mjs
-          git diff --binary --no-ext-diff -- skills/*/requirements.txt data/manifest.js data/skills.js downloads/ > "$RUNNER_TEMP/dependency-sync.patch"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/dependency.index"
+          git read-tree HEAD
+          git add -A -f -- 'skills/*/requirements.txt' data/manifest.js data/skills.js downloads/
+          git diff --cached --binary --no-ext-diff HEAD > "$RUNNER_TEMP/dependency-sync.patch"
           if test -s "$RUNNER_TEMP/dependency-sync.patch"; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
             echo "::error::請在相同提交執行 npm run build，複查下載包與鎖定檔後一併提交"
@@ -51,3 +53,13 @@ jobs:
       - name: Verify PyPI releases and advisories
         if: ${{ !cancelled() }}
         run: node scripts/dependency-audit.mjs
+      - name: Compare effective main rules with required jobs
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" --paginate --slurp | node scripts/check-policy.mjs
+      - name: Report audit failures
+        if: ${{ failure() }}
+        run: |
+          echo "::error::相依稽核失敗，請依步驟區分弱點、服務異常或資料不一致"
+          echo "相依稽核失敗，請檢查 npm、PyPI、版本限制、同步結果與分支規則。" >> "$GITHUB_STEP_SUMMARY"
