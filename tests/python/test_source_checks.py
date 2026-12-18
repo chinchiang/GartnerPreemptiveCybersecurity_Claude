@@ -227,3 +227,26 @@ class SourceChecks(unittest.TestCase):
         output["attack_path_hypotheses"]["items"][0].update(
             status="validated-blocked", evidence=dict(authorization_reference="TEST", performed_at="2026-09-08", result="合成"))
         self.assertIn("unverified_evidence", aw.output_verdict(output, OUTPUT, TABLE, BUNDLE)["problems"])
+
+
+class PathEvidence(unittest.TestCase):
+    def test_parallel_edges(self):
+        start = dict(trust="network", via="test", to="A", **{"from": "internet"})
+        link = {**start, "from": "A", "to": "B"}
+        conflict = dict(link, via="other")
+        data = copy.deepcopy(BUNDLE)
+        data["assets"] = [dict(data["assets"][0], asset_id=k) for k in "ABC"]
+        data["vulnerabilities"] = [dict(data["vulnerabilities"][0], asset_id="A")]
+        for links, bonus, warning in [
+            ([start, link, link], True, False),
+            ([start, link, conflict], False, True),
+            ([start, dict(start, trust="data"), link], False, True),
+            ([start, link, conflict, dict(link, to="C"), {**link, "from": "C"}], True, True),
+        ]:
+            for order in (links, links[::-1]):
+                with self.subTest(edges=order):
+                    data["topology"] = dict(edges=order, crown_jewels=["B"])
+                    row = aw.score_findings(data)[0]
+                    self.assertEqual(any("blast radius" in f for f in row["factors"]), bonus)
+                    _, missing = aw.quality_facts(data, {}, {a["asset_id"]: a for a in data["assets"]})
+                    self.assertEqual(any("拓樸描述有衝突" in m for m in missing), warning)

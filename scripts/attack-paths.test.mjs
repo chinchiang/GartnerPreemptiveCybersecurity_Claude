@@ -114,3 +114,30 @@ test('密集拓樸：40 個資產完全連通時，分數表 2 秒內算完，�
   assert.equal(table.findings.length, 40);
   assert.ok(table.findings.every(f => f.factors.includes(ENTRY_FACTOR)), '每一項都有入口加分');
 });
+
+test('同一起訖矛盾時排除該關係，替代路線仍可獨立支持入口加分', () => {
+  const start = edge('internet', 'A'), link = edge('A', 'B');
+  const cases = [
+    [[start, link], [2]],
+    [[start, link, link], [2]],
+    [[start, edge('B', 'A')], []],
+    [[start, link, { ...link, via: '另一描述' }], []],
+    [[start, { ...start, trust: 'data' }, link], []],
+    [[start, link, { ...link, via: '另一描述' }, edge('A', 'C'), edge('C', 'B')], [3]]
+  ];
+  for (const [links, expected] of cases) {
+    for (const order of [links, [...links].reverse()]) {
+      const data = caseWith(order, 'B');
+      assert.deepEqual(hopsOf(data), expected);
+      assert.equal(entryBonusOf(data), expected.length > 0);
+      assert.equal(DEMO.scoreTable(data).findings[0].factors.includes(ENTRY_FACTOR), expected.length > 0);
+    }
+  }
+});
+
+test('密集拓樸超過搜尋預算時終止報告，不交付部分假設', () => {
+  assert.throws(() => DEMO.analyze(denseBundle()), { code: 'PATH_LIMIT' });
+  const unreachable = denseBundle();
+  unreachable.topology.crown_jewels = [];
+  assert.throws(() => DEMO.analyze(unreachable), { code: 'PATH_LIMIT' });
+});
