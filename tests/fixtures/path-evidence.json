@@ -1,0 +1,12 @@
+[
+  {"label":"同一帳號關聯兩端","trust":"identity","accounts":["A;B"],"expected":"核對帳號有效性"},
+  {"label":"兩端分屬不同帳號","trust":"identity","accounts":["A","B"],"expected":"缺相符身分關聯"},
+  {"label":"只有另一組資產","trust":"identity","accounts":["C;D"],"expected":"缺相符身分關聯"},
+  {"label":"部分代碼相同","trust":"identity","accounts":["A;B1"],"expected":"缺相符身分關聯"},
+  {"label":"沒有帳號","trust":"identity","accounts":[],"expected":"缺相符身分關聯"},
+  {"label":"目的端有偏差","trust":"misconfig","asset":"B","status":"fail","expected":"核對設定偏差"},
+  {"label":"來源端有偏差","trust":"misconfig","asset":"A","status":"fail","expected":"缺目的資產"},
+  {"label":"其他資產有偏差","trust":"misconfig","asset":"C","status":"fail","expected":"缺目的資產"},
+  {"label":"目的端符合基準","trust":"misconfig","asset":"B","status":"pass","expected":"缺目的資產"},
+  {"label":"無設定資料","trust":"misconfig","expected":"缺目的資產"}
+]

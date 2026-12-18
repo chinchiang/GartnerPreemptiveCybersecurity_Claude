@@ -48,3 +48,41 @@ test('權重上下限只往內試算，空清冊不顯示穩定結論', () => {
   assert.ok(demo.weightStability(data, { inputs }).some(t => t.key === 'exposure' && t.weight === 1.1 &&
     t.changes.some(c => c.id === 'F004' && c.before.priority === 'P3' && c.after.priority === 'P2')));
 });
+
+test('兩項權重聯合試算逐筆核對完整報告、跨級、邊界與授權', () => {
+  let trials = 0, transitions = 0;
+  for (const spec of scenarios) {
+    const { data, inputs } = prepare(spec);
+    if (spec.id === 'unauthorized') {
+      assert.deepEqual(demo.weightStability(data, { inputs }, true), []);
+      continue;
+    }
+    for (const riskAppetite of ['strict', 'balanced', 'tolerant']) {
+      const params = { inputs, riskAppetite };
+      const baseline = positions(demo.analyze(data, params).findings);
+      const pairs = demo.weightStability(data, params, true);
+      assert.equal(new Set(pairs.map(t => JSON.stringify(Object.entries(t.update).sort()))).size, 60);
+      for (const { update, changes } of pairs) {
+        assert.equal(Object.keys(update).length, 2);
+        for (const [k, v] of Object.entries(update))
+          assert.equal(Math.abs(v * 10 - demo.DEFAULTS.weights[k] * 10), 1);
+        const result = demo.analyze(data, { ...params, weights: update });
+        const expected = [];
+        for (const [id, after] of positions(result.findings)) {
+          const before = baseline.get(id);
+          if (before.priority !== after.priority || before.rank !== after.rank) expected.push({ id, before, after });
+          if ((before.priority === 'P1') !== (after.priority === 'P1')) transitions++;
+        }
+        assert.deepEqual(changes, expected);
+        trials++;
+      }
+      assert.deepEqual(positions(demo.analyze(data, params).findings), baseline);
+    }
+  }
+  assert.equal(trials, 1260);
+  assert.ok(transitions > 0);
+  const { data } = prepare(scenarios[0]);
+  const limits = demo.weightStability(data, { weights: { impact: 2, control: 0 } }, true);
+  assert.equal(limits.length, 41);
+  assert.ok(limits.every(t => Object.values(t.update).every(v => v >= 0 && v <= 2)));
+});
