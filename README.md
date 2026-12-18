@@ -17,6 +17,12 @@
 
 網站下載的 JSON 與六平臺腳本的合格 JSON 都有本機產生的複核欄位。管理摘要可遮罩，技術明細仍可能含機敏資料。詳見[決策複核規則與驗收方法](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/tests/static-analysis-validation.md#decision-review)。
 
+### 改善排程與跨期追蹤
+
+案例頁第 4 節可指定前置項目、估算人力成本與預算差額，並比較原始清冊、人工回報及全部根本修正成功時的剩餘發現。下載試算前請確認接收者有權查看成本與進度。
+
+在儲存庫根目錄執行 `python3 scripts/compare_reports.py 前期.json 本期.json`，可在本機比較同一組織、同一授權範圍且代碼穩定的兩份完整分析報告。每期重新編號的去識別版不能配對。請參考[改善試算及跨期比較說明](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/docs/guides/deployment.md#period-comparison)。
+
 ## 儲存庫結構
 
 ```

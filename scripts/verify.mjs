@@ -231,8 +231,23 @@ const SCENARIOS = [
     });
     await page.check('[data-remedy][value="F001"]');
     await page.check('[data-remedy][value="F009"]');
+    await page.fill('#plan-rate', '800');
+    await page.fill('#plan-budget', '4000');
+    await page.fill('[data-id="F001"] [data-hours]', '4');
+    await page.fill('[data-id="F009"] [data-hours]', '2');
+    await page.selectOption('[data-id="F009"] [data-state]', 'partial');
+    await page.click('[data-id="F009"] summary');
+    await page.check('[data-id="F009"] [data-after][value="F001"]');
+    await page.click('[data-id="F001"] summary');
+    await page.check('[data-id="F001"] [data-after][value="F009"]');
+    if (!(await page.isDisabled('#dl-comparison')) || !(await page.innerText('#comparison-result')).includes('循環'))
+      throw Error('未阻擋相依循環');
+    await page.uncheck('[data-id="F001"] [data-after][value="F009"]');
     const [trial] = await Promise.all([page.waitForEvent('download'), page.click('#dl-comparison')]);
     const simulation = JSON.parse(readFileSync(await trial.path(), 'utf8'));
+    if (simulation.resources.balance_twd !== -800 || simulation.reported.partial !== 1 ||
+        simulation.reported.snapshot.count !== 14 || simulation.order[1].after[0] !== 'F001')
+      throw Error('改善排程、預算或殘餘風險不符');
     const [original] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
     const baseline = JSON.parse(readFileSync(await original.path(), 'utf8'));
     ok('案例：改善試算保留暫時緩解的發現，原始報告不變',
@@ -243,6 +258,8 @@ const SCENARIOS = [
       baseline.executive_summary.text.includes('14 種弱點') &&
       !('residual' in baseline) && (await page.innerText('#comparison-result')).includes('52.5'));
     await page.click('#clear-remedies');
+    if (await page.inputValue('#plan-rate') || await page.locator('[data-hours]').count())
+      throw Error('清除選擇後仍保留試算值');
     await page.check('[data-remedy][value="F001"]');
     await page.fill('#inv', '0');
     await page.dispatchEvent('#inv', 'input');

@@ -1,0 +1,53 @@
+// planning.test.mjs — 改善排程、人力預算及依回報計算的殘餘風險
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import demo from '../assets/demo.js';
+import { prepare, scenarios } from './scenarios.mjs';
+
+const sample = () => demo.analyze(prepare(scenarios[0]).data);
+const choice = (id, hours, after = [], state = 'pending') => ({ id, hours, after, state });
+
+test('先完成所有前置項目再排程，預算超支與預期收益分開列示', () => {
+  const result = sample();
+  const plan = demo.planRemediation(result, [choice('F001', 3, ['F002','F003']), choice('F002', 1, ['F003']),
+    choice('F003', 2)], { rate: 800, budget: 4000 });
+  assert.deepEqual(plan.order.map(a => a.id), ['F003','F002','F001']);
+  assert.equal(plan.resources.hours, 6);
+  assert.equal(plan.resources.cost_twd, 4800);
+  assert.equal(plan.resources.balance_twd, -800);
+  assert.deepEqual(plan.resources.estimated_removed, { P1: 2, P2: 1 });
+  assert.equal(plan.resources.hours_per_removal, 2);
+  assert.deepEqual(plan.reported.snapshot, plan.before);
+  assert.deepEqual(plan.reported.residual.map(f => f.finding_id), result.findings.map(f => f.finding_id));
+  assert.equal(plan.verified, false);
+});
+
+test('相依循環、缺少前置項目、重複或超出授權範圍時不提供計畫', () => {
+  const run = rows => demo.planRemediation(sample(), rows);
+  const a = choice('F001', 2, ['F002']);
+  assert.match(run([a]).error, /前置/);
+  assert.match(run([a, choice('F002', 1, ['F001'])]).error, /循環/);
+  assert.equal(run([a, a]), null);
+  assert.equal(run([choice('UNKNOWN', 1)]), null);
+  assert.equal(demo.planRemediation({refused:true}, [a]), null);
+  for (const n of [-1, 0.1, Infinity, NaN, '1', 1000001]) assert.ok(run([choice('F001', n)]).error);
+});
+
+test('工時留白不當作零，部分改善不移除發現，根本修正須核對證據', () => {
+  const result = sample();
+  const original = structuredClone(result);
+  const a = choice('F001', 0, [], 'reviewed'), b = choice('F009', null, [], 'partial');
+  assert.match(demo.planRemediation(result, [a]).error, /證據/);
+  a.checked = true;
+  const plan = demo.planRemediation(result, [a, b], {rate: 500});
+  assert.equal(plan.resources.cost_twd, null);
+  assert.equal(plan.reported.snapshot.count, 13);
+  assert.equal(plan.reported.completed, 1);
+  assert.equal(plan.reported.partial, 1);
+  assert.ok(plan.reported.residual.some(f => f.finding_id === 'F009'));
+  assert.equal(demo.planRemediation(result, [a], {rate: 500}).resources.cost_twd, 0);
+  assert.equal(demo.planRemediation(result, [b]).resources.hours_per_removal, null);
+  assert.ok(demo.planRemediation(result, [{...a, after:['F009']}, b]).error);
+  assert.ok(demo.planRemediation(result, [{...b, state:'reviewed', checked:true}]).error);
+  assert.deepEqual(result, original);
+});

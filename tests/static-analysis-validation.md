@@ -125,3 +125,9 @@ GitHub Actions 的 verify 工作執行上述命令。單項評分或產生報告
 - 執行 `node scripts/verify.mjs --only 案例,多情境驗收`，檢查取消確認、疑似憑證阻擋、剪貼簿失敗清理、重設後的暫存連結及識別資訊。執行 `node scripts/check-static-site.mjs` 核對完整報告、去識別技術版與改善試算的實際下載。
 - 執行 `python3 -m unittest discover -s tests/python -p test_data_protection.py`，使用相同合成清冊比對六平臺正式模式的離線預覽，確認未核准供應商不會取得確認摘要，額外門檻欄位不外傳，錯誤分數型別及重複資產代碼會中止。
 - 分享版的代碼與拓樸仍可能透露關聯。合成案例通過不代表已消除再識別風險，也不能替代真實供應商審查。
+
+## P4-09 至 P4-12　改善排程與跨期比較
+
+- 執行 `node --test scripts/planning.test.mjs scripts/scenarios.test.mjs`，核對前置排序、循環、授權、已改善的證據確認、部分改善、零與缺值，以及原始清單不變。
+- 執行 `node scripts/verify.mjs --only 案例` 與 `node scripts/check-static-site.mjs`，核對實際操作、超支試算、下載、清除及未授權拒絕。下載檔的 `order` 記錄建議順序，`resources` 記錄人力估算，`reported` 依人工回報計算，原有 `estimated` 保留全數根本修正成功的假設。
+- 執行 `python3 -m unittest discover -s tests/python -p test_compare_reports.py`，核對跨期配對、基準變動、拒絕條件、重複鍵及輸出不含原文。

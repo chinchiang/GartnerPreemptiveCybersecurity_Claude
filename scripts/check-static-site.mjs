@@ -88,6 +88,18 @@ try {
   assert.match(confirmations.pop(), /改善試算/);
   assert.equal(trial.verified, false);
   assert.equal(trial.estimated.count, 13);
+  assert.equal(trial.reported.snapshot.count, 14);
+  assert.equal(trial.resources.cost_twd, null);
+  await page.fill('#plan-rate', '800');
+  await page.fill('#plan-budget', '2000');
+  await page.fill('[data-id="F001"] [data-hours]', '3');
+  await page.selectOption('[data-id="F001"] [data-state]', 'reviewed');
+  assert.ok(await page.isDisabled('#dl-comparison'));
+  await page.check('[data-id="F001"] [data-evidence]');
+  const reviewed = await download('#dl-comparison');
+  assert.equal(reviewed.resources.balance_twd, -400);
+  assert.equal(reviewed.reported.snapshot.count, 13);
+  assert.equal(reviewed.reported.verified, false);
   assert.deepEqual(await download('#dl-json'), original);
   await page.fill('#inv', '0');
   await page.dispatchEvent('#inv', 'input');
