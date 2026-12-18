@@ -298,9 +298,11 @@ const SCENARIOS = [
     await shot(page, 'case-interactive', { fullPage: true });
   } },
   { name: '多情境驗收', run: async ({ open, ok }) => {
-    const page = await open('#/case', { ...DESK, downloads: true });
+    const page = await open('#/case', { ...DESK, downloads: true, clipboard: true });
     // 直接注入未篩選的合成清冊，避免事先套用 scopedBundle 掩蓋畫面或下載的缺口。
     const raw = runScenario(scenarios.find(spec => spec.id === 'enterprise')).data;
+    raw.vulnerabilities.find(f => f.finding_id === 'F001').title = 'SYN-PRIVATE 192.0.2.8';
+    raw.scope.reporting.audience.push('SYN-PRIVATE@example.org');
     raw.scope.authorized_scope.excluded_assets = ['A10'];
     raw.controls.controls.find(c => c.control_id === 'K06').notes = 'SYN-NOTE-ONLY';
     await page.route('**/data/case.js', route => route.fulfill({
@@ -309,6 +311,14 @@ const SCENARIOS = [
     await page.reload();
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
     const checked = JSON.parse(readFileSync(await file.path(), 'utf8'));
+    await page.click('#copy-md');
+    const markdown = await page.evaluate(() => navigator.clipboard.readText());
+    const summaryPart = markdown.split('## 曝險優先序')[0];
+    const card = await page.locator('#case-output .card').filter({ hasText: '7. 管理摘要' }).innerText();
+    ok('管理摘要：網頁、JSON 與 Markdown 均遮罩標題和對象，技術明細保留授權資料',
+      markdown.includes('SYN-PRIVATE') && summaryPart.includes(checked.executive_summary.text) &&
+      card.includes('識別資訊已遮罩') && !/SYN-PRIVATE|192\.0\.2|vpn-gw-01/.test(
+        card + summaryPart + JSON.stringify(checked.executive_summary)));
     ok('原始清冊排除資產後不顯示備份缺口', checked.data_quality.out_of_scope_excluded.includes('A10') &&
       checked.data_quality.scope_counts.excluded === 1 && checked.data_quality.scope_counts.outside === 0 &&
       checked.metrics.items.every(m => m.status) && (await page.locator('#case-output').innerText()).includes('待比對前週') &&

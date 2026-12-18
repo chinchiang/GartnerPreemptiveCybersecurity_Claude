@@ -1779,10 +1779,34 @@ def local_summary(data, bundle, counts):
     unique = counts["unique_vulnerabilities"]
     weakness = "弱點數待核對" if unique is None else f"{unique} 種弱點"
     quality = data["data_quality"]
-    request = ("請核准優先改善排程，並指定負責人與驗收期限" if counts["P1"] + counts["P2"]
-               else "請複核剩餘風險及下次檢視時間")
+    scope = bundle["scope"]
+    auth = scope["authorized_scope"]
+    reporting = scope["reporting"]
+    audience = reporting["audience"]
+    if reporting.get("mask_identifiers") is not False:
+        roles = {"CISO", "CIO", "CEO", "Reviewer", "IT 主管", "廠務主管", "資安主管", "董事會", "管理層"}
+        audience = list(dict.fromkeys(role if role in roles else "管理層" for role in audience))
+
     if not counts["assets"]:
-        request = "請補齊授權清冊後重新分析，目前無法判斷風險"
+        decisions = ["補齊授權清冊後重新分析，目前無法判斷風險"]
+    else:
+        if counts["P1"]:
+            decisions = [f"核准 P1（{counts['P1']} 項）修補排程與補償控制"]
+        elif counts["P2"]:
+            decisions = ["指定 P2 改善負責人與完成期限"]
+        elif counts["findings"]:
+            decisions = ["持續監控並定期複核剩餘風險"]
+        else:
+            decisions = ["確認資料涵蓋程度與下次檢視時間，無發現不代表零風險"]
+        if data["validation_plan"]["items"]:
+            authorized = auth.get("active_testing_authorized") is True and auth.get("external_scanning_authorized") is True
+            decisions.append("依既有書面授權範圍執行驗證計畫" if authorized
+                             else "決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）")
+        if "topology" not in bundle:
+            decisions.append("補齊拓樸與缺漏資料後重跑分析")
+        elif quality["missing_inputs"]:
+            decisions.append("核對資料限制並補證後重跑分析")
+    request = "；".join(decisions)
     limitation = "資料有缺漏，請核對資料品質清單" if quality["missing_inputs"] else "須人工核對資料與控制成效"
     text = (f"現況共 {counts['findings']} 項發現，{weakness}，{counts['assets']} 筆資產中有 "
             f"{counts['affected_assets']} 筆受影響資產。P1/P2 為 {counts['P1']}/{counts['P2']}，"
@@ -1790,8 +1814,8 @@ def local_summary(data, bundle, counts):
             f"決策請求　{request}。\n限制　{limitation}。所有路徑為假設，尚未驗證阻斷成效。")
     return {"confidence": quality["confidence"], "requires_human": True,
             "missing_inputs": quality["missing_inputs"], "basis": "本機核對授權清冊、發現、路徑及改善清單",
-            "audience": bundle["scope"]["reporting"]["audience"], "text": text,
-            "decisions_requested": [request], "verified_counts": counts}
+            "audience": audience, "text": text,
+            "decisions_requested": decisions, "verified_counts": counts}
 
 
 def local_markdown(report, summary):
@@ -2211,7 +2235,8 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         findings.append({"finding_id": v.get("finding_id"), "asset_id": v.get("asset_id"), "asset_name": a.get("name"),
                          "vuln_id": v.get("vuln_id"), "title": v.get("title"), "likelihood": likelihood, "impact": impact,
                          "score": score, "priority": priority, "factors": factors, "sensitivity": sensitivity, "confidence": completeness, "missing": absent})
-    return sorted(findings, key=lambda f: -f["score"])   # sorted 是穩定排序，同分照原順序，跟 JS 的 sort 一樣
+    # 字串依 UTF-16 碼元排序，與網站一致，不受語系及輸入順序影響。
+    return sorted(findings, key=lambda f: (-f["score"], str(f.get("finding_id")).encode("utf-16-be", "surrogatepass")))
 
 
 class UnscorableInputs(ValueError):

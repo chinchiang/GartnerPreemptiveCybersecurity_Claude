@@ -46,8 +46,8 @@
 | H3 | internet → vpn-gw-01 → ad-dc-01 → file-srv-01 → mes-srv-01 | 4 | 4.9 |
 | H4 | internet → s3-backup-bucket → erp-db-01 | 2 | 4.2 |
 | H5 | internet → mail-gw-01 → file-srv-01 → mes-srv-01 | 3 | 3.9 |
-| H6 | internet → vpn-gw-01 → jump-host-01 → mes-srv-01 | 3 | 3.8 |
-| H7 | internet → vpn-gw-01 → jump-host-01 → erp-db-01 | 3 | 3.8 |
+| H6 | internet → vpn-gw-01 → jump-host-01 → erp-db-01 | 3 | 3.8 |
+| H7 | internet → vpn-gw-01 → jump-host-01 → mes-srv-01 | 3 | 3.8 |
 | H8 | internet → web-portal-01 → erp-app-01 → erp-db-01 | 3 | 3.8 |
 | H9 | internet → ci-runner-01 → web-portal-01 → erp-app-01 → erp-db-01 | 4 | 2.8 |
 
@@ -69,12 +69,12 @@ H4 只代表資料複本可能外洩，未能證實物件可讀或可登入原�
 
 授權狀態規則：`active_testing_authorized` 或 `external_scanning_authorized` 任一為 false → 「尚未授權主動測試」；兩者皆 true 才是「已授權」，入口對外或不對外都一樣。
 
-## 管理摘要（O5；`reporting.mask_identifiers` 未設定 → 預設遮罩；正文 245 字）
+## 管理摘要（O5；`reporting.mask_identifiers` 未設定 → 預設遮罩；正文 235 字）
 
 > **對象：** CISO、IT 主管、廠務主管｜**日期：** 2026-09-08｜**資料齊備程度：** 14/14 項為高｜識別資訊已遮罩
 >
-> 1. 現況：14 項發現，5 項 P1（4 項對外曝露）；最急迫：VPN Gateway（A01）之 VPN appliance pre-auth RCE。
-> 2. 最可能路徑：internet → A01 → A04 → A06（可行性 6.4/10，未驗證），待查身分與網段控制成效。
+> 1. 現況：14 項發現，14 種弱點，12 筆資產中有 12 筆受影響資產，5 項 P1（4 項對外曝露）；對外 P1 最高分：資產1。
+> 2. 最可能路徑：internet → 資產1 → 資產4 → 資產6（可行性 6.4/10，未驗證），待查身分與網段控制成效。
 > 3. 決策請求：（1）核准 P1（5 項）修補排程與補償控制；（2）決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）。
 > 4. 限制：無重大資料缺漏；所有路徑為假設，模型未驗證實際曝險。
 
