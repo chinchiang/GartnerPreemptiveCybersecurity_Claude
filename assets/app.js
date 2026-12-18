@@ -407,11 +407,17 @@
     if (!R.recs.length) return '<p class="small">本次沒有可供試算的 P1 或 P2 改善建議。</p>';
     return `<section class="card" aria-labelledby="compare-heading">
       <h3 id="compare-heading" class="card-h">改善前後比較與殘餘風險</h3>
-      <p>勾選上表的改善項目，預估同一份清冊的變化。試算不會修改原始報告，調整輸入或評分設定後會清除選擇。</p>
+      <p>選取改善項目後，填寫工時與前置條件。時薪及預算以新臺幣整數計，未知請留白。變更分析設定或離開本頁會清除試算，原始報告保持不變。</p>
       <fieldset class="compare-options"><legend>選擇改善項目</legend>
         ${R.recs.map(r => `<label class="checkbox-row"><input type="checkbox" data-remedy value="${esc(r.finding_id)}">
           <span><strong>${esc(r.finding_id)}</strong> · ${esc(r.asset_id)} · ${esc(r.priority)} · ${esc(r.plan.kind)}</span></label>`).join('')}
       </fieldset>
+      <div id="planning" hidden>
+        <div class="plan-inputs"><label>每小時人力成本（元）<input id="plan-rate" type="number" min="0" max="1000000"></label>
+          <label>人力預算（元）<input id="plan-budget" type="number" min="0" max="1000000"></label></div>
+        <p class="small">請自行指定相依順序。只有根本修正可回報已改善，須核對驗收證據及完成前置項目。暫時緩解保留原分數。</p>
+        <div id="plan-rows"></div>
+      </div>
       <div class="btn-row"><button class="btn small secondary" id="clear-remedies" disabled>清除選擇</button>
         <button class="btn small" id="dl-comparison" disabled>下載試算 JSON</button></div>
       <div id="comparison-result"></div></section>`;
@@ -420,11 +426,20 @@
   function comparisonResults(c) {
     const score = f => f ? `${esc(f.finding_id)} · ${esc(f.priority)}（${esc(f.score)} 分）` : '無剩餘發現，風險未知';
     const summary = s => `<td>${s.count}</td><td>${s.priorities.P1} / ${s.priorities.P2}</td><td>${score(s.highest)}</td>`;
+    const { resources: cost, reported } = c;
+    const amount = (n, unit) => n == null ? '待補' : n.toLocaleString('zh-TW') + unit;
+    const balance = cost.balance_twd == null ? '預算差額待補' :
+      (cost.balance_twd < 0 ? '超出預算 ' : '預算餘額 ') + amount(Math.abs(cost.balance_twd), ' 元');
     const paths = !c.topology_available ? '缺少可用拓樸，無法判斷路徑變化。'
       : `共 ${c.total_paths} 條路徑假設，${c.paths.length} 條經過所選資產，其中 ${c.paths.filter(p => p.before !== p.estimated).length} 條可行性改變。`;
     return `<p class="callout warn"><strong>僅供試算，尚未驗證。</strong>${esc(c.assumptions)}未知節點依示範規則取 ${c.unknown_node_likelihood} 分。${c.data_quality.limited ? '本次資料有限，請一併核對資料缺漏。' : ''}</p>
       <div class="table-wrap"><table><thead><tr><th>整體</th><th>發現數</th><th>P1 / P2</th><th>最高曝險</th></tr></thead>
-        <tbody><tr><th scope="row">現況</th>${summary(c.before)}</tr><tr><th scope="row">預估</th>${summary(c.estimated)}</tr></tbody></table></div>
+        <tbody><tr><th scope="row">原始清冊</th>${summary(c.before)}</tr><tr><th scope="row">依人工回報試算</th>${summary(reported.snapshot)}</tr><tr><th scope="row">根本修正全數成功</th>${summary(c.estimated)}</tr></tbody></table></div>
+      <p>回報已改善 ${reported.completed} 項、部分改善 ${reported.partial} 項、待驗證 ${reported.pending} 項。系統未查驗證據，部分改善與待驗證均保留原分數。</p>
+      <h4>建議執行順序與前置條件</h4>
+      <ol>${c.order.map(row => `<li><strong>${esc(row.id)}</strong> · ${amount(row.hours, ' 小時')} · 前置項目 ${row.after.map(esc).join('、') || '未指定'}<br>${esc(row.prerequisite)}</li>`).join('')}</ol>
+      <h4>人力成本與預估效益</h4>
+      <p>總工時 ${amount(cost.hours, ' 小時')}，人力成本 ${amount(cost.cost_twd, ' 元')}，${balance}。若根本修正均成功，預估減少 P1 共 ${cost.estimated_removed.P1} 項、P2 共 ${cost.estimated_removed.P2} 項。每減少一項平均工時 ${cost.estimated_removed.P1 + cost.estimated_removed.P2 ? amount(cost.hours_per_removal, ' 小時') : '不適用'}。</p>
       <h4>所選資產的最高曝險</h4>
       <div class="table-wrap"><table><thead><tr><th>資產</th><th>現況</th><th>預估剩餘</th></tr></thead><tbody>
         ${c.assets.map(a => `<tr><td>${esc(a.asset_id)}</td><td>${score(a.before)}</td><td>${score(a.estimated)}</td></tr>`).join('')}
@@ -436,7 +451,9 @@
       <h4>驗收與後續追蹤</h4>
       <ul>${c.actions.map(a => `<li><strong>${esc(a.finding_id)} · ${a.assumed_removed ? '假設根本修正成功' : '暫時緩解，保留原分數'}</strong>
         <br>${esc(a.owner)} · ${esc(a.approval)}<br>${esc(a.verify)}。擬採措施生效後，${esc(a.follow_up)}。</li>`).join('')}</ul>
-      ${c.residual.length ? `<details><summary>檢視剩餘 ${c.residual.length} 筆發現</summary>
+      <details><summary>依回報剩餘 ${reported.residual.length} 筆發現</summary>
+        <ul>${reported.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)}</li>`).join('')}</ul></details>
+      ${c.residual.length ? `<details><summary>根本修正成功後預估剩餘 ${c.residual.length} 筆發現</summary>
         <ul>${c.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)} · 資料齊備程度${esc(f.confidence)}</li>`).join('')}</ul></details>` : ''}`;
   }
 
@@ -459,22 +476,55 @@
     const controls = $$('[data-remedy]', el);
     if (!controls.length) return;
     const clear = $('#clear-remedies', el), save = $('#dl-comparison', el);
+    const planning = $('#planning', el), rows = $('#plan-rows', el);
+    const rate = $('#plan-rate', el), budget = $('#plan-budget', el);
+    const number = input => input.validity.badInput ? NaN : input.value === '' ? null : input.valueAsNumber;
     let comparison = null;
+    function selectRows() {
+      const active = new Set(controls.filter(c => c.checked).map(c => c.value));
+      for (const row of $$('fieldset', rows)) if (!active.has(row.dataset.id)) row.remove();
+      const present = new Set($$('fieldset', rows).map(row => row.dataset.id));
+      for (const id of active) {
+        if (present.has(id)) continue;
+        const row = document.createElement('fieldset');
+        row.dataset.id = id;
+        row.innerHTML = `<legend>${esc(id)}</legend><div class="plan-inputs">
+          <label>預估工時<input type="number" data-hours min="0" max="1000000"></label>
+          <label>改善狀態<select data-state><option value="pending">待驗證</option><option value="partial">部分改善</option>
+          ${R.recs.find(r => r.finding_id === id).plan.kind === '根本修正' ? '<option value="reviewed">已改善</option>' : ''}</select></label>
+          <label class="checkbox-row" hidden><input type="checkbox" data-evidence>已核對驗收證據</label></div>
+          <details><summary>指定前置項目</summary><div class="plan-inputs">${controls.filter(c => c.value !== id).map(c =>
+            `<label class="checkbox-row"><input type="checkbox" data-after value="${esc(c.value)}">${esc(c.value)}</label>`).join('')}</div></details>`;
+        rows.append(row);
+      }
+      if (!active.size) rate.value = budget.value = '';
+      planning.hidden = !active.size;
+      update();
+    }
     function update() {
-      comparison = window.DEMO.compareRemediation(R, controls.filter(c => c.checked).map(c => c.value));
+      const choices = $$('fieldset', rows).map(row => {
+        const state = $('[data-state]', row).value, evidence = $('[data-evidence]', row);
+        evidence.parentElement.hidden = state !== 'reviewed';
+        if (state !== 'reviewed') evidence.checked = false;
+        return { id: row.dataset.id, hours: number($('[data-hours]', row)), state, checked: evidence.checked,
+          after: $$('[data-after]:checked', row).map(c => c.value) };
+      });
+      const plan = window.DEMO.planRemediation(R, choices, { rate: number(rate), budget: number(budget) });
+      comparison = plan?.error ? null : plan;
       clear.disabled = !controls.some(c => c.checked);
       save.disabled = !comparison;
       $('#comparison-result', el).innerHTML = comparison ? comparisonResults(comparison)
-        : clear.disabled ? '' : '發現編號無法唯一對應，請核對資料。';
+        : clear.disabled ? '' : `<p role="alert" class="callout warn">${esc(plan?.error || '發現編號無法唯一對應，請核對資料。')}</p>`;
     }
-    controls.forEach(c => c.addEventListener('change', update));
+    planning.addEventListener('input', update);
+    controls.forEach(c => c.addEventListener('change', selectRows));
     clear.addEventListener('click', () => {
       controls.forEach(c => { c.checked = false; });
-      update();
+      selectRows();
       controls[0].focus();
     });
     save.addEventListener('click', () => {
-      if (comparison) exportReport(comparison, 'remediation-simulation.json', '改善試算含資產代碼、路徑和負責人。');
+      if (comparison) exportReport(comparison, 'remediation-simulation.json', '改善試算含資產代碼、路徑、成本、進度和負責人。');
     });
   }
 

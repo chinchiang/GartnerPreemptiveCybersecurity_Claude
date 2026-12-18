@@ -477,6 +477,12 @@ main .case-title { margin-top:0; border:0; padding-top:0; font-size:1.15rem; }
 .compare-options label { cursor: pointer; border-radius: 8px; padding: 0 6px; }
 .compare-options label:has(:checked) { background: var(--accent-soft); }
 .compare-options input { flex: none; }
+#planning[hidden], .plan-inputs [hidden] { display: none; }
+#plan-rows fieldset { min-width: 0; margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; }
+#plan-rows legend { font-weight: 700; padding: 0 6px; }
+.plan-inputs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; }
+.plan-inputs label { min-width: 0; font-size: 14px; }
+.plan-inputs input[type="number"], .plan-inputs select { display: block; max-width: 100%; width: 160px; margin-top: 4px; padding: 8px; font: inherit; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
 .checkbox-row { display: flex; gap: 10px; align-items: center; min-height: 40px; margin: 2px 0; font-size: 14.5px; }
 .checkbox-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
 .checkbox-row select { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text); }

@@ -587,6 +587,9 @@
       params: P, rows, findings, hypotheses, recs, compensating, validation, metrics, reviewPoints, missingSummary, hidden, outOfScope, excludedByList, thresholds: th, summary, authorization: { active: activeOK, external: externalOK } };
   }
 
+  const describe = ({ finding_id, asset_id, score, priority, confidence } = {}) =>
+    finding_id == null ? null : { finding_id, asset_id, score, priority, confidence };
+
   // 同一份清冊內試算。各筆分數獨立，移除發現只會改變剩餘排序與節點的最高可能性。
   function compareRemediation(result, selected) {
     if (result.refused || !Array.isArray(selected) || !selected.length) return null;
@@ -605,9 +608,6 @@
       id: h.id, nodes: [...h.nodes], before: h.feasibility, estimated: scorePath(h.nodes, h.edges),
       unknown_nodes: h.nodes.filter(id => !known.has(id)), status: 'hypothesis'
     }));
-    const describe = f => f ? {
-      finding_id: f.finding_id, asset_id: f.asset_id, score: f.score, priority: f.priority, confidence: f.confidence
-    } : null;
     // findings 已按分數遞減排序。沒有發現的資產不可標為零風險。
     const snapshot = findings => ({
       count: findings.length, highest: describe(findings[0]),
@@ -633,6 +633,56 @@
       data_quality: { analyzed_assets: result.rows.assets.length - result.hidden.length,
         limited: result.missingSummary.length > 0 },
       topology_available: result.params.inputs.topology && result.rows.topology.edges.length > 0
+    };
+  }
+
+  // 相依關係由使用者指定。清單順序只決定同時可執行時的先後，不能替代核准。
+  function planRemediation(result, choices, options = {}) {
+    if (!Array.isArray(choices) || !choices.length || result.refused) return null;
+    const ids = choices.map(c => c.id);
+    const simulation = compareRemediation(result, ids);
+    if (!simulation || new Set(ids).size !== ids.length) return null;
+    const valid = n => n == null || (Number.isSafeInteger(n) && n >= 0 && n <= 1000000);
+    if (![options.rate, options.budget].every(valid) || choices.some(c => !valid(c.hours)))
+      return { error: '工時、時薪與預算請填 0 至 1,000,000 的整數，未知請留白。' };
+    const pending = new Map(choices.map(c => [c.id, c]));
+    const order = [], completed = new Set();
+    const recommendations = new Map(result.recs.map(r => [r.finding_id, r]));
+    for (const c of choices) {
+      if (!Array.isArray(c.after) || c.after.some(id => !pending.has(id) || id === c.id))
+        return { error: '請先勾選所有前置項目，且不可指定自己。' };
+      if (!['pending', 'partial', 'reviewed'].includes(c.state)) return null;
+    }
+    while (pending.size) {
+      const action = simulation.actions.find(a => pending.has(a.finding_id) &&
+        pending.get(a.finding_id).after.every(id => !pending.has(id)));
+      if (!action) return { error: '改善項目互相依賴，請解除循環後再試算。' };
+      const c = pending.get(action.finding_id);
+      if (c.state === 'reviewed') {
+        if (!action.assumed_removed || c.checked !== true || c.after.some(id => !completed.has(id)))
+          return { error: '已改善限根本修正，請先核對驗收證據並完成所有前置項目。' };
+        completed.add(c.id);
+      }
+      pending.delete(c.id);
+      order.push({ id: c.id, after: [...new Set(c.after)], prerequisite: recommendations.get(c.id).plan.dependency,
+        hours: c.hours ?? null, state: c.state });
+    }
+    const hours = choices.some(c => c.hours == null) ? null : choices.reduce((sum, c) => sum + c.hours, 0);
+    const cost = hours == null || options.rate == null ? null : hours * options.rate;
+    if ((hours != null && !Number.isSafeInteger(hours)) || (cost != null && !Number.isSafeInteger(cost)))
+      return { error: '合計超出可精確計算範圍。' };
+    const reported = completed.size ? compareRemediation(result, [...completed]) : null;
+    const p1 = simulation.before.priorities.P1 - simulation.estimated.priorities.P1;
+    const p2 = simulation.before.priorities.P2 - simulation.estimated.priorities.P2;
+    return { ...simulation, order,
+      resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
+        balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
+        estimated_removed: { P1: p1, P2: p2 }, hours_per_removal: p1 + p2 && hours != null ? round1(hours / (p1 + p2)) : null },
+      reported: { verified: false, completed: completed.size,
+        partial: choices.filter(c => c.state === 'partial').length,
+        pending: choices.filter(c => c.state === 'pending').length,
+        snapshot: reported?.estimated ?? simulation.before,
+        residual: reported?.residual ?? result.findings.map(describe) }
     };
   }
 
@@ -940,7 +990,7 @@
     return [...risks];
   }
 
-  const api = { shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
