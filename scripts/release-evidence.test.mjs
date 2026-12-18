@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { verifyLive } from './verify-live.mjs';
+import { verifyLive, verifyAttestations } from './verify-live.mjs';
 import { verifyProof } from './release-proof.mjs';
 import { assemble, expectedFiles, softwareBill } from './verify-publish.mjs';
 import { evidence } from './ci-unit.mjs';
@@ -73,7 +73,23 @@ test('回讀完整正式站，拒絕錯版、重導、缺檔、超量、竄改�
   env.SBOM_DIGEST = 'sha256:' + createHash('sha256').update(expected.get('downloads/sbom.cdx.json')).digest('hex');
   for (const SBOM_DIGEST of [undefined, env.PROOF_DIGEST])
     await assert.rejects(verifyLive({ ...env, SBOM_DIGEST }, expected, mock()), /物料清單摘要/);
-  assert.equal(await verifyLive(env, expected, mock()), site.size - 1);
+  env.RUNNER_TEMP = root;
+  const commands = [];
+  const capture = (...args) => verifyAttestations(...args, (cmd, argv) => {
+    assert.equal(cmd, 'gh');
+    commands.push(argv);
+  });
+  assert.equal(await verifyLive(env, expected, mock(), capture), site.size - 1);
+  assert.equal(commands.length, 2);
+  for (const [i, name] of ['provenance.json', 'sbom.cdx.json'].entries()) {
+    const file = join(root, 'release-evidence', name);
+    assert.ok(readFileSync(file).equals(site.get('downloads/' + name)), name + ' 查驗內容不符');
+    assert.deepEqual(commands[i], ['attestation', 'verify', file, '--repo', 'org/Site',
+      '--signer-workflow', 'org/Site/.github/workflows/pages.yml', '--source-ref', 'refs/heads/main',
+      '--source-digest', env.GITHUB_SHA, '--predicate-type', 'https://slsa.dev/provenance/v1']);
+    await assert.rejects(verifyLive(env, expected, mock(), (...args) =>
+      verifyAttestations(...args, (_, argv) => { if (argv.includes(file)) throw Error('簽證失敗'); })), /簽證失敗/);
+  }
   let reads = 0;
   await assert.rejects(verifyLive(env, expected, (url, options) => {
     if (url.pathname.endsWith('/provenance.json') && ++reads === 2) return new Response('另一版');
@@ -125,7 +141,14 @@ test('部署後工作僅讀取建置證據，測試與截圖失敗時仍保留�
   const live = pages.split('\n  verify-live:\n')[1];
   assert.match(live, /needs: \[build, deploy\]/);
   assert.match(live, /permissions:\s+contents: read/);
+  for (const field of ['attestations: read', 'GH_TOKEN: ${{ github.token }}', 'retention-days: 30',
+    'if-no-files-found: error', 'runner.temp }}/release-evidence/']) assert.ok(live.includes(field));
   assert.doesNotMatch(live, /: write|secrets\./);
+  assert.match(live, /actions: read/);
+  assert.ok(live.indexOf('gh run download "$GITHUB_RUN_ID"') > live.indexOf('uses: actions/upload-artifact@'));
+  assert.match(live, /for file in provenance\.json sbom\.cdx\.json verification\.json/);
+  assert.ok(live.includes('cmp "$RUNNER_TEMP/release-evidence/$file" "$file"'));
+  assert.doesNotMatch(live, /continue-on-error|\|\| true/);
   for (const field of ['needs.build.outputs.digest', 'needs.build.outputs.fingerprint',
     'needs.build.outputs.attempt', 'needs.deploy.outputs.page_url', 'persist-credentials: false',
     'needs.deploy.result == \'success\'', 'node scripts/verify-live.mjs']) assert.ok(live.includes(field), field);

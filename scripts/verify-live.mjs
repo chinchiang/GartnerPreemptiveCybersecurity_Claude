@@ -1,5 +1,7 @@
 // verify-live.mjs — 僅由部署後的唯讀工作執行。預期值來自同一版原始碼及建置工作，站上資料不決定下載路徑。
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -22,7 +24,21 @@ async function download(url, limit, request) {
   return Buffer.concat(chunks);
 }
 
-export async function verifyLive(env, files, request = fetch) {
+export function verifyAttestations(env, proof, bill, execute = execFileSync) {
+  const repo = env.GITHUB_REPOSITORY;
+  const dir = join(env.RUNNER_TEMP, 'release-evidence');
+  mkdirSync(dir, { recursive:true });
+  for (const [name, bytes] of [['provenance.json', proof], ['sbom.cdx.json', bill]]) {
+    const path = join(dir, name);
+    writeFileSync(path, bytes);
+    execute('gh', ['attestation', 'verify', path, '--repo', repo,
+      '--signer-workflow', repo + '/.github/workflows/pages.yml',
+      '--source-ref', 'refs/heads/main', '--source-digest', env.GITHUB_SHA,
+      '--predicate-type', 'https://slsa.dev/provenance/v1'], { timeout:30000, stdio:'inherit' });
+  }
+}
+
+export async function verifyLive(env, files, request = fetch, attest = verifyAttestations) {
   const { GITHUB_REPOSITORY: repo, GITHUB_SHA: commit, GITHUB_RUN_ID: run,
     BUILD_ATTEMPT: attempt, PROOF_DIGEST: digest, BUILD_FINGERPRINT: fingerprint, PAGE_URL: base } = env;
   const [owner, name] = repo.split('/');
@@ -52,6 +68,7 @@ export async function verifyLive(env, files, request = fetch) {
   // 避免回讀期間另一版剛好上線，誤將混合版本判定為成功。
   const endProof = await read('downloads/provenance.json', 16384);
   if (!endProof.equals(proof)) throw Error('驗證期間發布來源變更');
+  attest(env, proof, bill);
   return checked;
 }
 
@@ -64,12 +81,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const count = await verifyLive(env, files);
       const result = '正式站 ' + env.GITHUB_SHA + ' 核對通過，共 ' + count + ' 個檔案，含簽章、物料清單與全部下載包';
       console.log(result);
-      console.log('::notice::verify-live ' + JSON.stringify({
+      const record = JSON.stringify({
         commit: env.GITHUB_SHA, run: env.GITHUB_RUN_ID, buildAttempt: env.BUILD_ATTEMPT,
         verificationAttempt: env.GITHUB_RUN_ATTEMPT, pass: n, digest: env.PROOF_DIGEST, sbomDigest: env.SBOM_DIGEST,
         files: count, archives: [...files.keys()].filter(path => path.endsWith('.zip')).length,
-        stableProof: true
-      }));
+        stableProof: true, repository: env.GITHUB_REPOSITORY, fingerprint: env.BUILD_FINGERPRINT,
+        attestations: ['provenance.json', 'sbom.cdx.json']
+      });
+      writeFileSync(join(env.RUNNER_TEMP, 'release-evidence', 'verification.json'), record + '\n');
+      console.log('::notice::verify-live ' + record);
       appendFileSync(env.GITHUB_STEP_SUMMARY, result + '\n');
       break;
     } catch (e) {
