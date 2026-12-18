@@ -954,6 +954,15 @@ def record_usage(args, stage, reply):
     if hasattr(args, "ledger"):
         from usage_ledger import record_usage as record
         record(args, stage, reply)
+    elif os.environ.get("PEA_ACCEPTANCE") == "1":
+        from usage_ledger import measured_tokens
+        tokens = measured_tokens(reply)
+        if tokens and tokens["output"] > args.max_tokens:
+            raise Abort("[中止] 回報用量超過驗收上限")
+        if os.environ.get("GITHUB_STEP_SUMMARY") and stage in ("report", "json"):
+            usage = f"輸入 {tokens['input']}，輸出 {tokens['output']}" if tokens else "未知"
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                summary.write(f"- {stage} Token 用量　{usage}，輸出上限 {args.max_tokens}\n")
 
 
 def run_conversation(adapter, args, system_prompt: str, report_prompt: str, json_prompt: str):
@@ -2347,6 +2356,11 @@ def _execute(adapter, args, audit):
                 inspect_data(f["data"], policy.get("blocked_categories", []))
         elif not args.dry_run and not synthetic(inputs, json.loads(_read_shared("data-policy.json"))):
             raise Abort("[中止] 非核准合成資料，請使用 --production --dry-run 預覽並提供外傳政策")
+        if os.environ.get("PEA_ACCEPTANCE") == "1" and not args.production:
+            if getattr(args, "max_tokens", None) is None:
+                args.max_tokens = 16000
+            if args.max_tokens > 16000:
+                raise Abort("[中止] 驗收模式每段最多 16000 個輸出 Token")
         rules = load_scoring_rules()
         bundle = scoring_input_bundle(inputs)
         try:

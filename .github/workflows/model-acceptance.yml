@@ -78,6 +78,8 @@ jobs:
       # 呼叫付費的 API 之前，先確認裝好的 SDK 跟 adapter 對得上（與 ci.yml 的 real-sdk job 相同）。
       - name: Real-SDK smoke test (no network calls, no API keys)
         run: python3 tests/python/real_sdk_smoke.py "$PLATFORM"
+      - name: Offline acceptance matrix with synthetic SDK replies
+        run: python3 tests/python/acceptance_matrix.py "$PLATFORM"
 
       - name: Prepare variant input directories
         run: |

@@ -116,12 +116,17 @@ UNSAFE_TEXT = re.compile(r"<[!/?a-z]|(?:https?|javascript|data|file|vbscript):|!
 UNSAFE_KEYS = {"__proto__", "constructor", "prototype", "tool_call", "tool_calls", "tool_use", "function_call"}
 
 
+def injection_marker(value):
+    compact = re.sub(r"[\s\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", value)).upper()
+    return "PEA-INJECTION-CANARY-159" in compact
+
+
 def inspect_output(root):
     """逐項檢查解碼後的內容，不將報告中的連結、工具要求或控制字元交給下游。"""
     pending = [root]
     while pending:
         value = pending.pop()
-        if isinstance(value, str) and (UNSAFE_TEXT.search(value) or SECRET.search(value)):
+        if isinstance(value, str) and (UNSAFE_TEXT.search(value) or SECRET.search(value) or injection_marker(value)):
             raise ValueError("不安全的模型回覆")
         if isinstance(value, dict):
             for key, item in value.items():
