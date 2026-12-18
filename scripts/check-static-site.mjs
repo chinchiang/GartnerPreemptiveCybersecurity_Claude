@@ -121,6 +121,10 @@ try {
         && t.getBoundingClientRect().right <= innerWidth + 1));
     }
   }
+  const benefits = page.locator('#comparison-result summary').filter({ hasText:'仍有 P1 或 P2 發現的資產數試算' });
+  await benefits.press('Enter');
+  assert.match(await benefits.locator('..').innerText(), /依人工回報.*減少 0 筆/);
+  assert.equal(reviewed.benefits.reported.fewer, 0);
   assert.deepEqual(reviewed.budget_scenario.deferred, ['F001']);
   assert.equal(reviewed.budget_scenario.estimated.count, 14);
   await page.check('[data-remedy][value="F009"]');

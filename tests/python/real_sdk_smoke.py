@@ -143,6 +143,17 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             other = "含非網路關係，須另查存取條件"
             gap = "觀測或期間不足，請更新連線紀錄"
             review = expected["data_quality"]["decision_review"]
+            review["calibration"] = [
+                dict(finding_id=k, low=lo, high=hi, margin=m, crosses=any(lo < t <= hi for t in (40, 60, 20)))
+                for k, lo, hi, m in [
+                    ("F001", 66, 94.6, 26), ("F003", 57, 84.1, 14.9), ("F009", 46, 76.2, 12.5),
+                    ("F012", 55.4, 67.9, 4.4), ("F005", 45.8, 69.8, 3.4), ("F006", 35.6, 69.2, 0.4),
+                    ("F008", 46.8, 57.6, 7.2), ("F002", 40.3, 57.7, 7.5), ("F004", 30.6, 47.9, 1.3),
+                    ("F013", 26.1, 39.7, 3.9), ("F014", 25.7, 31.5, 8.5), ("F010", 13.4, 21.2, 4.7),
+                    ("F007", 0.8, 11.6, 18), ("F011", 0, 1, 20)]]
+            review["path_checks"] = [
+                dict(missing_period=list(range(1, n+1)), missing_observation=list(range(1, n+1)), non_network=steps)
+                for n, steps in zip([3, 4, 4, 2, 3, 3, 3, 3, 4], [[3], [3, 4], [3], [2], [2], [], [], [2, 3], [2, 3, 4]])]
             review["evidence"] = dict(network_basis="unknown", observation_gaps=19, rejected_observations=0, ambiguous_pairs=0,
                                       conflicting_pairs=0, path_basis=[identity] * 3 + [other] * 2 + [gap] * 2 + [other, identity],
                                       without_entry=[dict(finding_id=k, score=s, priority=p) for k, s, p in [

@@ -7,6 +7,36 @@ import { prepare, scenarios } from './scenarios.mjs';
 const sample = () => demo.analyze(prepare(scenarios[0]).data);
 const choice = (id, hours, after = [], state = 'pending') => ({ id, hours, after, state });
 
+test('同資產高優先發現全部移除才計一次，人工回報、預算與完整排程分開估算', () => {
+  const result = sample();
+  const first = choice('F001', 2);
+  const second = choice('F002', 2, ['F001']);
+  const run = () => demo.planRemediation(result, [first, second], {rate:800, budget:2000}).benefits;
+  const b = run();
+  assert.deepEqual(b.planned, {before:7, remaining:6, fewer:1, assumed_fixes:2, cost_per_asset_twd:3200, verified:false});
+  assert.deepEqual(b.funded, {before:7, remaining:7, fewer:0, assumed_fixes:1, cost_per_asset_twd:null, verified:false});
+  assert.equal(b.reported.fewer, 0);
+  Object.assign(first, {state:'reviewed', checked:true});
+  assert.equal(run().reported.fewer, 0);
+  Object.assign(second, {state:'reviewed', checked:true});
+  assert.equal(run().reported.fewer, 1);
+  assert.equal(run().reported.verified, false);
+  first.hours = null;
+  assert.equal(run().planned.cost_per_asset_twd, null);
+  assert.equal(run().funded, null);
+  assert.equal(result.findings.length, 14);
+});
+
+test('暫時緩解及尚未能完成的相依項目不可提前認列效益', () => {
+  const b = demo.planRemediation(sample(), [choice('F009', 1), choice('F003', 1, ['F009']),
+    choice('F006', 1, ['F003'])], {rate:100, budget:900}).benefits;
+  for (const value of Object.values(b)) {
+    assert.equal(value.assumed_fixes, 0);
+    assert.equal(value.fewer, 0);
+    assert.equal(value.cost_per_asset_twd, null);
+  }
+});
+
 test('已知成本已超支時仍警示最低缺口，不把未知當零或承諾全部效益', () => {
   const result = sample();
   const choices = [choice('F001', 4), choice('F002', null, ['F001'])];
