@@ -58,7 +58,9 @@ curl -fsSLO "https://nodejs.org/dist/latest-v22.x/$f" && grep " $f\$" SHASUMS256
 
 ### 截圖交叉比對
 
-CI 的 browser job 在完整驗證成功後，用 `scripts/screenshot-diff.mjs` 比對這次產生的截圖與 `HEAD` 已提交的版本：有不同時印一行 warning，job summary 列出每張的 md5、不同像素數、最大單一色彩通道差與差異範圍，也列出新增、尺寸不同、已提交但這次沒有產生、像素相同只有編碼不同，以及解不開的截圖。圖片差異只警告，比對程式執行失敗則會讓工作失敗。產物 visual-results.json 保留本次與基準 SHA-256 及差異範圍。無法下載時可查看 browser 的檢查註記，逐張核對 visual 訊息中的雜湊。缺少圖片時無法判斷的差異須保留待查。單次執行分不出雜訊，所以仍要照下面的方式交叉比對兩次執行。本機不跑這個比對（字型跟 CI 不同）。
+CI 的 browser 工作先以 `scripts/screenshot-diff.mjs --annotate` 保留與已提交 PNG 的像素差異、尺寸、摘要與工作註記，避免重複警告。接著由 `tests/visual-review.mjs` 核對 13 張實際 PNG、visual-results.json 和 tests/fixtures/visual-reference.json。每張圖的 SHA-256 都須與基準兩次紀錄相符，增減、換圖或紀錄不符都會失敗。失敗仍會上傳本次產物。
+
+更新基準前，先確認同一提交的推送及 PR 兩次 CI 工作註記中 screenshots 均一致，下載差異圖複核。若無法下載，須以相同本機環境比較前後版本畫面、核對遠端雜湊與尺寸，仍無法判斷的差異保留待查。記錄實際提交、兩次執行編號與逐圖雜湊，另行提交後重跑。不得自動採納新雜湊或關閉檢查。下列舊版雜訊紀錄供調查用，不直接放行。
 
 網站畫面有變時，用 PR 最後一個 commit 的兩次 CI 執行（push 與 pull_request）交叉比對，把雜訊排除掉，再決定要換哪些截圖（本機的截圖字型不同，照舊一律還原）。pull_request 那次跑的是 PR 跟 `main` 合併後的結果（`refs/pull/<n>/merge`），不是 commit 本身；比對之前，分支要先跟上 `main`（例如 `git merge main` 後再 push），否則兩次執行的差異可能是真的內容不同，不是雜訊：
 
@@ -169,7 +171,7 @@ node.exe scripts/mutate.mjs scratch/<清單>.json --test "pushd $(wslpath -w .) 
   - checks 的摘要，以及每次 `browser` 的 run 與 runner image。
   - 截圖交叉比對的結果。
 
-  條件都滿足時才印出合併指令，以 0 結束；還不能合併時列出原因，以 3 結束。CI 還沒跑完時，用 `run_in_background` 跑 `--wait`：它會等到沒有 pending，而且 `browser` 出現 2 次，完成時會收到通知。`browser` 是 `needs: [unit, verify]`，會晚出現，`gh pr checks --watch` 可能在它出現前就結束，所以要靠 `--wait` 等。截圖的結論不擋合併指令，雜訊照上面「截圖交叉比對」一節判斷。合併指令的格式（工具照這個組）：
+  條件都滿足時才印出合併指令，以 0 結束；還不能合併時列出原因，以 3 結束。CI 還沒跑完時，用 `run_in_background` 跑 `--wait`：它會等到沒有 pending，而且 `browser` 出現 2 次，完成時會收到通知。`browser` 是 `needs: [unit, verify]`，會晚出現，`gh pr checks --watch` 可能在它出現前就結束，所以要靠 `--wait` 等。正式基準不符會讓 browser 失敗。工具另列的舊版像素差異依上面「截圖交叉比對」一節判斷。合併指令的格式（工具照這個組）：
   ```
   gh pr merge <n> --merge --subject "Merge pull request #<n>: <標題>" --body "<標題>" --match-head-commit <完整 40 碼 SHA>
   ```

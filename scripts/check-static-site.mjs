@@ -58,6 +58,17 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(base + 'index.html#/case');
   await page.waitForSelector('progress.bar');
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const region = page.getByRole('region', { name: /曝險優先序/ }).first();
+    await region.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.activeElement.scrollLeft > 0);
+    assert.ok(await region.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+    await page.keyboard.press('Tab');
+    assert.ok(await region.evaluate(el => el.contains(document.activeElement) && el !== document.activeElement));
+    assert.ok(await page.locator('#reset').evaluate(el => el.offsetHeight >= 24 && el.offsetWidth >= 24));
+  }
   for (const theme of ['dark', 'light']) {
     await page.click('#theme-btn');
     assert.equal(await page.getAttribute('html', 'data-theme'), theme);

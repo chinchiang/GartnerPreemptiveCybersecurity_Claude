@@ -74,6 +74,8 @@ python3 skills/claude/api-workflow.py --dry-run
 
 上面兩個指令驗的是專案本身（免金鑰、可重現）。**真實模型輸出**的驗收另用 `scripts/check-acceptance.mjs` 與 `.github/workflows/model-acceptance.yml`（手動觸發），人工判讀的部分記錄在 `docs/evidence/model-acceptance-template.md`；細節見 `docs/guides/deployment.md` 第 4.3 節。
 
+執行 `node tests/browser-capacity.mjs` 可在 Playwright Chromium 離線量測大型合成案例，涵蓋取消、重試、明細分頁及完整下載。詳見[效能與操作驗收紀錄](tests/static-analysis-validation.md)。網頁仍只使用內建合成案例。
+
 實際檢查結果記錄於 `verify-report.md`。`data/` 與 `downloads/` 為建置產物但有進版控，CI 會檢查它們與來源一致；修改 `docs/` 或 `skills/` 後請務必重新 `npm run build` 再提交。
 
 ## 安全邊界

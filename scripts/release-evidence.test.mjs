@@ -86,5 +86,9 @@ test('部署後工作僅讀取建置證據，測試與截圖失敗時仍保留�
   const ci = read('ci');
   for (const field of ['node scripts/ci-unit.mjs', 'path: unit-results.json', '/visual-results.json',
     'node scripts/check-static-site.mjs --file']) assert.ok(ci.includes(field), field);
-  assert.ok(!ci.split('List screenshots')[1].split('run: node scripts/screenshot-diff')[0].includes('continue-on-error'));
+  for (const script of ['scripts/screenshot-diff.mjs', 'tests/visual-review.mjs', 'tests/browser-capacity.mjs']) {
+    const step = ci.split('\n      - name:').find(block => block.includes('run: node ' + script));
+    assert.ok(step, script);
+    assert.doesNotMatch(step, /continue-on-error|\|\| true/);
+  }
 });

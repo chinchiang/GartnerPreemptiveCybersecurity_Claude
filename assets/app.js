@@ -556,7 +556,10 @@
             <p class="small">限授權人員使用。重設會清除本頁試算，無法刪除下載檔與系統剪貼簿。</p>
             <div class="btn-row"><button class="btn small secondary" id="reset">重設</button><button class="btn small secondary" id="dl-json">下載完整 JSON（output-schema 格式）</button><button class="btn small secondary" id="copy-md">複製完整 Markdown</button></div>
           </div>
-          <div id="case-output" aria-live="polite"></div>
+          <div id="case-progress" role="status"></div>
+          <button id="case-cancel" hidden>取消分析</button>
+          <button id="case-retry" hidden>重新分析</button>
+          <div id="case-output"></div>
         </div>
         <aside>
           <div class="card"><strong>輸入資料檔</strong><div class="doc-toc">${['assets.csv', 'vulnerabilities.csv', 'identities.csv', 'misconfigurations.csv', 'controls.json', 'threat-intel.json', 'topology.json', 'exposures.json', 'scope.json'].map(f => `<a href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/examples/synthetic-org/${f}" target="_blank" rel="noopener">${f}</a>`).join('')}</div>
@@ -602,26 +605,80 @@
     }
     $('#paired-weights').addEventListener('change', showStability);
     $('#weights').addEventListener('toggle', showStability);
-    function draw() {
+    const output = $('#case-output'), progress = $('#case-progress');
+    const cancel = $('#case-cancel'), retry = $('#case-retry');
+    const large = [data.assets, data.vulnerabilities, data.topology?.edges].some(list => list?.length >= 200);
+    let generation = 0;
+    function stop(message) {
+      generation++;
+      last = null;
+      output.replaceChildren();
+      output.setAttribute('aria-busy', 'false');
+      progress.classList.remove('sr-only');
+      progress.textContent = message;
+      cancel.hidden = true;
+      retry.hidden = false;
+    }
+    cancel.addEventListener('click', () => {
+      stop('已取消分析，沒有可匯出的結果。');
+      retry.focus();
+    });
+    retry.addEventListener('click', draw);
+    async function draw() {
+      const run = ++generation;
+      const stage = async message => {
+        progress.textContent = message;
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        return generation === run && output.isConnected;
+      };
       discardExports();
       last = null;
       const buttons = $$('#dl-json, #copy-md, #dl-safe, #copy-summary', el);
       buttons.forEach(b => { b.disabled = true; });
-      $('#case-output').replaceChildren();
+      output.replaceChildren();
+      output.setAttribute('aria-busy', 'true');
+      progress.classList.remove('sr-only');
+      showStability();
+      cancel.hidden = !large;
+      if (document.activeElement === retry) (large ? cancel : $('#reset')).focus();
+      retry.hidden = true;
       let R;
       try {
+        if (large && !await stage('1/3 正在分析曝險與路徑…')) return;
         R = window.DEMO.analyze(data, params);
-        if (!R.refused) R.report = window.DEMO.toSchema(R, data, 'demo-engine (website) / skill 1.0.0');
+        if (!R.refused) {
+          if (large && !await stage('2/3 正在複核權重與產生報告…')) return;
+          R.report = window.DEMO.toSchema(R, data, 'demo-engine (website) / skill 1.0.0');
+          if (large && !await stage('3/3 正在顯示分析結果…')) return;
+          renderResults(R);
+          last = R;
+          showStability();
+        }
       } catch (error) {
-        if (error.code !== 'PATH_LIMIT') throw error;
+        if (error?.code !== 'PATH_LIMIT') {
+          stop('分析未完成，請檢查資料或調整設定後重新分析。');
+          return;
+        }
         R = { refused: true, reason: error.message };
       }
-      last = R.refused ? null : R;
-      showStability();
+      output.setAttribute('aria-busy', 'false');
+      progress.classList.add('sr-only');
+      progress.textContent = R.refused ? '' : '分析完成，共 ' + R.findings.length + ' 筆發現。';
+      if (document.activeElement === cancel) $('#reset').focus();
+      cancel.hidden = true;
       buttons.forEach(b => { b.disabled = !!R.refused; });
       if (R.refused) {
         $('#case-output').innerHTML = `<p role="alert" class="callout danger">${esc(R.reason)}</p>`;
-        return;
+      }
+    }
+    function renderResults(R) {
+      // 僅分頁顯示，保留原始索引及完整的試算、匯出資料。
+      const pages = [];
+      function rows(list, label, format) {
+        const size = 50;
+        const html = start => list.slice(start, start + size).map((item, i) => format(item, start + i)).join('');
+        if (list.length > size) pages.push({ label, size, count: list.length, html });
+        return html(0);
       }
       const review = R.report.data_quality.decision_review;
       const inventory = window.DEMO.inventoryView(R.rows.assets, R.params.inventoryCompleteness).basis;
@@ -633,28 +690,55 @@
         <div class="card"><h2 class="card-h">2. 曝險優先序（輸出 O1）</h2>
         <p class="small">分數用於比較處理順序。資料齊備程度只反映輸入缺漏，不能表示事件發生機率或證據真實性。請由資產負責人複核。</p>
         <div class="table-wrap"><table><thead><tr><th>優先序</th><th>資產</th><th>發現</th><th>分數</th><th>可能性</th><th>影響</th><th>資料齊備程度</th><th>判斷依據</th></tr></thead>
-        <tbody>${R.findings.map((f, index) => `<tr><td><span class="score ${f.priority}">${f.priority}</span>${weightNote(R, index)}</td><td>${esc(f.asset.name)}<br><span class="small">${esc(f.asset.type)}${f.asset.internet_exposed ? ' · 對外' : ''}</span></td><td>${esc(f.title)}<br><span class="small">${esc(f.vuln_id)} · CVSS ${f.cvss_base}</span></td><td><strong>${f.score}</strong><progress class="bar" aria-hidden="true" value="${f.score}" max="100"></progress></td><td>${window.DEMO.format1(f.likelihood)}</td><td>${window.DEMO.format1(f.impact)}</td><td>${f.confidence}${f.missing.length ? `<br><span class="small">缺：${f.missing.map(esc).join('、')}</span>` : ''}</td><td class="small">${f.factors.map(esc).join('；')}<details><summary>核對來源與試算</summary>vulnerabilities.csv · ${esc(f.finding_id)}<br>assets.csv · ${esc(f.asset_id)}
+        <tbody>${rows(R.findings, '曝險優先序', (f, index) => `<tr><td><span class="score ${f.priority}">${f.priority}</span>${weightNote(R, index)}</td><td>${esc(f.asset.name)}<br><span class="small">${esc(f.asset.type)}${f.asset.internet_exposed ? ' · 對外' : ''}</span></td><td>${esc(f.title)}<br><span class="small">${esc(f.vuln_id)} · CVSS ${f.cvss_base}</span></td><td><strong>${f.score}</strong><progress class="bar" aria-hidden="true" value="${f.score}" max="100"></progress></td><td>${window.DEMO.format1(f.likelihood)}</td><td>${window.DEMO.format1(f.impact)}</td><td>${f.confidence}${f.missing.length ? `<br><span class="small">缺：${f.missing.map(esc).join('、')}</span>` : ''}</td><td class="small">${f.factors.map(esc).join('；')}<details><summary>核對來源與試算</summary>vulnerabilities.csv · ${esc(f.finding_id)}<br>assets.csv · ${esc(f.asset_id)}
           <br>限制範圍前的可能性 × 影響為 ${f.sensitivity.raw_likelihood} × ${f.sensitivity.raw_impact}（顯示至一位小數）
           <br>利用與情資加分 ${f.sensitivity.signal_sum}，控制減分 ${f.sensitivity.control_credit}
           <br>相關訊號只取最高項 → ${f.sensitivity.strongest_only.score}（${f.sensitivity.strongest_only.priority}）
           <br>保留缺口但不扣控制分 → ${f.sensitivity.without_credit.score}（${f.sensitivity.without_credit.priority}）</details>
           ${[f.sensitivity.strongest_only, f.sensitivity.without_credit].some(s => s.priority !== f.priority) ? '<strong>試算跨級，請複核</strong>' : ''}
-          ${f.score === 0 ? '零分仍有不確定性，請核對控制成效及資料缺漏。' : ''}</td></tr>`).join('')}</tbody></table></div>
+          ${f.score === 0 ? '零分仍有不確定性，請核對控制成效及資料缺漏。' : ''}</td></tr>`)}</tbody></table></div>
         <p class="small">門檻（分數）：P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}（風險胃納：${{ strict: '嚴格', balanced: '平衡', tolerant: '寬鬆' }[R.params.riskAppetite]}）</p></div>
         <div class="card"><h2 class="card-h">3. 攻擊路徑假設（輸出 O2）</h2>
-        ${R.hypotheses.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>路徑（入口 → 目標）</th><th>跳數</th><th>可行性（0–10）</th><th>假設依據</th><th>控制覆蓋（阻斷成效待查）</th><th>狀態</th></tr></thead><tbody>${R.hypotheses.map((h, i) => `<tr><td>${esc(h.id)}</td><td>internet → ${h.nodes.map(assetName(R)).map(esc).join(' → ')}</td><td>${h.hops}</td><td><strong>${h.feasibility}</strong><progress class="bar" aria-hidden="true" value="${h.feasibility * 10}" max="100"></progress></td><td class="small">${h.edges.map(e => esc(e.via)).join(' → ')}<details><summary>核對拓樸與必要條件</summary>topology.json · internet → ${h.nodes.map(esc).join(' → ')}（待驗證）<br>${h.conditions.map(esc).join('<br>')}</details></td><td class="small">${h.coverage.map(esc).join('<br>') || '無覆蓋紀錄'}</td><td><span class="pill">${esc(h.status)}</span><br>${esc(R.report.attack_path_hypotheses.items[i].period_review)}</td></tr>`).join('')}</tbody></table></div>` : R.params.inputs.topology ? '<p>已提供拓樸，授權範圍與跳數限制內未找到符合條件的路徑。仍須確認資料是否完整。</p>' : '<p>未提供拓樸資料，無法產生攻擊路徑假設（改為僅依單一資產曝險排序）。</p>'}
+        ${R.hypotheses.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>路徑（入口 → 目標）</th><th>跳數</th><th>可行性（0–10）</th><th>假設依據</th><th>控制覆蓋（阻斷成效待查）</th><th>狀態</th></tr></thead><tbody>${rows(R.hypotheses, '攻擊路徑假設', (h, i) => `<tr><td>${esc(h.id)}</td><td>internet → ${h.nodes.map(assetName(R)).map(esc).join(' → ')}</td><td>${h.hops}</td><td><strong>${h.feasibility}</strong><progress class="bar" aria-hidden="true" value="${h.feasibility * 10}" max="100"></progress></td><td class="small">${h.edges.map(e => esc(e.via)).join(' → ')}<details><summary>核對拓樸與必要條件</summary>topology.json · internet → ${h.nodes.map(esc).join(' → ')}（待驗證）<br>${h.conditions.map(esc).join('<br>')}</details></td><td class="small">${h.coverage.map(esc).join('<br>') || '無覆蓋紀錄'}</td><td><span class="pill">${esc(h.status)}</span><br>${esc(R.report.attack_path_hypotheses.items[i].period_review)}</td></tr>`)}</tbody></table></div>` : R.params.inputs.topology ? '<p>已提供拓樸，授權範圍與跳數限制內未找到符合條件的路徑。仍須確認資料是否完整。</p>' : '<p>未提供拓樸資料，無法產生攻擊路徑假設（改為僅依單一資產曝險排序）。</p>'}
         <p class="small">「假設」表示依據拓樸與弱點推論的可能路徑，<strong>未經驗證</strong>；驗證需授權的安全測試。</p></div>
         <div class="card"><h2 class="card-h">4. 改善建議（輸出 O3）</h2>
-        <div class="table-wrap"><table><thead><tr><th>優先</th><th>資產</th><th>行動</th><th>負責</th><th>工作量</th><th>驗證方式</th><th>核准</th></tr></thead><tbody>${R.recs.map(r => `<tr><td><span class="score ${r.priority}">${r.priority}</span></td><td>${esc(r.asset)}<br>${esc(r.finding_id)}</td><td>${esc(r.plan.kind)} · ${esc(r.action)}
-          <details><summary>變更與追蹤</summary>${esc(r.plan.impact)}<br>${esc(r.plan.dependency)}<br>補償措施建議：${esc(r.plan.compensation)}<br>殘餘風險：${esc(r.plan.residual)}</details></td><td>${esc(r.owner)}</td><td>${esc(r.effort)}</td><td class="small">${esc(r.verify)}</td><td class="small">${esc(r.approval)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>優先</th><th>資產</th><th>行動</th><th>負責</th><th>工作量</th><th>驗證方式</th><th>核准</th></tr></thead><tbody>${rows(R.recs, '改善建議', r => `<tr><td><span class="score ${r.priority}">${r.priority}</span></td><td>${esc(r.asset)}<br>${esc(r.finding_id)}</td><td>${esc(r.plan.kind)} · ${esc(r.action)}
+          <details><summary>變更與追蹤</summary>${esc(r.plan.impact)}<br>${esc(r.plan.dependency)}<br>補償措施建議：${esc(r.plan.compensation)}<br>殘餘風險：${esc(r.plan.residual)}</details></td><td>${esc(r.owner)}</td><td>${esc(r.effort)}</td><td class="small">${esc(r.verify)}</td><td class="small">${esc(r.approval)}</td></tr>`)}</tbody></table></div>
         ${R.compensating.length ? `<h3>補償控制缺口</h3><ul>${R.compensating.map(c => `<li><strong>${esc(c.control)}</strong>：缺口 ${esc(c.gaps)}${c.note ? `（${esc(c.note)}）` : ''}</li>`).join('')}</ul>` : ''}</div>
         ${comparisonPanel(R)}
         <div class="card"><h2 class="card-h">5. 安全驗證計畫（輸出 O4，僅為提案）</h2>
-        <div class="table-wrap"><table><thead><tr><th>#</th><th>待驗證假設</th><th>方法</th><th>授權狀態</th><th>範圍排除</th><th>成功準則</th></tr></thead><tbody>${R.validation.map(v => `<tr><td>${v.id}</td><td>${esc(v.hypothesis)}</td><td>${esc(v.method)}</td><td>${esc(v.requires)}</td><td class="small">${v.scope_exclusions.map(esc).join('；') || '—'}</td><td>${esc(v.success)}</td></tr>`).join('') || '<tr><td colspan="6">無攻擊路徑假設，無驗證計畫。</td></tr>'}</tbody></table></div></div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>待驗證假設</th><th>方法</th><th>授權狀態</th><th>範圍排除</th><th>成功準則</th></tr></thead><tbody>${rows(R.validation, '安全驗證計畫', v => `<tr><td>${v.id}</td><td>${esc(v.hypothesis)}</td><td>${esc(v.method)}</td><td>${esc(v.requires)}</td><td class="small">${v.scope_exclusions.map(esc).join('；') || '—'}</td><td>${esc(v.success)}</td></tr>`) || '<tr><td colspan="6">無攻擊路徑假設，無驗證計畫。</td></tr>'}</tbody></table></div></div>
         <div class="card"><h2 class="card-h">6. 人工審查點（必經）</h2><ol class="steps">${R.reviewPoints.map(p => `<li><strong>${esc(p.stage)}</strong>（${esc(p.who)}）：${esc(p.what)}</li>`).join('')}</ol></div>
         <div class="card"><h2 class="card-h">7. 管理摘要（輸出 O5）</h2>${md(R.summary.header)}<p>${esc(R.report.executive_summary.decision_note)}</p>${md(R.summary.text)}<p class="small">${R.summary.masked ? '摘要以本次清冊的流水號代替資產識別資訊。完整技術報告仍含原始資料，分享前請另行檢查。' : ''}正文 ${R.summary.length} 字（規格：≤ 300 字；對象列不計）。</p></div>
         <div class="card"><h2 class="card-h">8. 追蹤指標（輸出 O6）</h2><div class="table-wrap"><table><thead><tr><th>指標</th><th>目前值</th><th>示範目標</th><th>本機判定</th></tr></thead><tbody>${R.metrics.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.value)}</td><td>${esc(m.target)}</td><td>${esc(m.status)}</td></tr>`).join('')}</tbody></table></div>
         <h3>後續追蹤（示範時間軸）</h3><div class="timeline">${[['T+0', '產出初版優先序與假設；提交人工審查'], ['T+2 天', '系統擁有者確認 P1 排序；CISO 決定是否授權外部驗證'], ['T+7 天', '對外曝露 P1 完成修補或緩解；重新執行分析比較差異'], ['T+14 天', '完成授權驗證；更新攻擊路徑狀態（已阻斷／仍可行）'], ['每週', '追蹤指標更新；範圍與資料品質再確認']].map(([t, d]) => `<div class="ev"><strong>${t}</strong> ${d}</div>`).join('')}</div></div>`;
+      const tables = $$('.table-wrap', output);
+      for (const wrap of tables) {
+        wrap.tabIndex = 0;
+        wrap.setAttribute('role', 'region');
+        wrap.setAttribute('aria-label', wrap.closest('.card').querySelector('h2').textContent);
+      }
+      for (const { label, size, count, html } of pages) {
+        const wrap = tables.find(t => t.getAttribute('aria-label').includes(label));
+        const controls = document.createElement('div');
+        controls.className = 'btn-row';
+        controls.innerHTML = `<button class="btn small" aria-label="${label}上一頁">上一頁</button>
+          <span role="status"></span><button class="btn small" aria-label="${label}下一頁">下一頁</button>`;
+        const [prev, next] = $$('button', controls);
+        let start = 0;
+        function move(delta) {
+          start += delta;
+          if (delta) $('tbody', wrap).innerHTML = html(start);
+          prev.disabled = start === 0;
+          next.disabled = start + size >= count;
+          $('span', controls).textContent = `${label}第 ${start + 1} 至 ${Math.min(start + size, count)} 筆，共 ${count} 筆`;
+          if (delta && (prev.disabled || next.disabled)) (prev.disabled ? next : prev).focus();
+        }
+        prev.onclick = () => move(-size);
+        next.onclick = () => move(size);
+        wrap.before(controls);
+        move(0);
+      }
       bindComparison(R, el);
     }
     function reportMd(R) {
