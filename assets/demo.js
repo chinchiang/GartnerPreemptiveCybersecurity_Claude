@@ -138,6 +138,9 @@
     };
   }
 
+  // 不依作業系統語系。同分仍並列，次排序只固定呈現順序。
+  const compareId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
   function scoring(data, params = DEFAULTS) {
     const P = { ...DEFAULTS, ...params, inputs: { ...DEFAULTS.inputs, ...(params.inputs || {}) }, weights: { ...DEFAULTS.weights, ...(params.weights || {}) } };
     const th = RULES.thresholds[P.riskAppetite] || RULES.thresholds.balanced;
@@ -288,7 +291,7 @@
       return f;
     });
     for (const f of findings) f.priority = tier(f.score, th);
-    findings.sort((a, b) => b.score - a.score);
+    findings.sort((a, b) => b.score - a.score || compareId(String(a.finding_id), String(b.finding_id)));
     return { P, th, rows, assets, assetList, hidden, outOfScope, excludedByList, edges, edgeConflict, excludedEdges, findings };
   }
 
@@ -374,7 +377,11 @@
     const activeOK = auth.active_testing_authorized === true;
     const externalOK = auth.external_scanning_authorized === true;
     const maskIds = !(scope.reporting && scope.reporting.mask_identifiers === false); // 預設遮罩（input-schema：mask_identifiers 預設 true）
-    const display = (id) => { const a = assets.get(id); if (!a) return id; return maskIds ? `${a.type}（${a.asset_id}）` : a.name; };
+    // 原始代碼、類型與標題都可能包含識別資訊。只用本次清冊的流水號。
+    const aliases = new Map([...assets.keys()].sort().map((id, i) => [id, '資產' + (i + 1)]));
+    const display = id => maskIds ? aliases.get(id) : assets.get(id)?.name;
+    const roles = new Set(['CISO', 'CIO', 'CEO', 'Reviewer', 'IT 主管', '廠務主管', '資安主管', '董事會', '管理層']);
+    const audience = maskIds ? [...new Set(scope.reporting.audience.map(role => roles.has(role) ? role : '管理層'))] : scope.reporting.audience;
 
     // S4 攻擊路徑：從 internet 出發，沿 S3 用的同一組邊到 crown jewels（簡單 DFS，跳數上限見 F.maxHops）。
     // 限制搜尋工作量與結果數，超過任一上限就停止整份報告。分數表不經過這裡。
@@ -412,7 +419,8 @@
       const target = nodes[nodes.length - 1];
       const { coverage, conditions } = pathAnnotations(nodes, p, assets, rows, P.inputs);
       return { nodes, edges: p, entry, target, hops, feasibility, targetName: assets.get(target)?.name, entryName: assets.get(entry)?.name, blockingControls: [], coverage, conditions, status: 'hypothesis' };
-    }).sort((a, b) => b.feasibility - a.feasibility);
+    }).sort((a, b) => b.feasibility - a.feasibility || a.hops - b.hops ||
+      compareId(JSON.stringify(a.nodes), JSON.stringify(b.nodes)));
     hypotheses.forEach((h, i) => { h.id = `H${i + 1}`; });
 
     // S5 改善建議（規則對映）
@@ -509,23 +517,22 @@
     const p1List = findings.filter(f => f.priority === 'P1');
     const ext = p1List.filter(f => f.asset.internet_exposed);
     const top = hypotheses[0];
-    const decisions = hidden.length && hidden.length === rows.assets.length
-      ? ['補齊授權清冊後重新分析，目前無法判斷風險'] : [
-      `核准 P1（${p1List.length} 項）修補排程與補償控制`,
-      validation.length && validation.every(v => v.authorized) ? `依既有書面授權執行驗證計畫 ${validation.map(v => v.id).join('、')}` : '決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）',
-      ...(missingSummary.length ? ['補齊缺漏資料後重跑分析'] : [])
-    ];
+    const decisions = managementDecisions(totals, validation.length, authorized, missingSummary.length,
+      P.inputs.topology && data.topology);
+    const tied = ext.filter(f => f.score === ext[0].score).length;
     // 摘要正文限 300 字（含標點）；對象、日期、資料齊備程度放在 header，不計入
     const shortTitle = (t) => String(t).replace(/\s*\(synthetic\)\s*/i, '').slice(0, 40);
-    const limitNote = missingSummary.length ? missingSummary.map(m => m.replace(/（.*?）/g, '')).join('；').slice(0, 80) : '無重大資料缺漏';
+    const limitNote = missingSummary.length ? summaryLimits(missingSummary).map(m => m.replace(/（.*?）/g, '')).join('；').slice(0, 80) : '無重大資料缺漏';
     const qualityLabel = findings.length ? `${findings.filter(f => f.confidence === '高').length}/${findings.length} 項為高` : '無發現可供計算';
-    const summaryHeader = `**對象：** ${scope.reporting.audience.join('、')}｜**日期：** ${scope.analysis_date}｜**資料齊備程度：** ${qualityLabel}${maskIds ? '｜識別資訊已遮罩' : ''}`;
+    const summaryHeader = `**對象：** ${audience.join('、')}｜**日期：** ${scope.analysis_date}｜**資料齊備程度：** ${qualityLabel}${maskIds ? '｜識別資訊已遮罩' : ''}`;
     // 超過上限時逐級精簡（#149），不截斷整段：決策請求與「所有路徑為假設」每一級都保留，完整缺漏清單在 data_quality。
     // 0 完整版；1 最急迫只寫資產；2 路徑只寫入口與目標；3 限制只寫缺漏項數；4 路徑改指向攻擊路徑假設章節
     const SUMMARY_MAX = 300;
-    const pathNode = (n) => (maskIds ? n : display(n));
+    const pathNode = display;
     const composeSummary = (level) => {
-      const urgent = ext.length ? `；最急迫：${display(ext[0].asset_id)}${level >= 1 ? '' : ` 之 ${shortTitle(ext[0].title)}`}` : '';
+      const urgent = !ext.length || level >= 4 ? ''
+        : tied > 1 ? `；對外 P1 最高分並列 ${tied} 項`
+        : `；對外 P1 最高分：${display(ext[0].asset_id)}${maskIds || level >= 1 ? '' : ' 之 ' + shortTitle(ext[0].title)}`;
       const path = !top ? (P.inputs.topology && data.topology ? '已提供拓樸，授權範圍與跳數限制內未找到符合條件的路徑。' : '未提供拓樸，本週無路徑假設。')
         : level >= 4 ? `${top.hops} 跳，可行性 ${top.feasibility}/10，未驗證，詳見攻擊路徑假設。`
         : level >= 2 ? `internet → ${(top.nodes.length > 2 ? [top.nodes[0], '…', top.target] : top.nodes).map(n => (n === '…' ? n : pathNode(n))).join(' → ')}（${top.hops} 跳，可行性 ${top.feasibility}/10，未驗證）。`
@@ -538,7 +545,7 @@
     };
     let summaryLevel = 0, summaryText = composeSummary(0);
     while ([...summaryText].length > SUMMARY_MAX && summaryLevel < 4) summaryText = composeSummary(++summaryLevel);
-    const summary = { audience: scope.reporting.audience, header: summaryHeader, text: summaryText, decisions, masked: maskIds, length: [...summaryText].length, compaction: summaryLevel };
+    const summary = { audience, header: summaryHeader, text: summaryText, decisions, masked: maskIds, length: [...summaryText].length, compaction: summaryLevel };
 
     return { params: P, rows, findings, hypotheses, recs, compensating, validation, metrics, reviewPoints, missingSummary, hidden, outOfScope, excludedByList, thresholds: th, summary, authorization: { active: activeOK, external: externalOK } };
   }
@@ -617,6 +624,24 @@
     }
   }
 
+  // 保留本機稽核明細，管理摘要與對外報告只顯示排除類別。
+  function summaryLimits(labels) {
+    return labels.map(label => label.replace(/^(範圍外資產已排除|依排除清單排除)：[\s\S]*$/, '$1'));
+  }
+
+  function managementDecisions(counts, plans, authorized, missing, topology) {
+    if (!counts.assets) return ['補齊授權清冊後重新分析，目前無法判斷風險'];
+    const decisions = [counts.P1 ? `核准 P1（${counts.P1} 項）修補排程與補償控制`
+      : counts.P2 ? '指定 P2 改善負責人與完成期限'
+      : counts.findings ? '持續監控並定期複核剩餘風險'
+      : '確認資料涵蓋程度與下次檢視時間，無發現不代表零風險'];
+    if (plans) decisions.push(authorized ? '依既有書面授權範圍執行驗證計畫'
+      : '決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）');
+    if (!topology) decisions.push('補齊拓樸與缺漏資料後重跑分析');
+    else if (missing) decisions.push('核對資料限制並補證後重跑分析');
+    return decisions;
+  }
+
   function reportCounts(assets, findings, paths, recommendations) {
     const ids = findings.map(f => typeof f.vuln_id === 'string' ? f.vuln_id.trim() : '');
     const missing = ids.filter(id => !id).length;
@@ -634,7 +659,7 @@
 
   function toSchema(R, data, generatedBy = 'demo-engine (assets/demo.js) / skill 1.0.0') {
     const scope = data.scope || {};
-    const missing = R.missingSummary || [];
+    const missing = summaryLimits(R.missingSummary || []);
     const conf = (R.findings.length && R.findings.every(f => f.confidence === '高')) ? '高' : R.findings.some(f => f.confidence === '低') ? '低' : R.findings.length ? '中' : '低';
     const block = (basis, requires = true) => ({ confidence: conf, basis, missing_inputs: missing, requires_human: requires });
     const nameOf = (id) => R.rows.assets.find(a => a.asset_id === id)?.name || id;

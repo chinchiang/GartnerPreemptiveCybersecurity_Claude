@@ -770,43 +770,6 @@
       {
         "id": "H6",
         "entry": "vpn-gw-01",
-        "target": "mes-srv-01",
-        "entry_id": "A01",
-        "target_id": "A07",
-        "nodes": [
-          "internet",
-          "vpn-gw-01",
-          "jump-host-01",
-          "mes-srv-01"
-        ],
-        "node_ids": [
-          "A01",
-          "A09",
-          "A07"
-        ],
-        "edges": [
-          "internet → vpn-gw-01（VPN 443/tcp；exposed）",
-          "vpn-gw-01 → jump-host-01（RDP 3389 無 MFA；network）",
-          "jump-host-01 → mes-srv-01（跳板機可達 OT-DMZ；network）"
-        ],
-        "feasibility": 3.8,
-        "blocking_controls": [],
-        "control_coverage": [
-          "EDR（A09）VPN/郵件閘道與 OT 主機無 EDR",
-          "MFA（A09）VPN 群組 12% 未啟用；OT 共用帳號無 MFA",
-          "Central logging / SIEM（A01、A09）成效待查",
-          "Patch SLA（A09）網路設備與 OT 由不同團隊負責，無 SLA"
-        ],
-        "prerequisites": [
-          "internet → A01（exposed）：確認服務確實對外且版本受影響",
-          "A01 → A09（network）：核對路由、防火牆規則與目的服務",
-          "A09 → A07（network）：核對路由、防火牆規則與目的服務"
-        ],
-        "status": "hypothesis"
-      },
-      {
-        "id": "H7",
-        "entry": "vpn-gw-01",
         "target": "erp-db-01",
         "entry_id": "A01",
         "target_id": "A06",
@@ -839,6 +802,43 @@
           "internet → A01（exposed）：確認服務確實對外且版本受影響",
           "A01 → A09（network）：核對路由、防火牆規則與目的服務",
           "A09 → A06（network）：核對路由、防火牆規則與目的服務"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "id": "H7",
+        "entry": "vpn-gw-01",
+        "target": "mes-srv-01",
+        "entry_id": "A01",
+        "target_id": "A07",
+        "nodes": [
+          "internet",
+          "vpn-gw-01",
+          "jump-host-01",
+          "mes-srv-01"
+        ],
+        "node_ids": [
+          "A01",
+          "A09",
+          "A07"
+        ],
+        "edges": [
+          "internet → vpn-gw-01（VPN 443/tcp；exposed）",
+          "vpn-gw-01 → jump-host-01（RDP 3389 無 MFA；network）",
+          "jump-host-01 → mes-srv-01（跳板機可達 OT-DMZ；network）"
+        ],
+        "feasibility": 3.8,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A09）VPN/郵件閘道與 OT 主機無 EDR",
+          "MFA（A09）VPN 群組 12% 未啟用；OT 共用帳號無 MFA",
+          "Central logging / SIEM（A01、A09）成效待查",
+          "Patch SLA（A09）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A09（network）：核對路由、防火牆規則與目的服務",
+          "A09 → A07（network）：核對路由、防火牆規則與目的服務"
         ],
         "status": "hypothesis"
       },
@@ -1159,7 +1159,7 @@
       "P3": 3,
       "P4": 3
     },
-    "text": "1. 現況：14 項發現，14 種弱點，12 筆資產中有 12 筆受影響資產，5 項 P1（4 項對外曝露）；最急迫：VPN Gateway（A01） 之 VPN appliance pre-auth RCE。\n2. 最可能路徑：internet → A01 → A04 → A06（可行性 6.4/10，未驗證），待查身分與網段控制成效。\n3. 決策請求：（1）核准 P1（5 項）修補排程與補償控制；（2）決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）。\n4. 限制：無重大資料缺漏；所有路徑為假設，模型未驗證實際曝險。",
+    "text": "1. 現況：14 項發現，14 種弱點，12 筆資產中有 12 筆受影響資產，5 項 P1（4 項對外曝露）；對外 P1 最高分：資產1。\n2. 最可能路徑：internet → 資產1 → 資產4 → 資產6（可行性 6.4/10，未驗證），待查身分與網段控制成效。\n3. 決策請求：（1）核准 P1（5 項）修補排程與補償控制；（2）決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）。\n4. 限制：無重大資料缺漏；所有路徑為假設，模型未驗證實際曝險。",
     "decisions_requested": [
       "核准 P1（5 項）修補排程與補償控制",
       "決定是否授權主動驗證與外部掃描（排除 OT；兩者都授權才可執行）"

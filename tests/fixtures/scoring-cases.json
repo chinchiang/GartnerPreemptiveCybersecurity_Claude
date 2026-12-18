@@ -667,10 +667,10 @@
         {"finding_id":"F3","likelihood":7.6,"impact":6.2,"score":47.1,"priority":"P2","factors":["對外曝露","身分弱點 ×3","設定偏差 ×3","控制缺口：G1、G2、G3、G4"]},
         {"finding_id":"F4","likelihood":6.8,"impact":2.8,"score":19,"priority":"P4","factors":["對外曝露","模擬 EPSS 1","身分弱點 ×1"]},
         {"finding_id":"F2","likelihood":0.57,"impact":10,"score":5.7,"priority":"P4","factors":["既有控制：EDR","crown jewel"]},
-        {"finding_id":"F_null","likelihood":0.75,"impact":2.4,"score":1.8,"priority":"P4","factors":[]},
         {"finding_id":"F_None","likelihood":0.75,"impact":2.4,"score":1.8,"priority":"P4","factors":[]},
-        {"finding_id":"F_true","likelihood":0.75,"impact":2.4,"score":1.8,"priority":"P4","factors":[]},
-        {"finding_id":"F_True","likelihood":0.75,"impact":2.4,"score":1.8,"priority":"P4","factors":[]}
+        {"finding_id":"F_True","likelihood":0.75,"impact":2.4,"score":1.8,"priority":"P4","factors":[]},
+        {"finding_id":"F_null","likelihood":0.75,"impact":2.4,"score":1.8,"priority":"P4","factors":[]},
+        {"finding_id":"F_true","likelihood":0.75,"impact":2.4,"score":1.8,"priority":"P4","factors":[]}
       ]
     }
   ]
