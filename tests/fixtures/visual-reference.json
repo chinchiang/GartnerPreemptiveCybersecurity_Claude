@@ -4,6 +4,20 @@
     "50222732066",
     "50222761132"
   ],
+  "pairedVariant": {
+    "commit": "950678111bd556190d53947c4c33a286d8fbfb4a",
+    "runs": ["50225689326", "50225693614"],
+    "files": {
+      "sources.png": [
+        "12092ed8c44e0cdd1529240270aa3e6ca48528b1d3f64b16e0cbdfc9a97012e2",
+        "12092ed8c44e0cdd1529240270aa3e6ca48528b1d3f64b16e0cbdfc9a97012e2"
+      ],
+      "deploy.png": [
+        "af08e10791ccc78450ec5c18a6c5a2e43a1757b87f9bcffe587475547400a71c",
+        "af08e10791ccc78450ec5c18a6c5a2e43a1757b87f9bcffe587475547400a71c"
+      ]
+    }
+  },
   "files": {
     "case-interactive.png": [
       "56c26cdc551060bcd5196168e5547961287d99089358701ed6dd794a9b0af4a0",

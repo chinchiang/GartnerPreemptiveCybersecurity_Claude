@@ -11,7 +11,7 @@ import { checkScreenshots } from '../tests/visual-gate.mjs';
 test('正式截圖須符合兩次基準，偽造紀錄、更圖、單次符合或缺圖都應攔下', () => {
   const png = Buffer.alloc(24);
   const hash = createHash('sha256').update(png).digest('hex');
-  const names = Array.from({length:13}, (_, i) => 'test-' + i + '.png');
+  const names = ['sources.png', 'deploy.png', ...Array.from({length:11}, (_, i) => 'test-' + i + '.png')];
   const images = new Map(names.map(name => [name, png]));
   const records = {files:names.map(name => ({name, current:hash}))};
   const baseline = {files:Object.fromEntries(names.map(name => [name, [hash, hash]]))};
@@ -23,6 +23,17 @@ test('正式截圖須符合兩次基準，偽造紀錄、更圖、單次符合�
   const updated = createHash('sha256').update(other).digest('hex');
   records.files[0].current = updated;
   assert.throws(check, /正式基準/);
+  baseline.pairedVariant = {commit:'a'.repeat(40), runs:['1','2'],
+    files:{'sources.png':[updated, updated], 'deploy.png':[updated, updated]}};
+  assert.throws(check, /正式基準/);
+  images.set(names[1], other);
+  records.files[1].current = updated;
+  check();
+  baseline.pairedVariant.files['deploy.png'][1] = hash;
+  assert.throws(check, /正式基準/);
+  delete baseline.pairedVariant;
+  images.set(names[1], png);
+  records.files[1].current = hash;
   baseline.files[names[0]][0] = updated;
   assert.throws(check, /正式基準/);
   baseline.files[names[0]][1] = updated;

@@ -58,6 +58,8 @@ curl -fsSLO "https://nodejs.org/dist/latest-v22.x/$f" && grep " $f\$" SHASUMS256
 
 ### 截圖交叉比對
 
+PR #365 的推送及 PR 工作均重現 PR #360 已記錄的來源與部署畫面組合（各 1280 × 900）。兩頁程式未變，本機與 PR #364 逐圖相同。僅允許兩張同時符合這組經兩次核對的完整雜湊，單張混搭或未知版本仍須擋下。每張 screenshots 註記的 reference 表示實際採用的基準提交。
+
 CI 的 browser 工作先以 `scripts/screenshot-diff.mjs --annotate` 保留與已提交 PNG 的像素差異、尺寸、摘要與工作註記，避免重複警告。接著由 `tests/visual-review.mjs` 核對 13 張實際 PNG、visual-results.json 和 tests/fixtures/visual-reference.json。每張圖的 SHA-256 都須與基準兩次紀錄相符，增減、換圖或紀錄不符都會失敗。失敗仍會上傳本次產物。
 
 更新基準前，先確認同一提交的推送及 PR 兩次 CI 工作註記中 screenshots 均一致，下載差異圖複核。若無法下載，須以相同本機環境比較前後版本畫面、核對遠端雜湊與尺寸，仍無法判斷的差異保留待查。記錄實際提交、兩次執行編號與逐圖雜湊，另行提交後重跑。不得自動採納新雜湊或關閉檢查。下列舊版雜訊紀錄供調查用，不直接放行。
