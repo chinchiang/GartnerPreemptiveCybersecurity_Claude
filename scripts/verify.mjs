@@ -318,7 +318,10 @@ const SCENARIOS = [
     const summaryPart = markdown.split('## 曝險優先序')[0];
     const card = await page.locator('#case-output .card').filter({ hasText: '7. 管理摘要' }).innerText();
     ok('管理摘要：網頁、JSON 與 Markdown 均遮罩標題和對象，技術明細保留授權資料',
-      markdown.includes('SYN-PRIVATE') && summaryPart.includes(checked.executive_summary.text) &&
+      card.includes(checked.executive_summary.decision_note) && summaryPart.includes(checked.executive_summary.decision_note) &&
+      checked.data_quality.decision_review.weight_trials === 12 &&
+      checked.attack_path_hypotheses.items.some(p => p.period_review === '期間不全，待補證') &&
+      markdown.includes('期間不全，待補證') && markdown.includes('SYN-PRIVATE') && summaryPart.includes(checked.executive_summary.text) &&
       card.includes('識別資訊已遮罩') && !/SYN-PRIVATE|192\.0\.2|vpn-gw-01/.test(
         card + summaryPart + JSON.stringify(checked.executive_summary)));
     ok('原始清冊排除資產後不顯示備份缺口', checked.data_quality.out_of_scope_excluded.includes('A10') &&

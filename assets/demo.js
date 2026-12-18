@@ -141,7 +141,7 @@
   // 不依作業系統語系。同分仍並列，次排序只固定呈現順序。
   const compareId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
-  function scoring(data, params = DEFAULTS) {
+  function scoring(data, params = DEFAULTS, effects = new Map()) {
     const P = { ...DEFAULTS, ...params, inputs: { ...DEFAULTS.inputs, ...(params.inputs || {}) }, weights: { ...DEFAULTS.weights, ...(params.weights || {}) } };
     const th = RULES.thresholds[P.riskAppetite] || RULES.thresholds.balanced;
 
@@ -178,7 +178,6 @@
     const controlRows = rows.controls.controls;
     const identityRows = rows.identities, misconfigRows = rows.misconfigurations;
     const assetList = (v) => Array.isArray(v) ? v : []; // coverage_assets、gaps 不是陣列時當成空的，不做子字串比對
-    const effects = new Map();
     const identityIssues = (id) => P.inputs.identities ? identityRows.filter(i => GATE.linkedAssets(i).includes(id) && (i.mfa_enabled === false || i.mfa_enabled === 'partial' || Number(i.last_login_days) > RULES.identityIssue.staleLoginDays)) : [];
     // 形狀不對的情資當成沒有命中（#237）：Python 核心的 score_findings 照同一條規則，由共用案例守住
     // （actors 已是資料列，exploits_vuln_ids 不是陣列的這一筆不計）
@@ -240,16 +239,18 @@
         f.missing.push('EPSS/KEV（改用 CVSS 近似）');
       }
       // 3. 身分弱點（MFA 未啟用／部分啟用，或超過 RULES.identityIssue.staleLoginDays 天未登入）
-      const idIss = identityIssues(v.asset_id);
+      if (!effects.has(v.asset_id)) effects.set(v.asset_id, {
+        idIss: identityIssues(v.asset_id), mc: misconfigs(v.asset_id),
+        controls: controlEffects(P.inputs.controls ? controlRows : [], v.asset_id)
+      });
+      const { idIss, mc, controls } = effects.get(v.asset_id);
       if (idIss.length) { likelihood += Math.min(L.identity.cap, idIss.length) * P.weights.identity; f.factors.push(`身分弱點 ×${idIss.length}`); }
       if (!P.inputs.identities) f.missing.push('身分與權限資料');
       // 4. 設定偏差
-      const mc = misconfigs(v.asset_id);
       if (mc.length) { likelihood += Math.min(L.misconfig.cap, mc.length * L.misconfig.perItem) * P.weights.control; f.factors.push(`設定偏差 ×${mc.length}`); }
       if (!P.inputs.misconfig) f.missing.push('設定基準資料');
       // 5. 既有控制（降低）與缺口（提高）
-      if (!effects.has(v.asset_id)) effects.set(v.asset_id, controlEffects(P.inputs.controls ? controlRows : [], v.asset_id));
-      const { credit: ctl, gaps, conflicts } = effects.get(v.asset_id);
+      const { credit: ctl, gaps, conflicts } = controls;
       if (conflicts.length) f.factors.push('控制涵蓋與缺口衝突，僅計缺口：' + conflicts.join('、'));
       const credit = Math.min(L.controls.cap, ctl.length * L.controls.perItem) * P.weights.control;
       if (ctl.length) { likelihood -= credit; f.factors.push(`既有控制：${ctl.join('、')}`); }
@@ -557,7 +558,7 @@
     const tied = ext.filter(f => f.score === ext[0].score).length;
     // 摘要正文限 300 字（含標點）；對象、日期、資料齊備程度放在 header，不計入
     const shortTitle = (t) => String(t).replace(/\s*\(synthetic\)\s*/i, '').slice(0, 40);
-    const limitNote = missingSummary.length ? summaryLimits(missingSummary).map(m => m.replace(/（.*?）/g, '')).join('；').slice(0, 80) : '無重大資料缺漏';
+    const limitNote = missingSummary.length ? summaryLimits(missingSummary).map(m => m.replace(/（.*?）/g, '')).join('；').slice(0, 80) : '仍須核對資料時效';
     const qualityLabel = findings.length ? `${findings.filter(f => f.confidence === '高').length}/${findings.length} 項為高` : '無發現可供計算';
     const summaryHeader = `**對象：** ${audience.join('、')}｜**日期：** ${scope.analysis_date}｜**資料齊備程度：** ${qualityLabel}${maskIds ? '｜識別資訊已遮罩' : ''}`;
     // 超過上限時逐級精簡（#149），不截斷整段：決策請求與「所有路徑為假設」每一級都保留，完整缺漏清單在 data_quality。
@@ -572,7 +573,7 @@
         : level >= 4 ? `${top.hops} 跳，可行性 ${top.feasibility}/10，未驗證，詳見攻擊路徑假設。`
         : level >= 2 ? `internet → ${(top.nodes.length > 2 ? [top.nodes[0], '…', top.target] : top.nodes).map(n => (n === '…' ? n : pathNode(n))).join(' → ')}（${top.hops} 跳，可行性 ${top.feasibility}/10，未驗證）。`
         : `internet → ${top.nodes.map(pathNode).join(' → ')}（可行性 ${top.feasibility}/10，未驗證），待查身分與網段控制成效。`;
-      const limit = level >= 3 ? (missingSummary.length ? `資料缺漏 ${missingSummary.length} 項，詳見資料品質` : '無重大資料缺漏') : limitNote;
+      const limit = level >= 3 ? (missingSummary.length ? `資料缺漏 ${missingSummary.length} 項，詳見資料品質` : '仍須核對資料時效') : limitNote;
       return `1. 現況：${countLine(totals)}，${p1List.length} 項 P1（${ext.length} 項對外曝露）${urgent}。
 2. 最可能路徑：${path}
 3. 決策請求：${decisions.map((d, i) => `（${i + 1}）${d}`).join('；')}。
@@ -582,7 +583,8 @@
     while ([...summaryText].length > SUMMARY_MAX && summaryLevel < 4) summaryText = composeSummary(++summaryLevel);
     const summary = { audience, header: summaryHeader, text: summaryText, decisions, masked: maskIds, length: [...summaryText].length, compaction: summaryLevel };
 
-    return { params: P, rows, findings, hypotheses, recs, compensating, validation, metrics, reviewPoints, missingSummary, hidden, outOfScope, excludedByList, thresholds: th, summary, authorization: { active: activeOK, external: externalOK } };
+    return { edgeReview: { inactive: S.inactiveEdges, unsupported: S.excludedEdges, conflict: S.edgeConflict },
+      params: P, rows, findings, hypotheses, recs, compensating, validation, metrics, reviewPoints, missingSummary, hidden, outOfScope, excludedByList, thresholds: th, summary, authorization: { active: activeOK, external: externalOK } };
   }
 
   // 同一份清冊內試算。各筆分數獨立，移除發現只會改變剩餘排序與節點的最高可能性。
@@ -692,6 +694,52 @@
     return c.findings + ' 項發現，' + vulnerabilities + '，' + c.assets + ' 筆資產中有 ' + c.affected_assets + ' 筆受影響資產';
   }
 
+  // 僅在產生報告時重算單項權重。證據以篩選前的有效關係核對，避免合併平行連線時遺失日期。
+  function decisionReview(R, data, inventory) {
+    const visible = new Set(inventory.visible.map(a => a.asset_id));
+    const enabled = R.params.inputs;
+    const gaps = [];
+    for (const [key, shape] of Object.entries(ROW_SHAPES)) {
+      const rows = shape === 'rows' ? R.rows[key] : R.rows[key][shape.rows];
+      if (enabled[key === 'misconfigurations' ? 'misconfig' : key] === false || !rows.length) gaps.push(key);
+    }
+    if (!enabled.epss) gaps.push('epss');
+    const dated = new Map();
+    let undated = 0;
+    for (const e of enabled.topology ? R.rows.topology.edges : []) {
+      if (!visible.has(e.to) || (e.from !== 'internet' && !visible.has(e.from)) ||
+          !currentEdge(e, data.scope.analysis_date)) continue;
+      const key = JSON.stringify([e.from, e.to]);
+      const complete = !!(e.valid_from && e.valid_until);
+      if (!complete) undated++;
+      dated.set(key, complete && dated.get(key) !== false);
+    }
+    const grades = R.hypotheses.map(h => {
+      if (h.edges.some(e => !dated.get(JSON.stringify([e.from, e.to])))) return '期間不全，待補證';
+      if (h.edges.some(e => e.trust === 'identity')) return '期間齊備，待核對權限';
+      return '期間齊備，待核對可達性';
+    });
+    const trials = weightStability(data, R.params);
+    const changes = new Map(R.findings.map(f => [f.finding_id, []]));
+    for (const trial of trials) {
+      for (const c of trial.changes) {
+        if (c.before.priority !== c.after.priority)
+          changes.get(c.id).push({ key: trial.key, weight: trial.weight, priority: c.after.priority });
+      }
+    }
+    const sensitive = [...changes.values()].filter(list => list.length).length;
+    const quality = { empty_or_disabled: gaps, omitted_assets: inventory.hidden.length,
+      ...R.edgeReview, incomplete_periods: undated, weight_trials: trials.length, sensitive_findings: sensitive };
+    const note = [
+      !visible.size ? '無可分析資產，無法判斷風險' : !R.findings.length ? '無發現不代表零風險' : '',
+      gaps.length || inventory.hidden.length || R.missingSummary.length ? '先核對資料涵蓋與排除原因' : '請確認資料仍有效',
+      undated ? '補查連線有效期間' : '',
+      R.hypotheses.length ? '逐段核對權限與可達性' : '無路徑不代表已阻斷',
+      trials.length ? '單項權重試算有 ' + sensitive + ' 項跨級，排程前請複核' : '未能試算權重'
+    ].filter(Boolean).join('。') + '。';
+    return { quality, grades, changes, note };
+  }
+
   function toSchema(R, data, generatedBy = 'demo-engine (assets/demo.js) / skill 1.0.0') {
     const scope = data.scope || {};
     const missing = summaryLimits(R.missingSummary || []);
@@ -705,6 +753,7 @@
     }
     // 只列入本次實際納入分析的檔案（被切換掉的類別視同未提供，不列入，並反映在 missing_inputs）
     const inventory = inventoryView(R.rows.assets, R.params.inventoryCompleteness);
+    const review = decisionReview(R, data, inventory);
     const unknownExposed = R.rows.exposures.exposures.filter(GATE.isUnlistedExposure).map(e => e.hostname);
     if (R.outOfScope.length || R.excludedByList.length || scope.authorized_scope?.excluded_assets?.length) data = R.rows;
     const files = [
@@ -724,12 +773,12 @@
         scoring_rules: `本專案示範規則（task-spec 附錄 A）；風險胃納 ${R.params.riskAppetite}，門檻 P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}；權重 ${JSON.stringify(R.params.weights)}`,
         disclaimer: '本輸出由確定性示範引擎依合成資料產生；語言模型或引擎皆未驗證實際曝險；所有攻擊路徑為假設；任何主動測試與正式環境變更需人工書面授權。'
       },
-      data_quality: { ...block('各檔案筆數與可用性'), files, ...(R.outOfScope.length || R.excludedByList.length ? { scope_counts: { outside: R.outOfScope.length, excluded: R.excludedByList.length } } : {}), out_of_scope_excluded: [...R.outOfScope, ...(R.excludedByList || [])], inventory_basis: inventory.basis, inventory_completeness_estimate: R.params.inventoryCompleteness },
-      exposure_priorities: { ...block('可能性 × 影響（附錄 A 示範規則）'), items: R.findings.map(f => ({ finding_id: f.finding_id, asset_id: f.asset_id, asset_name: f.asset.name, vuln_id: f.vuln_id, title: f.title, priority: f.priority, score: f.score, sensitivity: f.sensitivity, likelihood: round1(f.likelihood), impact: round1(f.impact), factors: f.factors, missing: f.missing, confidence: f.confidence })), thresholds: { P1: R.thresholds[0], P2: R.thresholds[1], P3: R.thresholds[2] } },
-      attack_path_hypotheses: { ...block(`拓樸邊 + 節點可能性的 DFS 推論（最長 ${F.maxHops} 跳）`), items: R.hypotheses.map(h => ({ id: h.id, entry: nameOf(h.entry), target: nameOf(h.target), entry_id: h.entry, target_id: h.target, nodes: ['internet', ...h.nodes.map(nameOf)], node_ids: h.nodes, edges: h.edges.map(e => `${nameOf(e.from)} → ${nameOf(e.to)}（${e.via}；${e.trust}）`), feasibility: h.feasibility, blocking_controls: h.blockingControls, control_coverage: h.coverage, prerequisites: h.conditions, status: 'hypothesis' })) },
+      data_quality: { ...block('各檔案筆數與可用性'), decision_review: review.quality, files, ...(R.outOfScope.length || R.excludedByList.length ? { scope_counts: { outside: R.outOfScope.length, excluded: R.excludedByList.length } } : {}), out_of_scope_excluded: [...R.outOfScope, ...(R.excludedByList || [])], inventory_basis: inventory.basis, inventory_completeness_estimate: R.params.inventoryCompleteness },
+      exposure_priorities: { ...block('可能性 × 影響（附錄 A 示範規則）'), items: R.findings.map(f => ({ finding_id: f.finding_id, asset_id: f.asset_id, asset_name: f.asset.name, vuln_id: f.vuln_id, title: f.title, priority: f.priority, score: f.score, weight_changes: review.changes.get(f.finding_id), sensitivity: f.sensitivity, likelihood: round1(f.likelihood), impact: round1(f.impact), factors: f.factors, missing: f.missing, confidence: f.confidence })), thresholds: { P1: R.thresholds[0], P2: R.thresholds[1], P3: R.thresholds[2] } },
+      attack_path_hypotheses: { ...block(`拓樸邊 + 節點可能性的 DFS 推論（最長 ${F.maxHops} 跳）`), items: R.hypotheses.map((h, index) => ({ period_review: review.grades[index], id: h.id, entry: nameOf(h.entry), target: nameOf(h.target), entry_id: h.entry, target_id: h.target, nodes: ['internet', ...h.nodes.map(nameOf)], node_ids: h.nodes, edges: h.edges.map(e => `${nameOf(e.from)} → ${nameOf(e.to)}（${e.via}；${e.trust}）`), feasibility: h.feasibility, blocking_controls: h.blockingControls, control_coverage: h.coverage, prerequisites: h.conditions, status: 'hypothesis' })) },
       remediation: { ...block('P1/P2 發現的規則對映'), items: R.recs.map(r => ({ finding_id: r.finding_id, asset_name: r.asset, priority: r.priority, action: r.action, owner: r.owner, effort: r.effort, verify: r.verify, approval_level: r.approval, plan: r.plan })), compensating_controls: R.compensating },
       validation_plan: { ...block('前 3 條路徑假設；僅提案'), items: R.validation.map(v => ({ id: v.id, hypothesis: `${v.hypothesis_id}：${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.entry)} → ${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.target)}`, method: v.method, authorization_required: v.requires, authorization_status: v.authorized ? '已授權' : '尚未授權主動測試', scope_exclusions: v.scope_exclusions, success_criteria: v.success })) },
-      executive_summary: { ...block('面向 reporting.audience 的摘要'), audience: R.summary.audience, verified_counts: reportCounts(inventory.visible, R.findings, R.hypotheses, R.recs), text: R.summary.text, decisions_requested: R.summary.decisions },
+      executive_summary: { ...block('面向 reporting.audience 的摘要'), decision_note: review.note, audience: R.summary.audience, verified_counts: reportCounts(inventory.visible, R.findings, R.hypotheses, R.recs), text: R.summary.text, decisions_requested: R.summary.decisions },
       metrics: { ...block('由優先序與路徑假設計算', false), items: R.metrics.map(m => ({ ...m, next_review: '每週' })) },
       human_review_points: R.reviewPoints.map(p => ({ ...p, status: 'pending' }))
     };
@@ -788,7 +837,9 @@
 
   // 單項或兩項權重同時各移一格。只重算 S3，不改基準與報告。
   function weightStability(data, params = DEFAULTS, paired = false) {
-    const { findings, P } = scoring(data, params);
+    // 僅在同一份授權資料、同一組輸入開關的一輪試算內重用，權重與分數每次重算。
+    const effects = new Map();
+    const { findings, P } = scoring(data, params, effects);
     if (!findings.length) return [];
     const baseline = new Map();
     function ranked(rows, visit) {
@@ -807,7 +858,7 @@
     function evaluate(update) {
       const weights = { ...P.weights, ...update };
       const changes = [];
-      ranked(scoring(data, { ...P, weights }).findings, (f, rank) => {
+      ranked(scoring(data, { ...P, weights }, effects).findings, (f, rank) => {
         const before = baseline.get(f.finding_id);
         if (before.rank !== rank || before.priority !== f.priority)
           changes.push({ id: f.finding_id, before, after: { rank, priority: f.priority } });

@@ -136,6 +136,19 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
                     or summary["text"] not in markdown or "草稿測試標記" in markdown
                     or "草稿測試標記" in json.dumps(summary, ensure_ascii=False)):
                 raise AssertionError("本機摘要與合成清單不一致")
+            expected["data_quality"]["decision_review"] = {
+                "empty_or_disabled": [], "omitted_assets": 0, "inactive": 0, "unsupported": 0,
+                "conflict": False, "incomplete_periods": 19, "weight_trials": 12, "sensitive_findings": 3}
+            changes = {"F005": [("impact", 0.9, "P2")],
+                       "F006": [("exploit", 1.1, "P1"), ("identity", 0.9, "P1"), ("intel", 1.1, "P1")],
+                       "F004": [("exposure", 1.1, "P2"), ("impact", 1.1, "P2")]}
+            for row in expected["exposure_priorities"]["items"]:
+                row["weight_changes"] = [dict(key=k, weight=w, priority=p)
+                                         for k, w, p in changes.get(row["finding_id"], [])]
+            for path in expected["attack_path_hypotheses"]["items"]:
+                path["period_review"] = "期間不全，待補證"
+            if summary["decision_note"] not in markdown or "3 項跨級" not in summary["decision_note"]:
+                raise AssertionError("決策複核與跨級清單不一致")
             if actual != {**expected, "executive_summary": summary}:
                 raise AssertionError("SDK 回覆存檔後與共用驗收案例不一致")
     return code, fake.call_count, saved, err.getvalue()
