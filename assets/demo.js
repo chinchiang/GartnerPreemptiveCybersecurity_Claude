@@ -719,9 +719,26 @@
         assumptions: '按原排程試算，超支或前置僅暫時緩解即停止。假設納入的根本修正成功，未核實付款或驗收。' };
     }
     const reported = completed.size ? compareRemediation(result, [...completed]) : null;
+    // 以資產去重。只有該資產最後一項高優先發現移除時，才計入預估效益。
+    const highAssets = rows => new Set(rows.filter(f => ['P1', 'P2'].includes(f.priority)).map(f => f.asset_id));
+    const initial = highAssets(result.findings);
+    function benefit(ids, expense) {
+      const remaining = highAssets(result.findings.filter(f => !ids.has(f.finding_id)));
+      const fewer = initial.size - remaining.size;
+      return { before: initial.size, remaining: remaining.size, fewer, assumed_fixes: ids.size,
+        cost_per_asset_twd: fewer && expense != null ? round1(expense / fewer) : null, verified: false };
+    }
+    // 暫時緩解無法完成前置驗收。原有全成功情境保留，另算排程實際可納入的項目。
+    const eligible = new Set();
+    for (const row of order) {
+      if (recommendations.get(row.id).plan.kind === '根本修正' && row.after.every(id => eligible.has(id)))
+        eligible.add(row.id);
+    }
+    const benefits = { planned: benefit(eligible, cost), reported: benefit(completed, null),
+      funded: budgetScenario ? benefit(new Set(budgetScenario.included.filter(id => eligible.has(id))), budgetScenario.cost_twd) : null };
     const p1 = simulation.before.priorities.P1 - simulation.estimated.priorities.P1;
     const p2 = simulation.before.priorities.P2 - simulation.estimated.priorities.P2;
-    return { ...simulation, order, budget_scenario: budgetScenario,
+    return { ...simulation, order, benefits, budget_scenario: budgetScenario,
       resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
         known_cost_twd: knownCost, minimum_shortfall_twd: shortfall,
         balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
@@ -822,12 +839,21 @@
     }
     if (R.edgeReview.conflict) indexPathEdges(current, evidence);
     let supported = false;
-    evidence.path_basis = R.hypotheses.map(h => {
+    const path_checks = R.hypotheses.map(h => {
+      const check = { missing_period: [], missing_observation: [], non_network: [] };
+      h.edges.forEach((edge, i) => {
+        const key = JSON.stringify([edge.from, edge.to]);
+        if (!dated.get(key)) check.missing_period.push(i + 1);
+        if (unseen.has(key)) check.missing_observation.push(i + 1);
+        if (edge.trust !== 'network' && !(i === 0 && edge.trust === 'exposed')) check.non_network.push(i + 1);
+      });
+      return check;
+    });
+    evidence.path_basis = R.hypotheses.map((h, i) => {
+      const check = path_checks[i];
       if (h.edges.some(e => e.trust === 'identity')) return '身分信任不能證明網路可達，請另核對權限及路由';
-      if (h.edges.some(e => e.trust !== 'network' && !(e.from === 'internet' && e.trust === 'exposed')))
-        return '含非網路關係，須另查存取條件';
-      if (h.edges.some(e => unseen.has(JSON.stringify([e.from, e.to])) ||
-          !dated.get(JSON.stringify([e.from, e.to])))) return '觀測或期間不足，請更新連線紀錄';
+      if (check.non_network.length) return '含非網路關係，須另查存取條件';
+      if (check.missing_period.length || check.missing_observation.length) return '觀測或期間不足，請更新連線紀錄';
       supported = true;
       return '近期網路紀錄支持假設，仍須核對現況';
     });
@@ -841,7 +867,17 @@
       if (h.edges.some(e => e.trust === 'identity')) return '期間齊備，待核對權限';
       return '期間齊備，待核對可達性';
     });
-    const trials = weightStability(data, R.params);
+    // 各情境只改變一項假設。保留未跨級或未換順位的分數，避免低估變動範圍。
+    const bounds = new Map(R.findings.map(f => [f.finding_id, {
+      low: Math.min(f.score, f.sensitivity.strongest_only.score),
+      high: Math.max(f.score, f.sensitivity.without_credit.score)
+    }]));
+    function include(f) {
+      const b = bounds.get(f.finding_id);
+      b.low = Math.min(b.low, f.score);
+      b.high = Math.max(b.high, f.score);
+    }
+    const trials = weightStability(data, R.params, false, include);
     const changes = new Map(R.findings.map(f => [f.finding_id, []]));
     for (const trial of trials) {
       for (const c of trial.changes) {
@@ -857,6 +893,14 @@
       .findings.filter(f => f.score !== base.get(f.finding_id))
       .map(({ finding_id, score, priority }) => ({ finding_id, score, priority }));
     quality.evidence = evidence;
+    evidence.without_entry.forEach(include);
+    quality.path_checks = path_checks;
+    quality.calibration = R.findings.map(f => {
+      const { low, high } = bounds.get(f.finding_id);
+      return { finding_id: f.finding_id, low, high,
+        margin: round1(Math.min(...R.thresholds.map(t => Math.abs(f.score - t)))),
+        crosses: tier(low, R.thresholds) !== tier(high, R.thresholds) };
+    });
     quality.follow_up = R.recs.map(r => ({ finding_id: r.finding_id, review_days: r.priority === 'P1' ? 1 : 7,
       checkpoint: '資產負責人先核對證據與變更窗口，未驗收前保留原風險，逾期提報主管' }));
     const note = [
@@ -965,7 +1009,7 @@
   const scoreTableSection = (table) => `${SCORE_TABLE_INTRO}\n\`\`\`json\n${JSON.stringify(table, null, 1)}\n\`\`\``;
 
   // 單項或兩項權重同時各移一格。只重算 S3，不改基準與報告。
-  function weightStability(data, params = DEFAULTS, paired = false) {
+  function weightStability(data, params = DEFAULTS, paired = false, observe) {
     // 僅在同一份授權資料、同一組輸入開關的一輪試算內重用，權重與分數每次重算。
     const effects = new Map();
     const { findings, P } = scoring(data, params, effects);
@@ -989,6 +1033,7 @@
       const weights = { ...P.weights, ...update };
       const changes = [];
       ranked(scoring(data, { ...P, weights }, effects).findings, (f, rank) => {
+        observe?.(f);
         const before = baseline.get(f.finding_id);
         if (before.rank !== rank || before.priority !== f.priority)
           changes.push({ id: f.finding_id, before, after: { rank, priority: f.priority } });

@@ -1877,7 +1877,12 @@ def local_markdown(report, summary, review):
             lines.append(line)
     # 以清單順序對應 JSON，僅引用本機產生的固定說明及數字。
     evidence = review["evidence"]
-    notes = [f"- 路徑假設 {i}　{text}" for i, text in enumerate(evidence["path_basis"], 1)]
+    notes = [f"- 單項試算有 {sum(r['crosses'] for r in review['calibration'])} 項可能跨級。請複核門檻，分數範圍無法推估發生機率。"]
+    for i, (text, check) in enumerate(zip(evidence["path_basis"], review["path_checks"]), 1):
+        gaps = [label + "（第 " + "、".join(map(str, check[key])) + " 段）"
+                for key, label in (("missing_period", "期間不全"), ("missing_observation", "缺觀測日"),
+                                   ("non_network", "需另查存取條件")) if check[key]]
+        notes.append(f"- 路徑假設 {i}　" + "。".join([text, *gaps]))
     notes.extend(f"- 改善建議 {i}　建議 {row['review_days']} 天內複核，{row['checkpoint']}"
                  for i, row in enumerate(review["follow_up"], 1))
     notes.append(f"- 不計入口加分時有 {len(evidence['without_entry'])} 項分數改變。請比對 JSON 複核清單。")
@@ -1937,6 +1942,7 @@ def _review_basis(source, projected=None):
 
     changes = {key: [] for key in findings.values()}
     evidence["without_entry"] = []
+    calibration = []
     trials = 0
     if assets and findings:
         rules = load_scoring_rules()
@@ -1945,9 +1951,12 @@ def _review_basis(source, projected=None):
         original = _score_findings(raw, None, rules, "balanced", 100, effects)
         base = {f["finding_id"]: f["priority"] for f in original}
         scores = {f["finding_id"]: f["score"] for f in original}
+        bounds = {f["finding_id"]: [f["score"], f["sensitivity"]["strongest_only"]["score"],
+                                   f["sensitivity"]["without_credit"]["score"]] for f in original}
         trial = {**raw, "topology": {**topo, "edges": []}}
         for f in _score_findings(trial, None, rules, "balanced", 100, effects):
             fid = f["finding_id"]
+            bounds[fid].append(f["score"])
             if f["score"] != scores[fid]:
                 evidence["without_entry"].append(dict(finding_id=findings[fid], score=f["score"], priority=f["priority"]))
         if base:
@@ -1960,8 +1969,15 @@ def _review_basis(source, projected=None):
                     trial = {**rules, "weights": {**rules["weights"], key: value}}
                     for f in _score_findings(raw, None, trial, "balanced", 100, effects):
                         fid = f["finding_id"]
+                        bounds[fid].append(f["score"])
                         if base[fid] != f["priority"]:
                             changes[findings[fid]].append({"key": key, "weight": value, "priority": f["priority"]})
+        thresholds = rules["thresholds"]["balanced"]
+        for fid, values in bounds.items():
+            low, high = min(values), max(values)
+            calibration.append(dict(finding_id=findings[fid], low=low, high=high,
+                                    margin=round1(min(abs(scores[fid] - t) for t in thresholds)),
+                                    crosses=any(low < t <= high for t in thresholds)))
     quality = {"empty_or_disabled": gaps, "omitted_assets": 0, "inactive": inactive,
                "unsupported": rejected, "conflict": conflict, "incomplete_periods": undated,
                "weight_trials": trials, "sensitive_findings": sum(bool(c) for c in changes.values())}
@@ -1969,6 +1985,7 @@ def _review_basis(source, projected=None):
                                  evidence["rejected_observations"] or evidence["observation_gaps"] or
                                  not topo["crown_jewels"] else "not_found")
     quality["evidence"] = evidence
+    quality["calibration"] = calibration
     return quality, periods, changes
 
 
@@ -1976,6 +1993,7 @@ def _attach_review(data, bundle):
     quality, periods, changes = bundle.get("_local_review") or _review_basis(bundle)
     basis = []
     quality = {**quality, "evidence": {**quality["evidence"], "path_basis": basis}}
+    quality["path_checks"] = []
     quality["follow_up"] = [
         dict(finding_id=r["finding_id"], review_days=1 if r["priority"] == "P1" else 7,
              checkpoint="資產負責人先核對證據與變更窗口，未驗收前保留原風險，逾期提報主管")
@@ -1991,11 +2009,16 @@ def _attach_review(data, bundle):
         ids = path.get("node_ids") or [aliases.get(n) for n in path["nodes"] if n != "internet"]
         links = [periods.get(pair, (False, None, False)) for pair in zip(["internet"] + ids, ids)]
         identity = any(p[1] == "identity" for p in links)
+        check = dict(missing_period=[i for i, p in enumerate(links, 1) if not p[0]],
+                     missing_observation=[i for i, p in enumerate(links, 1) if not p[2]],
+                     non_network=[i for i, p in enumerate(links, 1)
+                                  if p[1] != "network" and not (i == 1 and p[1] == "exposed")])
+        quality["path_checks"].append(check)
         if identity:
             basis.append("身分信任不能證明網路可達，請另核對權限及路由")
-        elif any(p[1] != "network" and not (i == 0 and p[1] == "exposed") for i, p in enumerate(links)):
+        elif check["non_network"]:
             basis.append("含非網路關係，須另查存取條件")
-        elif not links or not all(p[0] and p[2] for p in links):
+        elif not links or check["missing_period"] or check["missing_observation"]:
             basis.append("觀測或期間不足，請更新連線紀錄")
         else:
             basis.append("近期網路紀錄支持假設，仍須核對現況")

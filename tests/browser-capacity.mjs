@@ -101,9 +101,15 @@ try {
   assert.ok(download < 30000);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
-  assert.equal(sha256, 'dde63f2778c83bd950888296767874161da96fed6feeb9bfe09ef1a92885e3b3');
+  assert.equal(sha256, 'ac8f5dc6c88d34b25deb3a556cecece421829922314eee9c51739da3f82a2ca8');
   const legacy = JSON.parse(bytes);
   const review = legacy.data_quality.decision_review;
+  assert.equal(review.calibration.length, 4000);
+  assert.equal(review.path_checks.length, legacy.attack_path_hypotheses.items.length);
+  delete review.calibration;
+  delete review.path_checks;
+  assert.equal(createHash('sha256').update(JSON.stringify(legacy, null, 2)).digest('hex'),
+    'dde63f2778c83bd950888296767874161da96fed6feeb9bfe09ef1a92885e3b3');
   assert.equal(review.evidence.observation_gaps, 1999);
   assert.equal(review.follow_up.length, legacy.remediation.items.length);
   delete review.evidence;

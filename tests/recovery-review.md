@@ -1,5 +1,11 @@
 # 第六階段發布與復原驗收
 
+## P5-19 至 P5-23 正式發布
+
+[PR #373](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/373) 首次執行發現瀏覽器報告未同步。更新檢查名稱、124 項報告與網站複本後，[推送](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50306262894)與 [PR 驗證](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50306274075) 各 14 項成功。Windows 各 778 項通過，無略過。透過檢查註記核對兩輪各 13 張正式視覺基準，來源與部署頁採核准的成對版本。三種瀏覽器兩輪匯出的 6,423,306 位元組完整報告摘要相同。
+
+[正式部署](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50306861622) 合併提交為 `018aaf214a5e0cead49c4b14e03d1e470be2cc95`。兩份簽證均與提交及建置身分一致。首次回讀成功，40 個檔案含 9 個 ZIP，3 份證據重新下載比對成功。GitHub 保存至 2027-03-18。[手動巡檢](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50307202975) 另行回讀並在隔離目錄復原含控制檔的 41 個檔案。
+
 ## P5-10 至 P5-14 正式發布
 
 [PR #371](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/371) 兩輪各 14 項工作成功，Windows 各 771 項通過。兩輪各 13 張截圖符合核准基準。三個瀏覽器的完整報告摘要相同。兩輪均有 supply-chain / audit，主分支規則仍缺四項直接必要檢查。Dependabot 警示及安全更新的管理權限另列管。

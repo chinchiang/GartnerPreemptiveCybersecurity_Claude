@@ -6,6 +6,59 @@ import demo from '../assets/demo.js';
 
 const sample = () => prepare(scenarios[0]).data;
 
+test('單因子校準涵蓋未換順位的分數，跨級採原始門檻及含等號規則', () => {
+  const data = sample();
+  for (const [riskAppetite, thresholds] of [['strict', [50,30,15]], ['balanced',[60,40,20]], ['tolerant',[70,50,25]]]) {
+    const params = { riskAppetite };
+    const result = demo.analyze(data, params);
+    const rows = demo.toSchema(result, data).data_quality.decision_review.calibration;
+    const scoreMap = r => new Map(r.findings.map(f => [f.finding_id, f.score]));
+    const variants = [scoreMap(demo.analyze({...data, topology:{...data.topology, edges:[]}}, params))];
+    for (const key of ['exposure','exploit','identity','control','intel','impact']) {
+      const weights = ['identity','control'].includes(key) ? [0.7, 0.9] : [0.9, 1.1];
+      for (const value of weights) variants.push(scoreMap(demo.analyze(data, {...params, weights:{[key]:value}})));
+    }
+    assert.equal(rows.length, 14);
+    for (const f of result.findings) {
+      const scores = [f.score, f.sensitivity.strongest_only.score, f.sensitivity.without_credit.score,
+        ...variants.map(m => m.get(f.finding_id))];
+      const {low, high, margin, crosses} = rows.find(r => r.finding_id === f.finding_id);
+      assert.deepEqual([low, high], [Math.min(...scores), Math.max(...scores)]);
+      assert.equal(margin, Math.min(...thresholds.map(t => Math.abs(Math.round(f.score * 10) - 10 * t))) / 10);
+      assert.equal(crosses, thresholds.some(t => low < t && high >= t));
+    }
+    if (riskAppetite === 'balanced') {
+      assert.equal(rows.filter(r => r.crosses).length, 7);
+      assert.deepEqual(rows.find(r => r.finding_id === 'F006'),
+        {finding_id:'F006', low:35.6, high:69.2, margin:0.4, crosses:true});
+    }
+  }
+});
+
+test('路徑並存時逐段顯示所有證據缺口，不受另一條完整路線影響', () => {
+  const data = sample();
+  const day = data.scope.analysis_date;
+  const e = {trust:'network', via:'合成', valid_from:day, valid_until:day, last_observed:day};
+  const indirect = {from:'A01',to:'A04',trust:'identity',via:'信任'};
+  data.topology = { crown_jewels:['A06'], edges:[
+    {...e, from:'internet',to:'A01',trust:'exposed'}, {...e,from:'A01',to:'A06'},
+    indirect, {...e,from:'A04',to:'A06'}
+  ] };
+  const report = demo.toSchema(demo.analyze(data), data);
+  const review = report.data_quality.decision_review;
+  assert.equal(review.evidence.network_basis, 'candidate');
+  assert.equal(review.path_checks.length, 2);
+  for (const [i, path] of report.attack_path_hypotheses.items.entries()) {
+    const expected = path.node_ids.includes('A04') ? [2] : [];
+    assert.deepEqual(review.path_checks[i], {missing_period:expected, missing_observation:expected, non_network:expected});
+  }
+  Object.assign(indirect, {valid_from:day, valid_until:day, last_observed:day});
+  data.topology.edges.splice(1,1);
+  const isolated = demo.toSchema(demo.analyze(data), data).data_quality.decision_review;
+  assert.equal(isolated.evidence.network_basis, 'unknown');
+  assert.deepEqual(isolated.path_checks, [{missing_period:[], missing_observation:[], non_network:[2]}]);
+});
+
 test('觀測時效、關係識別與網路依據分開判斷，保持順序無關', () => {
   const data = sample();
   const valid = { valid_from:'2026-01-01', valid_until:'2026-12-31', last_observed:'2026-06-10' };
