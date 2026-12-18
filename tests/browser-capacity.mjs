@@ -1,10 +1,14 @@
 // 只替換本機案例，所有請求均在瀏覽器內攔截。
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { readFile, appendFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { chromium, firefox, webkit } from 'playwright';
 import { complete } from './capacity-data.mjs';
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const engine = process.env.PEA_BROWSER || 'chromium';
+assert.ok(['chromium', 'firefox', 'webkit'].includes(engine));
+const browser = await ({ chromium, firefox, webkit })[engine].launch(
+  engine === 'chromium' ? { executablePath: process.env.CHROMIUM_PATH } : {});
 try {
   const page = await browser.newPage();
   const errors = [];
@@ -95,9 +99,32 @@ try {
   assert.equal(new Set(items.map(i => i.finding_id)).size, 4000);
   assert.ok((await rows.first().textContent()).includes('· ' + items[50].finding_id));
   assert.ok(download < 30000);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
+  assert.equal(sha256, 'c96ad6948c3bb20a353ae526b426d9f232af8e1dccd9762e1c057f3b4e02fcf5');
+  const previous = page.getByRole('button', {name:'曝險優先序上一頁'});
+  await previous.press('Enter');
+  assert.ok(await previous.isDisabled());
+  assert.ok((await rows.first().textContent()).includes('· ' + items[0].finding_id));
+  // 切到其他頁後，舊工作不能把分析結果寫回新的頁面。
+  await page.evaluate(() => {
+    document.querySelector('#reset').click();
+    location.hash = '#/skills';
+  });
+  await page.waitForSelector('.integrity summary');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.locator('#case-output, #dl-json').count(), 0);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ assets:1000, findings:items.length, ...measure,
-    renderAndWait:measure.total - measure.analyze - measure.toSchema, download, bytes:bytes.length }));
+  const evidence = { engine, version: browser.version(), commit: process.env.GITHUB_SHA,
+    run: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT,
+    assets:1000, findings:items.length, ...measure,
+    renderAndWait:measure.total - measure.analyze - measure.toSchema, download, bytes:bytes.length, sha256 };
+  for (const key of ['analyze', 'toSchema', 'total', 'download'])
+    assert.ok(Number.isFinite(evidence[key]) && evidence[key] > 0, key);
+  const record = JSON.stringify(evidence);
+  console.log('::notice::browser-capacity ' + record);
+  if (process.env.GITHUB_STEP_SUMMARY)
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, '### 大型合成案例（時間單位為毫秒）\n\n    ' + record + '\n');
 } finally {
   await browser.close();
 }

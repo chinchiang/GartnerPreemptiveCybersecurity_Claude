@@ -10,6 +10,43 @@ import { verifyProof } from './release-proof.mjs';
 import { assemble, expectedFiles, softwareBill } from './verify-publish.mjs';
 import { evidence } from './ci-unit.mjs';
 import { visualEvidence } from './screenshot-diff.mjs';
+import { reviewAnnotations } from '../tests/visual-annotations.mjs';
+
+test('截圖註記須來自同一提交的兩種事件，拒絕缺圖、混搭、改圖、錯版及失敗工作', () => {
+  const commit = 'b'.repeat(40);
+  const ref = JSON.parse(readFileSync(new URL('../tests/fixtures/visual-reference.json', import.meta.url)));
+  const notes = {};
+  for (const id of ['1', '2']) {
+    const path = 'actions/runs/' + id;
+    notes[path] = {id, head_sha:commit, path:'.github/workflows/ci.yml', conclusion:'success',
+      event:id === '1' ? 'push' : 'pull_request'};
+    notes[path + '/jobs?per_page=100'] = {jobs:[{id, name:'browser', head_sha:commit, conclusion:'success',
+      steps:[{name:'Require approved screenshot hashes', conclusion:'success'}]}]};
+    notes['check-runs/' + id + '/annotations?per_page=100'] = Object.keys(ref.files).map(name => {
+      const base = id === '2' && ref.pairedVariant.files[name] ? ref.pairedVariant : ref;
+      return {annotation_level:'notice', message:'screenshots ' + JSON.stringify([{name, width:1280, height:900,
+        reference:base.commit, status:'兩次皆相同', current:base.files[name][0]}])};
+    });
+  }
+  const check = (source = notes) => reviewAnnotations(commit, ['1','2'], key => source[key]);
+  assert.deepEqual(check().map(r => r.paired), [false,true]);
+  const key = 'check-runs/2/annotations?per_page=100';
+  const other = 'check-runs/1/annotations?per_page=100';
+  const index = Object.keys(ref.files).indexOf('deploy.png');
+  for (const change of [
+    d => d[key].pop(),
+    d => { d[key][index] = d[other][index]; },
+    d => { d[key][0].message = d[key][0].message.replace(/"current":"\w+"/, '"current":"abc"'); },
+    d => { d[key][0].message = d[key][0].message.replace('1280', '640'); },
+    d => { d['actions/runs/2'].event = 'push'; },
+    d => { d['actions/runs/2'].head_sha = 'c'.repeat(40); },
+    d => { d['actions/runs/2/jobs?per_page=100'].jobs[0].steps[0].conclusion = 'skipped'; }
+  ]) {
+    const bad = structuredClone(notes);
+    change(bad);
+    assert.throws(() => check(bad));
+  }
+});
 
 test('回讀完整正式站，拒絕錯版、重導、缺檔、超量、竄改與錯誤的建置身分', async t => {
   const root = mkdtempSync(join(tmpdir(), 'live-'));
@@ -34,6 +71,12 @@ test('回讀完整正式站，拒絕錯版、重導、缺檔、超量、竄改�
     return name === path ? new Response(replacement, { status }) : new Response(site.get(name || 'index.html'));
   };
   assert.equal(await verifyLive(env, expected, mock()), site.size - 1);
+  let reads = 0;
+  await assert.rejects(verifyLive(env, expected, (url, options) => {
+    if (url.pathname.endsWith('/provenance.json') && ++reads === 2) return new Response('另一版');
+    return mock()(url, options);
+  }), /驗證期間發布來源變更/);
+  assert.equal(reads, 2);
   assert.deepEqual(calls, new Set(['', ...[...site.keys()].filter(p => p !== '.nojekyll')]));
   for (const [key, wrong] of Object.entries({ PAGE_URL: 'https://other.invalid/', BUILD_ATTEMPT: '1',
     GITHUB_RUN_ID: '99', GITHUB_SHA: 'd'.repeat(40), PROOF_DIGEST: '', BUILD_FINGERPRINT: '0'.repeat(64) }))
@@ -87,8 +130,8 @@ test('部署後工作僅讀取建置證據，測試與截圖失敗時仍保留�
   for (const field of ['node scripts/ci-unit.mjs', 'path: unit-results.json', '/visual-results.json',
     'node scripts/check-static-site.mjs --file']) assert.ok(ci.includes(field), field);
   for (const script of ['scripts/screenshot-diff.mjs', 'tests/visual-review.mjs', 'tests/browser-capacity.mjs']) {
-    const step = ci.split('\n      - name:').find(block => block.includes('run: node ' + script));
-    assert.ok(step, script);
-    assert.doesNotMatch(step, /continue-on-error|\|\| true/);
+    const steps = ci.split('\n      - name:').filter(block => block.includes('run: node ' + script));
+    assert.equal(steps.length, script === 'tests/browser-capacity.mjs' ? 2 : 1);
+    for (const step of steps) assert.doesNotMatch(step, /continue-on-error|\|\| true/);
   }
 });
