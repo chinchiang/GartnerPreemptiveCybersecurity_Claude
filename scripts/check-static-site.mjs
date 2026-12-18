@@ -21,6 +21,11 @@ try {
   const ctx = await browser.newContext({ offline: engine === 'chromium', serviceWorkers: 'block' });
   const errors = [];
   const page = await ctx.newPage();
+  const confirmations = [];
+  page.on('dialog', async dialog => {
+    confirmations.push(dialog.message());
+    await dialog.accept();
+  });
   page.setDefaultTimeout(5000);
   page.on('pageerror', e => errors.push(e.name));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -65,6 +70,13 @@ try {
     return JSON.parse(readFileSync(await file.path(), 'utf8'));
   };
   const original = await download('#dl-json');
+  assert.match(confirmations.pop(), /完整技術報告/);
+  const share = await download('#dl-safe');
+  assert.match(confirmations.pop(), /去識別技術版/);
+  assert.equal(share.format, 'deidentified-v1');
+  assert.equal(share.findings.length, 14);
+  assert.equal(share.paths.length, 9);
+  assert.doesNotMatch(JSON.stringify(share), /vpn-gw-01|F001|A01|Northwind/);
   assert.equal(original.executive_summary.verified_counts.findings, 14);
   assert.doesNotMatch(original.executive_summary.text, /vpn-gw-01/);
   await page.locator('#weights > summary').click();
@@ -73,6 +85,7 @@ try {
   await page.locator('#weights > summary').click();
   await page.check('[data-remedy][value="F001"]');
   const trial = await download('#dl-comparison');
+  assert.match(confirmations.pop(), /改善試算/);
   assert.equal(trial.verified, false);
   assert.equal(trial.estimated.count, 13);
   assert.deepEqual(await download('#dl-json'), original);
@@ -87,7 +100,7 @@ try {
   files.set('data/case.js', Buffer.from(initial.toString() + '\ndelete window.CASE_DATA.scope;'));
   await page.reload();
   await page.waitForSelector('#case-output [role="alert"]');
-  for (const button of ['#dl-json', '#copy-md']) assert.ok(await page.isDisabled(button));
+  for (const button of ['#dl-json', '#copy-md', '#dl-safe', '#copy-summary']) assert.ok(await page.isDisabled(button));
   assert.equal(await page.locator('#case-output table').count(), 0);
   files.set('data/case.js', initial);
   console.log(engine + ' 聯合權重、改善試算、清冊重設、JSON 與未授權阻擋通過');

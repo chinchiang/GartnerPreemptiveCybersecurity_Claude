@@ -1,0 +1,55 @@
+// export-privacy.test.mjs — 去識別報告的代碼關聯與匯出前機敏資訊分類
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import demo from '../assets/demo.js';
+import { prepare, scenarios } from './scenarios.mjs';
+
+const fixture = name => JSON.parse(readFileSync(new URL('../tests/fixtures/' + name, import.meta.url), 'utf8'));
+
+test('分享版不沿用識別資訊、自由文字或關閉遮罩的摘要，保留關聯', () => {
+  const { data } = prepare(scenarios[0]);
+  data.scope.reporting.mask_identifiers = false;
+  data.assets[0].name = 'PRIVATE.example.org';
+  data.vulnerabilities[0].title = 'PRIVATE';
+  const result = demo.analyze(data);
+  result.summary.text = 'PRIVATE';
+  result.findings[0].extra = 'PRIVATE';
+  const original = structuredClone(result);
+  const report = demo.shareReport(result, true);
+  assert.equal(report.summary, demo.shareReport(result));
+  assert.equal(report.findings.length, 14);
+  assert.equal(report.paths.length, 9);
+  assert.ok(report.paths.every(p => p.status === 'hypothesis'));
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE|A01|F001|Northwind|SYN-|vpn-gw|2026-/);
+  assert.deepEqual(demo.exportRisks(JSON.stringify(report)), []);
+  assert.deepEqual(result, original);
+  const aliases = new Map();
+  result.findings.forEach((f, i) => {
+    const row = report.findings[i];
+    assert.equal(row.score, f.score);
+    assert.equal(row.priority, f.priority);
+    if (aliases.has(f.asset_id)) assert.equal(row.asset, aliases.get(f.asset_id));
+    aliases.set(f.asset_id, row.asset);
+  });
+  assert.equal(new Set(aliases.values()).size, 12);
+  result.hypotheses.forEach((h, i) => assert.deepEqual(report.paths[i].nodes, h.nodes.map(id => aliases.get(id))));
+  result.findings[0].score = 'PRIVATE';
+  assert.throws(() => demo.shareReport(result, true), /數值/);
+  delete data.scope;
+  assert.throws(() => demo.shareReport(demo.analyze(data)), /授權/);
+});
+
+test('匯出檢查與 Python 共用分類案例，警告不含比對原文', () => {
+  const labels = { credential: '憑證', tw_id: '身分證號', phone: '聯絡資訊', email: '聯絡資訊',
+    ip: '網路或雲端識別資訊', host: '網路或雲端識別資訊', cloud: '網路或雲端識別資訊', partner: '客戶或廠商識別資訊' };
+  for (const [category, cases] of Object.entries(fixture('classification.json'))) {
+    for (const sample of cases) {
+      const result = demo.exportRisks(JSON.stringify(sample));
+      assert.deepEqual(result, category === 'safe' ? [] : [labels[category]], category);
+    }
+  }
+  for (const sample of fixture('data-protection-cases.json').denied)
+    assert.deepEqual(demo.exportRisks(JSON.stringify(sample)), ['憑證']);
+  assert.deepEqual(demo.exportRisks(Buffer.from('密碼=合成').toString('base64')), ['憑證']);
+});

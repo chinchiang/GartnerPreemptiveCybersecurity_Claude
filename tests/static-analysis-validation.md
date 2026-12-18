@@ -118,3 +118,10 @@ GitHub Actions 的 verify 工作執行上述命令。單項評分或產生報告
 執行 `node --test scripts/management.test.mjs scripts/weight-stability.test.mjs` 及 `python3 -m unittest discover -s tests/python -p test_management.py`。17 組情境涵蓋拒絕未授權輸入及兩套引擎的逐筆比對。內建完整案例有 19 筆連線期間不全，12 次單項試算共有 3 項跨級。F005 在業務影響權重降至 0.9 時由 P1 轉為 P2，原始分級維持 P1。
 
 瀏覽器驗收另核對網頁、Markdown 與 JSON 的提示及遮罩。技術報告仍限授權對象使用。六平臺付費驗收與 P2-01 原文核實獨立列管。
+
+## P4-05 至 P4-08　資料保護
+
+- 分享版以本機結果重建，不從完整報告刪除已知欄位。執行 `node --test scripts/export-privacy.test.mjs`，核對關閉遮罩、額外欄位、代碼一致性、未授權拒絕與共用分類案例。
+- 執行 `node scripts/verify.mjs --only 案例,多情境驗收`，檢查取消確認、疑似憑證阻擋、剪貼簿失敗清理、重設後的暫存連結及識別資訊。執行 `node scripts/check-static-site.mjs` 核對完整報告、去識別技術版與改善試算的實際下載。
+- 執行 `python3 -m unittest discover -s tests/python -p test_data_protection.py`，使用相同合成清冊比對六平臺正式模式的離線預覽，確認未核准供應商不會取得確認摘要，額外門檻欄位不外傳，錯誤分數型別及重複資產代碼會中止。
+- 分享版的代碼與拓樸仍可能透露關聯。合成案例通過不代表已消除再識別風險，也不能替代真實供應商審查。

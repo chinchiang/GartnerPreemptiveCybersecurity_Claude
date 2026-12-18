@@ -219,8 +219,16 @@ const SCENARIOS = [
   } },
   { name: '案例', run: async ({ open, ok, shot }) => {
     const page = await open('#/case', { ...DESK, clipboard: true, downloads: true }); await page.waitForTimeout(200);
+    page.on('dialog', dialog => dialog.accept());
     // 規則卡：頁面上的文字等於引擎產生的文字（接線），且含預設規則的字面值錨點（規則刻意變更時，這裡和快照一起更新）
     const rulesCard = await page.textContent('#rules-card p');
+    await page.evaluate(() => {
+      const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+      const links = new Set();
+      URL.createObjectURL = blob => { const url = create(blob); links.add(url); return url; };
+      URL.revokeObjectURL = url => { links.delete(url); revoke(url); };
+      window.pendingDownloads = () => links.size;
+    });
     await page.check('[data-remedy][value="F001"]');
     await page.check('[data-remedy][value="F009"]');
     const [trial] = await Promise.all([page.waitForEvent('download'), page.click('#dl-comparison')]);
@@ -240,6 +248,9 @@ const SCENARIOS = [
     await page.dispatchEvent('#inv', 'input');
     ok('案例：清冊變更時清除試算與下載', !(await page.locator('#dl-comparison').count()));
     await page.click('#reset');
+    if (await page.evaluate(() => window.pendingDownloads() ||
+        Object.keys(localStorage).some(k => k !== 'theme') || sessionStorage.length || document.querySelector('.copy-buffer')))
+      throw Error('重設後有未釋放的下載或暫存資料');
     await page.click('#weights > summary');
     await page.waitForFunction(() => document.querySelector('#stability').textContent.includes('F004'));
     const stability = await page.textContent('#stability');
@@ -298,9 +309,23 @@ const SCENARIOS = [
     const clip2 = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
     ok('案例：複製報告 Markdown', clip2.includes('先制型曝險分析報告'));
     await shot(page, 'case-interactive', { fullPage: true });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.reject(Error('拒絕')) });
+      document.execCommand = () => { throw Error('拒絕'); };
+    });
+    await page.click('#copy-summary');
+    if (await page.locator('.copy-buffer').count() || !(await page.innerText('#toast')).includes('複製失敗'))
+      throw Error('剪貼簿失敗時未清理');
   } },
   { name: '多情境驗收', run: async ({ open, ok }) => {
     const page = await open('#/case', { ...DESK, downloads: true, clipboard: true });
+    let accept = false;
+    const prompts = [], files = [];
+    page.on('dialog', async dialog => {
+      prompts.push(dialog.message());
+      if (accept) await dialog.accept(); else await dialog.dismiss();
+    });
+    page.on('download', file => files.push(file));
     // 直接注入未篩選的合成清冊，避免事先套用 scopedBundle 掩蓋畫面或下載的缺口。
     const raw = runScenario(scenarios.find(spec => spec.id === 'enterprise')).data;
     raw.vulnerabilities.find(f => f.finding_id === 'F001').title = 'SYN-PRIVATE 192.0.2.8';
@@ -311,6 +336,18 @@ const SCENARIOS = [
       contentType: 'application/javascript', body: 'window.CASE_DATA = ' + JSON.stringify(raw) + ';'
     }), { times: 1 });
     await page.reload();
+    await page.click('#copy-summary');
+    const summaryOnly = await page.evaluate(() => navigator.clipboard.readText());
+    await page.click('#copy-md');
+    await page.click('#dl-json');
+    if (!summaryOnly.includes('項發現') || /SYN-PRIVATE|192\.0\.2|vpn-gw-01/.test(summaryOnly + prompts.join('')) ||
+        prompts.length !== 2 || !prompts.every(p => p.includes('網路或雲端識別資訊')) || files.length ||
+        await page.evaluate(() => navigator.clipboard.readText()) !== summaryOnly) throw Error('匯出取消或分類失效');
+    accept = true;
+    const [safe] = await Promise.all([page.waitForEvent('download'), page.click('#dl-safe')]);
+    const shared = readFileSync(await safe.path(), 'utf8');
+    if (!JSON.parse(shared).paths.length || /SYN-PRIVATE|192\.0\.2|vpn-gw-01|A10|F001/.test(shared))
+      throw Error('去識別技術版內容不符');
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
     const checked = JSON.parse(readFileSync(await file.path(), 'utf8'));
     await page.click('#copy-md');
@@ -328,6 +365,16 @@ const SCENARIOS = [
       checked.data_quality.scope_counts.excluded === 1 && checked.data_quality.scope_counts.outside === 0 &&
       checked.metrics.items.every(m => m.status) && (await page.locator('#case-output').innerText()).includes('待比對前週') &&
       !/s3-backup-bucket|F012|Immutable backups|SYN-NOTE-ONLY/.test(JSON.stringify(checked) + await page.locator('#case-output').innerText()));
+    raw.vulnerabilities.find(f => f.finding_id === 'F001').title = '密碼=合成內容';
+    await page.route('**/data/case.js', route => route.fulfill({
+      contentType: 'application/javascript', body: 'window.CASE_DATA = ' + JSON.stringify(raw) + ';'
+    }), { times: 1 });
+    await page.reload();
+    const before = [prompts.length, files.length];
+    await page.click('#dl-json');
+    await page.click('#copy-md');
+    if (!(await page.innerText('#toast')).includes('阻擋') || prompts.length !== before[0] || files.length !== before[1] ||
+        await page.evaluate(() => navigator.clipboard.readText()) !== markdown) throw Error('疑似憑證未阻擋');
     for (const spec of scenarios) {
       const { data, report } = runScenario(spec);
       // 在隔離瀏覽器內只替換本機合成資料，走實際頁面、重設及 JSON 下載。

@@ -138,14 +138,17 @@ def inspect_output(root):
 
 
 def check_policy(policy, provider):
+    providers = policy.get("approved_providers") if isinstance(policy, dict) else None
     if not (isinstance(policy, dict) and policy.get("mode") == "enterprise"
             and isinstance(policy.get("blocked_categories", []), list)
+            and all(isinstance(v, str) for v in policy.get("blocked_categories", []))
             and set(policy.get("blocked_categories", [])) <= CATEGORIES
             and policy.get("external_processing_allowed") is True
             and policy.get("anonymization_required") is True
             and policy.get("include_unlisted_assets") is False
             and policy.get("require_transfer_confirmation") is True
-            and isinstance(policy.get("approved_providers"), list) and provider in policy["approved_providers"]):
+            and isinstance(providers, list) and provider in providers
+            and all(isinstance(v, str) and v and v.strip() == v for v in providers)):
         raise ValueError("外傳政策未核准")
     # 正式模式只使用 SDK 及平臺腳本的內建端點。
     overrides = ("OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL", "XAI_API_HOST",
@@ -201,8 +204,15 @@ def project(bundle, scores):
     inspect_data(bundle)
     scope = bundle["scope"]
     auth = scope["authorized_scope"]
+    _day(scope.get("analysis_date"))
+    if any(type(auth.get(key)) is not bool for key in ("active_testing_authorized", "external_scanning_authorized")):
+        raise ValueError("授權旗標不合格")
     assets = bundle.get("assets", [])
+    if any(not isinstance(a.get("asset_id"), str) or not a["asset_id"].strip() for a in assets):
+        raise ValueError("資產關聯不明確")
     ids = {a["asset_id"]: "A" + str(i) for i, a in enumerate(assets, 1)}
+    if len(ids) != len(assets) or "internet" in ids:
+        raise ValueError("資產關聯不明確")
     findings = {}
     vulns = {}
 
@@ -243,13 +253,26 @@ def project(bundle, scores):
                       for e in topo["edges"] if (e["from"] == "internet" or e["from"] in ids) and e["to"] in ids]}
     if scores is None:
         return projected, None
+    # 只重建必要的純量欄位，避免附加資料經由門檻或分數物件外傳。
+    def number(value, upper):
+        if type(value) not in (int, float) or not 0 <= value <= upper:
+            raise ValueError("評分欄位不合格")
+        return value
+
+    levels = scores.get("thresholds")
+    if not isinstance(levels, dict):
+        raise ValueError("缺少評分門檻")
+    thresholds = {key: number(levels.get(key), 100) for key in ("P1", "P2", "P3")}
     safe = []
     for f in scores["findings"]:
-        row = {k: f[k] for k in ("likelihood", "impact", "priority", "score")}
+        if f.get("priority") not in ("P1", "P2", "P3", "P4"):
+            raise ValueError("優先級不合格")
+        row = {k: number(f.get(k), limit) for k, limit in (("likelihood", 10), ("impact", 10), ("score", 100))}
+        row["priority"] = f["priority"]
         row.update(finding_id=findings[f["finding_id"]], asset_id=ids[f["asset_id"]], vuln_id=vulns[f["vuln_id"].strip()],
                    factors=["本機預先計分，原始依據未外傳"])
         safe.append(row)
-    return projected, {"risk_appetite": "balanced", "thresholds": scores["thresholds"], "findings": safe}
+    return projected, {"risk_appetite": "balanced", "thresholds": thresholds, "findings": safe}
 
 
 def protected_prompt(bundle, scores):
