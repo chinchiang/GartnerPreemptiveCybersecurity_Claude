@@ -23,6 +23,7 @@ class PeriodComparison(unittest.TestCase):
         self.assertEqual(totals["持續出現"], 14)
         self.assertFalse(any(totals["持續項目變化"].values()))
         self.assertNotIn("vpn-gw", str(totals))
+        self.assertIn("路徑比較限制", totals)
         self.new["meta"]["scoring_rules"] += "（新門檻）"
         self.assertNotIn("持續項目變化", periods.compare(self.old, self.new))
 
@@ -31,6 +32,7 @@ class PeriodComparison(unittest.TestCase):
         import demo from './assets/demo.js';
         import { prepare, scenarios } from './scripts/scenarios.mjs';
         const { data } = prepare(scenarios[0]);
+        for (const e of data.topology.edges) Object.assign(e, {valid_from:'2026-09-01', valid_until:'2026-09-30'});
         const before = demo.toSchema(demo.analyze(data), data);
         data.scope.analysis_date = '2026-09-15';
         data.vulnerabilities = data.vulnerabilities.filter(f => f.finding_id !== 'F001');
@@ -41,6 +43,9 @@ class PeriodComparison(unittest.TestCase):
         before, after = json.loads(subprocess.check_output(
             ["node", "--input-type=module", "-e", program], cwd=ROOT, timeout=30))
         change = periods.compare(before, after)
+        self.assertEqual(change["路徑假設"]["持續出現序列"], 9)
+        self.assertNotIn("A01", str(change))
+        self.assertNotIn("vpn-gw", str(change))
         self.assertEqual(change["持續出現"], 13)
         self.assertEqual(change["本期未見"], 1)
         self.assertEqual(change["本期新增"], 0)
@@ -51,6 +56,45 @@ class PeriodComparison(unittest.TestCase):
         reverse = periods.compare(after, before)
         self.assertEqual(reverse["本期新增"], 1)
         self.assertEqual(reverse["持續項目變化"]["移出P1"], 1)
+
+    def test_path_evidence(self):
+        for report in (self.old, self.new):
+            report["data_quality"]["decision_review"] = dict(
+                conflict=False, unsupported=0, incomplete_periods=0, omitted_assets=0, empty_or_disabled=[])
+            for path in report["attack_path_hypotheses"]["items"]:
+                path["period_review"] = "期間齊備，待核對可達性"
+        paths = self.new["attack_path_hypotheses"]["items"]
+        paths.reverse()
+        self.assertEqual(periods.compare(self.old, self.new)["路徑假設"]["持續出現序列"], 9)
+        path = paths[0]
+        original = copy.deepcopy(path)
+        path["node_ids"][0] = path["entry_id"] = "NEW"
+        delta = periods.compare(self.old, self.new)["路徑假設"]
+        self.assertEqual((delta["本期新增序列"], delta["本期未見序列"]), (1, 1))
+        for fields in [dict(node_ids=["A", "A"]), dict(entry_id="OTHER"), dict(period_review="期間不全，待補證"),
+                       dict(node_ids=None), dict(node_ids=["internet"])]:
+            paths[0] = {**original, **fields}
+            self.assertIsNone(periods.path_sequences(self.new))
+        paths[0] = original
+        paths.append(original)
+        self.assertIsNone(periods.path_sequences(self.new))
+        paths.pop()
+        for change in ("inventory", "topology", "gaps"):
+            report = copy.deepcopy(self.new)
+            quality = report["data_quality"]
+            if change == "inventory":
+                quality["inventory_basis"]["analyzed_assets"] -= 1
+            elif change == "topology":
+                quality["files"] = [f for f in quality["files"] if f["name"] != "topology.json"]
+            else:
+                del quality["decision_review"]["empty_or_disabled"]
+            self.assertIsNone(periods.path_sequences(report))
+        for field in ("conflict", "incomplete_periods", "unsupported", "omitted_assets"):
+            review = self.new["data_quality"]["decision_review"]
+            old = review[field]
+            review[field] = 1
+            self.assertIsNone(periods.path_sequences(self.new))
+            review[field] = old
 
     def test_reject_unrelated_and_ambiguous(self):
         for field, value in [("organization", "其他組織"), ("scope_reference", ""),

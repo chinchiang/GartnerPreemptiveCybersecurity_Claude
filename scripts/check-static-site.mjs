@@ -109,6 +109,11 @@ try {
   await page.check('[data-id="F001"] [data-evidence]');
   const reviewed = await download('#dl-comparison');
   assert.equal(reviewed.resources.balance_twd, -400);
+  assert.deepEqual(reviewed.budget_scenario.deferred, ['F001']);
+  assert.equal(reviewed.budget_scenario.estimated.count, 14);
+  await page.check('[data-remedy][value="F009"]');
+  assert.match(await page.innerText('#comparison-result'), /至少超出預算 400 元/);
+  await page.uncheck('[data-remedy][value="F009"]');
   assert.equal(reviewed.reported.snapshot.count, 13);
   assert.equal(reviewed.reported.verified, false);
   assert.deepEqual(await download('#dl-json'), original);

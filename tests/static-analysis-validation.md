@@ -1,5 +1,13 @@
 # 純靜態分析驗收紀錄
 
+## 第五階段分析與管理複查（P4-21 至 P4-23）
+
+- P4-21　六項權重取 0 或 2 共 64 組，逐筆核對分數範圍、優先級與輸入反轉的排序。無效數值曾被列入 P4，現拒絕產生結果。0.99 的試算點為 0.89 與 1.09。測試只確認示範公式的行為，未用真實事件校準機率。
+- P4-22　自連及回圈不得增加路徑，唯一出口失效時入口不得繼續加分。以兩期合成報告核對節點序列、順序重排、端點及證據不足。舊報告缺期間證據時仍可獨立比較符合條件的發現。
+- P4-23　比較零預算、剛好足夠、部分可支應、工時不全且已超支、暫時緩解為前置、部分驗收等情境。完整報告、人工回報與預算試算分開檢查。
+
+執行 `node --test scripts/weight-stability.test.mjs scripts/attack-paths.test.mjs scripts/planning.test.mjs`、`python3 -m unittest discover -s tests/python -p test_compare_reports.py` 及 `node scripts/check-static-site.mjs`。大型合成案例沿用 P4-17 的完整報告雜湊。
+
 ## 第五階段發布驗證補強（P4-17 至 P4-20）
 
 - P4-17　以 `363135d` 的 Node.js 引擎、`complete(1000)`、預設權重及網站產生者欄位建立 JSON 基準。技術報告應有 4,000 筆發現，完整下載為 5,695,944 位元組。SHA-256 固定於 `tests/browser-capacity.mjs`，變更格式時須先複核內容。CI 的 browser-capacity 註記與工作摘要保留版本、毫秒數、列數、位元組數及雜湊，不留報告正文。

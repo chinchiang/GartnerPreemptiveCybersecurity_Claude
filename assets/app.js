@@ -428,7 +428,8 @@
     const summary = s => `<td>${s.count}</td><td>${s.priorities.P1} / ${s.priorities.P2}</td><td>${score(s.highest)}</td>`;
     const { resources: cost, reported } = c;
     const amount = (n, unit) => n == null ? '待補' : n.toLocaleString('zh-TW') + unit;
-    const balance = cost.balance_twd == null ? '預算差額待補' :
+    const balance = cost.balance_twd == null ? (cost.minimum_shortfall_twd > 0
+      ? '工時未齊，已知成本至少超出預算 ' + amount(cost.minimum_shortfall_twd, ' 元') : '預算差額待補') :
       (cost.balance_twd < 0 ? '超出預算 ' : '預算餘額 ') + amount(Math.abs(cost.balance_twd), ' 元');
     const paths = !c.topology_available ? '缺少可用拓樸，無法判斷路徑變化。'
       : `共 ${c.total_paths} 條路徑假設，${c.paths.length} 條經過所選資產，其中 ${c.paths.filter(p => p.before !== p.estimated).length} 條可行性改變。`;
@@ -440,6 +441,7 @@
       <ol>${c.order.map(row => `<li><strong>${esc(row.id)}</strong> · ${amount(row.hours, ' 小時')} · 前置項目 ${row.after.map(esc).join('、') || '未指定'}<br>${esc(row.prerequisite)}</li>`).join('')}</ol>
       <h4>人力成本與預估效益</h4>
       <p>總工時 ${amount(cost.hours, ' 小時')}，人力成本 ${amount(cost.cost_twd, ' 元')}，${balance}。若根本修正均成功，預估減少 P1 共 ${cost.estimated_removed.P1} 項、P2 共 ${cost.estimated_removed.P2} 項。每減少一項平均工時 ${cost.estimated_removed.P1 + cost.estimated_removed.P2 ? amount(cost.hours_per_removal, ' 小時') : '不適用'}。</p>
+      ${c.budget_scenario ? `<p>依原排程及預算可納入 ${c.budget_scenario.included.length} 項，成本 ${amount(c.budget_scenario.cost_twd, ' 元')}。預估剩餘 P1 共 ${c.budget_scenario.estimated.priorities.P1} 項、P2 共 ${c.budget_scenario.estimated.priorities.P2} 項。暫緩項目：${c.budget_scenario.deferred.map(esc).join('、') || '無'}。<br>${esc(c.budget_scenario.assumptions)}</p>` : '<p>請補齊工時、時薪及預算後再評估可執行範圍。</p>'}
       <h4>所選資產的最高曝險</h4>
       <div class="table-wrap"><table><thead><tr><th>資產</th><th>現況</th><th>預估剩餘</th></tr></thead><tbody>
         ${c.assets.map(a => `<tr><td>${esc(a.asset_id)}</td><td>${score(a.before)}</td><td>${score(a.estimated)}</td></tr>`).join('')}

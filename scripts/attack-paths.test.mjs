@@ -22,6 +22,18 @@ const caseWith = (edges, crownJewel) => ({
   threatIntel: { actors: [] }, exposures: { exposures: [] }, topology: { crown_jewels: [crownJewel], edges }
 });
 const edge = (from, to) => ({ from, to, via: '測試', trust: 'network' });
+
+test('回圈與自連不產生新路徑，過期的唯一出口不能提供入口加分', () => {
+  const exit = { ...edge('B','C'), valid_until:'2026-10-16' };
+  const data = caseWith([edge('internet','A'), edge('A','B'), edge('B','A'), edge('A','A'), exit], 'C');
+  const first = DEMO.analyze(data);
+  assert.deepEqual(first.hypotheses.map(h => h.nodes), [['A','B','C']]);
+  assert.equal(DEMO.toSchema(first, data).attack_path_hypotheses.items[0].period_review, '期間不全，待補證');
+  data.scope.analysis_date = '2026-10-17';
+  const second = DEMO.analyze(data);
+  assert.equal(second.hypotheses.length, 0);
+  assert.ok(second.findings[0].impact < first.findings[0].impact);
+});
 // internet → A → B → … 共 hops 跳，終點是 crown jewel
 const chain = (hops) => {
   const nodes = IDS.slice(0, hops);

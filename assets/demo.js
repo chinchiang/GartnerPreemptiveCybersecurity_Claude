@@ -143,7 +143,13 @@
 
   function scoring(data, params = DEFAULTS, effects = new Map()) {
     const P = { ...DEFAULTS, ...params, inputs: { ...DEFAULTS.inputs, ...(params.inputs || {}) }, weights: { ...DEFAULTS.weights, ...(params.weights || {}) } };
-    const th = RULES.thresholds[P.riskAppetite] || RULES.thresholds.balanced;
+    if (typeof P.riskAppetite !== 'string' || !Object.hasOwn(RULES.thresholds, P.riskAppetite))
+      throw new RangeError('風險胃納設定不符');
+    if ((params.weights !== undefined && (!params.weights || typeof params.weights !== 'object' || Array.isArray(params.weights))) ||
+        Object.entries(P.weights).some(([key, value]) => !Object.hasOwn(DEFAULTS.weights, key) ||
+          !Number.isFinite(value) || value < 0 || value > 2))
+      throw new RangeError('評分權重須使用已知項目及 0 至 2 的有限數值');
+    const th = RULES.thresholds[P.riskAppetite];
 
     // 評分只讀正規化過的清單（scoringRows，#262）：清單裡不是物件的項目跳過、形狀不對的容器當成不存在（#243、#250），
     // Python 核心的 score_findings 照同一條規則，由共用正規化案例與共用評分案例守住
@@ -638,7 +644,8 @@
 
   // 相依關係由使用者指定。清單順序只決定同時可執行時的先後，不能替代核准。
   function planRemediation(result, choices, options = {}) {
-    if (!Array.isArray(choices) || !choices.length || result.refused) return null;
+    if (!Array.isArray(choices) || !choices.length || result.refused ||
+        choices.some(c => !c || typeof c !== 'object') || !options) return null;
     const ids = choices.map(c => c.id);
     const simulation = compareRemediation(result, ids);
     if (!simulation || new Set(ids).size !== ids.length) return null;
@@ -667,15 +674,37 @@
       order.push({ id: c.id, after: [...new Set(c.after)], prerequisite: recommendations.get(c.id).plan.dependency,
         hours: c.hours ?? null, state: c.state });
     }
-    const hours = choices.some(c => c.hours == null) ? null : choices.reduce((sum, c) => sum + c.hours, 0);
-    const cost = hours == null || options.rate == null ? null : hours * options.rate;
-    if ((hours != null && !Number.isSafeInteger(hours)) || (cost != null && !Number.isSafeInteger(cost)))
+    const knownHours = choices.reduce((sum, c) => sum + (c.hours ?? 0), 0);
+    const knownCost = options.rate == null ? null : knownHours * options.rate;
+    const hours = choices.some(c => c.hours == null) ? null : knownHours;
+    const cost = hours == null ? null : knownCost;
+    if (!Number.isSafeInteger(knownHours) || (knownCost != null && !Number.isSafeInteger(knownCost)))
       return { error: '合計超出可精確計算範圍。' };
+    // 以整份計畫的原始預算推估，不以回報進度推定已付款或可用餘額。
+    const shortfall = knownCost == null || options.budget == null ? null : Math.max(0, knownCost - options.budget);
+    let budgetScenario = null;
+    if (cost != null && options.budget != null) {
+      const included = [], removed = new Set();
+      let spent = 0;
+      for (const row of order) {
+        const next = spent + row.hours * options.rate;
+        if (next > options.budget || row.after.some(id => !removed.has(id))) break;
+        spent = next;
+        included.push(row.id);
+        if (recommendations.get(row.id).plan.kind === '根本修正') removed.add(row.id);
+      }
+      const funded = removed.size ? compareRemediation(result, [...removed]) : null;
+      budgetScenario = { verified: false, included, cost_twd: spent,
+        deferred: order.slice(included.length).map(row => row.id),
+        estimated: funded?.estimated ?? simulation.before,
+        assumptions: '按原排程試算，超支或前置僅暫時緩解即停止。假設納入的根本修正成功，未核實付款或驗收。' };
+    }
     const reported = completed.size ? compareRemediation(result, [...completed]) : null;
     const p1 = simulation.before.priorities.P1 - simulation.estimated.priorities.P1;
     const p2 = simulation.before.priorities.P2 - simulation.estimated.priorities.P2;
-    return { ...simulation, order,
+    return { ...simulation, order, budget_scenario: budgetScenario,
       resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
+        known_cost_twd: knownCost, minimum_shortfall_twd: shortfall,
         balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
         estimated_removed: { P1: p1, P2: p2 }, hours_per_removal: p1 + p2 && hours != null ? round1(hours / (p1 + p2)) : null },
       reported: { verified: false, completed: completed.size,
@@ -903,7 +932,8 @@
     if (baseline.size !== findings.length || findings.some(f => !f.finding_id || !Number.isFinite(f.score))) return [];
     const trials = [];
     const keys = Object.keys(DEFAULTS.weights);
-    const steps = key => [-0.1, 0.1].map(delta => round1(P.weights[key] + delta))
+    // 保留呼叫端原有的小數精度，分數仍依規則取一位小數。
+    const steps = key => [-0.1, 0.1].map(delta => Number((P.weights[key] + delta).toPrecision(15)))
       .filter(value => value >= 0 && value <= 2);
     function evaluate(update) {
       const weights = { ...P.weights, ...update };

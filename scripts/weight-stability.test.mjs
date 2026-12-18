@@ -3,6 +3,44 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prepare, scenarios } from './scenarios.mjs';
 import demo from '../assets/demo.js';
+import { spawnSync } from 'node:child_process';
+
+test('無效權重與胃納不產生低風險假象，細分權重依原值調整', () => {
+  const { data } = prepare(scenarios[0]);
+  for (const impact of [NaN, Infinity, -0.01, 2.01, null, '1']) {
+    assert.throws(() => demo.analyze(data, { weights:{ impact } }), /權重/);
+  }
+  for (const weights of [[], null, { impcat:1 }])
+    assert.throws(() => demo.weightStability(data, { weights }), /權重/);
+  for (const riskAppetite of ['constructor', 'other', undefined]) {
+    assert.throws(() => demo.analyze(data, { riskAppetite }), /胃納/);
+    const args = ['scripts/run-demo.mjs', '--json', '--appetite'];
+    const run = spawnSync(process.execPath, riskAppetite ? [...args, riskAppetite] : args, {encoding:'utf8'});
+    assert.equal(run.status, 2);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /--appetite/);
+  }
+  const trials = demo.weightStability(data, {weights:{ impact:0.99 }});
+  assert.deepEqual(trials.filter(t => t.key === 'impact').map(t => t.weight), [0.89,1.09]);
+});
+
+test('六項權重的 64 組端點均有界，反轉弱點清單不改變同分排序或分級', () => {
+  const { data } = prepare(scenarios[0]);
+  const keys = Object.keys(demo.DEFAULTS.weights);
+  const reversed = { ...data, vulnerabilities:[...data.vulnerabilities].reverse() };
+  for (let mask = 0; mask < 2 ** keys.length; mask++) {
+    const weights = Object.fromEntries(keys.map((k,i) => [k, mask & (1 << i) ? 2 : 0]));
+    const run = input => demo.analyze(input, {weights}).findings.map(f => [f.finding_id, f.score, f.priority]);
+    const rows = run(data);
+    assert.equal(rows.length, 14);
+    assert.deepEqual(run(reversed), rows);
+    for (const [, score, priority] of rows) {
+      assert.ok(score >= 0 && score <= 100);
+      assert.equal(priority, score >= 60 ? 'P1' : score >= 40 ? 'P2' : score >= 20 ? 'P3' : 'P4');
+      if (!weights.impact) assert.equal(score, 0);
+    }
+  }
+});
 
 function positions(findings) {
   return new Map(findings.map(f => [f.finding_id, {

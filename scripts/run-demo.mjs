@@ -27,6 +27,10 @@ if (inv >= 0) {
   params.inventoryCompleteness = Number(args[inv + 1]);
 }
 const app = args.indexOf('--appetite'); if (app >= 0) params.riskAppetite = args[app + 1];
+if (!Object.hasOwn(ctx.window.DEMO.RULES.thresholds, params.riskAppetite)) {
+  console.error('--appetite 請填入 strict、balanced 或 tolerant');
+  process.exit(2);
+}
 const data = args.includes('--no-scope') ? { ...ctx.window.CASE_DATA, scope: undefined } : ctx.window.CASE_DATA;
 const R = ctx.window.DEMO.analyze(data, params);
 if (args.includes('--json')) { console.log(JSON.stringify(ctx.window.DEMO.toSchema(R, data, 'demo-engine (scripts/run-demo.mjs) / skill 1.0.0'), null, 2)); process.exit(0); }
