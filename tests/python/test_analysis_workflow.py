@@ -923,6 +923,17 @@ class WorkflowRunTest(unittest.TestCase):
                 self.assertFalse(out)
                 self.assertFalse(adapter.calls)
 
+    def check_review(self, saved):
+        review = saved["data_quality"].pop("decision_review")
+        self.assertEqual(review["weight_trials"], 12)
+        self.assertEqual(review["incomplete_periods"], 19)
+        self.assertEqual(review["sensitive_findings"], 3)
+        changes = [f.pop("weight_changes") for f in saved["exposure_priorities"]["items"]]
+        self.assertEqual(sum(map(len, changes)), 6)
+        for path in saved["attack_path_hypotheses"]["items"]:
+            self.assertEqual(path.pop("period_review"), "期間不全，待補證")
+        self.assertIn("3 項跨級", saved["executive_summary"]["decision_note"])
+
     def test_protected_transfer(self):
         folder = Path(self.tmp.name) / "approved"
         shutil.copytree(ROOT / "examples/synthetic-org", folder)
@@ -1040,9 +1051,13 @@ class WorkflowRunTest(unittest.TestCase):
         for metric, expected in zip(result["metrics"]["items"], [
                 "目前未達門檻", "待比對前週", "待核對阻斷證據", "目前未達門檻", "資料不足", "目前未達門檻"]):
             metric["status"] = expected
-        self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
+        before_failure = json.loads(saved.read_text(encoding="utf-8"))
+        actual = json.loads(saved.read_text(encoding="utf-8"))
+        self.check_review(actual)
+        self.assertNotIn("decision_review", str(adapter.calls))
+        self.assertEqual(actual, result)
         self.assertEqual(approved_run(FakeAdapter(["# 未通過", "{}"]))[0], 4)
-        self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), result)
+        self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), before_failure)
 
     def test_two_stage_conversation(self):
         adapter = FakeAdapter(["# 報告", json.dumps(VALID_OUTPUT)])
@@ -1075,6 +1090,8 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertIn(summary["text"], markdown)
         self.assertIn("14 項發現，14 種弱點", summary["text"])
         self.assertEqual(summary["verified_counts"], VALID_OUTPUT["executive_summary"]["verified_counts"])
+        self.check_review(saved)
+        self.assertIn(summary["decision_note"], markdown)
         self.assertEqual(saved, {**VALID_OUTPUT, "executive_summary": summary})
         self.assertIn(str(self.out / "fake-report.md"), out)
         self.assertIn(str(self.out / "fake-output.json"), out)

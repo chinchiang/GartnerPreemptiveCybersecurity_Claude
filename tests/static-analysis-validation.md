@@ -102,3 +102,19 @@ GitHub Actions 的 verify 工作執行上述命令。單項評分或產生報告
 - P3-22　保留已提交 PNG 及既有差異警告。以 PR #360 的推送及 PR 兩次 CI 觀測值補充對照，十張一致，來源、部署及互動案例各有兩種雜湊。先執行 `node scripts/screenshot-diff.mjs <執行目錄> --annotate`，再執行 `node tests/visual-review.mjs <執行目錄>`，逐一核對十三張圖、尺寸、內容雜湊與紀錄。觀測值不自動表示畫面已獲核准。更新參考前須先核對兩次 CI 與畫面差異。
 - P3-23　核對工作流程採用固定提交、下載包來源、Ed25519 簽章、獨立公鑰指紋、物料清單及正式站內容。缺少物料清單摘要的舊式下載證明應拒絕。選用的 GitHub 產物證明另由 PAGES_ATTESTATION_ENABLED 控制。未設定或 false 時略過，true 時須成功，其他值中止建置。未更改儲存庫選項。
 - P3-24　完成本機回歸後，仍需新版 Windows、Firefox、WebKit、Chromium 本機檔案驗證、視覺複核及正式站 verify-live 才能確認此版發佈。真實付費模型與 Gartner 原文核實各自列管。
+
+<a id="decision-review"></a>
+## P4-01 至 P4-04　決策前複核
+
+以下是本機產生的補充欄位。網站直接用同一份報告顯示與下載。六平臺腳本核對模型輸出後，由本機重建這些欄位。正式模式沿用外傳前的授權清冊計算，僅在本機對應匿名代碼。模型無須提供複核結果。下游讀取舊報告時，欄位不存在應顯示未評估。
+
+| 項目 | 欄位與判讀 |
+|---|---|
+| P4-01 資料品質 | `data_quality.decision_review` 的 `empty_or_disabled` 列出沒有資料列或停用的類別，須向資料擁有者確認是零紀錄或未蒐集。`omitted_assets` 為模擬清冊未納入筆數，正式清冊涵蓋程度仍未知。`inactive` 為日期無效或不在分析日生效的連線數，`unsupported` 為關係不支援的筆數，`conflict` 表示有起訖描述衝突。`incomplete_periods` 為清冊可見且通過日期篩選、缺少起日或迄日的原始連線筆數。各類可能重疊，不能加總為失效筆數。這些欄位無法偵測未登錄的異動。 |
+| P4-02 路徑證據 | `attack_path_hypotheses.items[].period_review` 逐段檢查。任一段或同起訖的有效平行紀錄缺少完整期間，優先提示補證。期間均齊備時，涉及身分信任先查權限，其餘先查可達性。起迄日均含當日。狀態維持 `hypothesis`，仍須核對控制成效。 |
+| P4-03 優先級 | `exposure_priorities.items[].weight_changes` 列出單項權重、調整後的值與新優先級。六項各加減 0.1，跳過超出 0 至 2 的值。`weight_trials` 是試算次數，`sensitive_findings` 為至少跨級一次的發現數。只改變名次不計。零次表示無法比較。未跨級僅適用於本次單項試算，兩項聯合試算仍可在進階區使用。 |
+| P4-04 管理決策 | `executive_summary.decision_note` 是正文外的複核提醒，使用固定文字與筆數。先補齊涵蓋資料，再核對期間、權限、可達性與跨級項目。無資產無法判斷風險，無發現不代表零風險，無路徑不代表已阻斷。正文仍限 300 字。 |
+
+執行 `node --test scripts/management.test.mjs scripts/weight-stability.test.mjs` 及 `python3 -m unittest discover -s tests/python -p test_management.py`。17 組情境涵蓋拒絕未授權輸入及兩套引擎的逐筆比對。內建完整案例有 19 筆連線期間不全，12 次單項試算共有 3 項跨級。F005 在業務影響權重降至 0.9 時由 P1 轉為 P2，原始分級維持 P1。
+
+瀏覽器驗收另核對網頁、Markdown 與 JSON 的提示及遮罩。技術報告仍限授權對象使用。六平臺付費驗收與 P2-01 原文核實獨立列管。

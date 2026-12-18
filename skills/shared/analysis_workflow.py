@@ -1862,8 +1862,86 @@ def local_markdown(report, summary):
             skip = len(heading[1]) if re.search(r"管理摘要|主管摘要|執行摘要|executive summary", heading[2], re.I) else 0
         if not skip:
             lines.append(line)
-    return ("## 管理摘要（本機產生）\n\n" + summary["text"] +
+    return ("## 管理摘要（本機產生）\n\n" + summary["decision_note"] + "\n\n" + summary["text"] +
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
+
+
+def _review_basis(source, projected=None):
+    """本機依授權清冊計算。正式投影只保留代碼、分類、筆數與權重，不保存日期或文字。"""
+    raw = _scoring_data(source)
+    rows = scoring_rows(raw)
+    assets = {a["asset_id"]: a for a in rows["assets"]}
+    names = {key: key for key in assets}
+    findings = {f["finding_id"]: f["finding_id"] for f in rows["vulnerabilities"] if f.get("finding_id")}
+    if projected is not None:
+        names = {a["asset_id"]: b["asset_id"] for a, b in zip(rows["assets"], projected["assets"])}
+        findings = {a["finding_id"]: b["finding_id"] for a, b in
+                    zip(rows["vulnerabilities"], projected.get("vulnerabilities", []))}
+    names["internet"] = "internet"
+    gaps = [key for key, shape in SCORING_ROW_SHAPES.items()
+            if not (rows[key] if shape == "rows" else rows[key][shape["rows"]])]
+    topo = rows["topology"]
+    day = source["scope"].get("analysis_date")
+    _, rejected, conflict, inactive = _path_edges(topo["edges"], assets, assets, topo["crown_jewels"], day)
+    periods = {}
+    undated = 0
+    for edge in topo["edges"]:
+        start, end = edge.get("from"), edge.get("to")
+        if start not in names or end not in assets or not _current_edge(edge, day):
+            continue
+        pair = (names[start], names[end])
+        complete = bool(edge.get("valid_from") and edge.get("valid_until"))
+        undated += not complete
+        periods[pair] = (complete and periods.get(pair, (True,))[0], edge.get("trust") == "identity")
+
+    changes = {key: [] for key in findings.values()}
+    trials = 0
+    if assets and findings:
+        rules = load_scoring_rules()
+        # 只在這輪權重試算內重用同一清冊的身分、設定與控制，避免反覆掃描。
+        effects = {}
+        base = {f["finding_id"]: f["priority"] for f in _score_findings(raw, None, rules, "balanced", 100, effects)}
+        if base:
+            for key, weight in rules["weights"].items():
+                for delta in (-0.1, 0.1):
+                    value = round1(weight + delta)
+                    if not 0 <= value <= 2:
+                        continue
+                    trials += 1
+                    trial = {**rules, "weights": {**rules["weights"], key: value}}
+                    for f in _score_findings(raw, None, trial, "balanced", 100, effects):
+                        fid = f["finding_id"]
+                        if base[fid] != f["priority"]:
+                            changes[findings[fid]].append({"key": key, "weight": value, "priority": f["priority"]})
+    quality = {"empty_or_disabled": gaps, "omitted_assets": 0, "inactive": inactive,
+               "unsupported": rejected, "conflict": conflict, "incomplete_periods": undated,
+               "weight_trials": trials, "sensitive_findings": sum(bool(c) for c in changes.values())}
+    return quality, periods, changes
+
+
+def _attach_review(data, bundle):
+    quality, periods, changes = bundle.get("_local_review") or _review_basis(bundle)
+    findings = data["exposure_priorities"]["items"]
+    paths = data["attack_path_hypotheses"]["items"]
+    assets = object_list(bundle.get("assets"))
+    aliases = {a.get("name"): a["asset_id"] for a in assets}
+    aliases.update({a["asset_id"]: a["asset_id"] for a in assets})
+    for finding in findings:
+        finding["weight_changes"] = changes.get(finding["finding_id"], [])
+    for path in paths:
+        ids = path.get("node_ids") or [aliases.get(n) for n in path["nodes"] if n != "internet"]
+        links = [periods.get(pair, (False, False)) for pair in zip(["internet"] + ids, ids)]
+        path["period_review"] = ("期間不全，待補證" if not links or not all(p[0] for p in links)
+                                 else "期間齊備，待核對權限" if any(p[1] for p in links)
+                                 else "期間齊備，待核對可達性")
+    data["data_quality"]["decision_review"] = quality
+    limits = quality["empty_or_disabled"] or data["data_quality"]["missing_inputs"]
+    notes = ["無可分析資產，無法判斷風險" if not assets else "無發現不代表零風險" if not findings else "",
+             "先核對資料涵蓋與排除原因" if limits else "請確認資料仍有效",
+             "補查連線有效期間" if quality["incomplete_periods"] else "",
+             "逐段核對權限與可達性" if paths else "無路徑不代表已阻斷",
+             f"單項權重試算有 {quality['sensitive_findings']} 項跨級，排程前請複核" if quality["weight_trials"] else "未能試算權重"]
+    data["executive_summary"]["decision_note"] = "。".join(filter(None, notes)) + "。"
 
 
 def attach_local_results(data, bundle):
@@ -1871,6 +1949,7 @@ def attach_local_results(data, bundle):
     percent = None if bundle.get("_projected") else 100
     data["data_quality"]["inventory_basis"] = inventory_view(bundle.get("assets"), percent)[1]
     data["executive_summary"] = local_summary(data, bundle, report_counts(bundle, data, percent))
+    _attach_review(data, bundle)
     if "_local_audit" in bundle:
         data["data_quality"]["scope_counts"] = bundle["_local_audit"]
     findings = data["exposure_priorities"]["items"]
@@ -2114,6 +2193,10 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
     data 是示範引擎的資料形狀（scoring_bundle 的結果，已經篩選過授權範圍）；inputs 是開關，沒寫的視為 True；
     分數表（score_table）不傳開關、一律用預設值（#255），目前只有共用評分案例會傳，用來對照示範引擎網站上的開關。
     入口加分只需要知道哪些入口可達 crown jewel，不窮舉攻擊路徑（reachable_entries，#248）。"""
+    return _score_findings(data, inputs, rules, risk_appetite, inventory, {})
+
+
+def _score_findings(data, inputs, rules, risk_appetite, inventory, effects):
     rules = rules if rules is not None else load_scoring_rules()
     on = {"threatIntel": True, "identities": True, "controls": True, "misconfig": True, "epss": True, "topology": True, "exposures": True,
           **(inputs or {})}
@@ -2130,7 +2213,6 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
     visible = {a.get("asset_id") for a in inventory_view(assets_list, inventory)[0]}
     controls = rows["controls"]["controls"]
     identity_rows, misconfig_rows = rows["identities"], rows["misconfigurations"]
-    effects = {}
 
     def identity_issues(asset_id):
         if not on["identities"]:
@@ -2206,18 +2288,17 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
         else:
             signals.append((_js_num(v.get("cvss_base", _UNDEFINED)) / 10) * L["cvssFallback"] * W["exploit"])
             likelihood += signals[1]
-        ids = identity_issues(v.get("asset_id"))
+        asset_id = v["asset_id"]
+        if asset_id not in effects:
+            effects[asset_id] = (identity_issues(asset_id), misconfigs(asset_id),
+                                 control_effects(controls if on["controls"] else [], asset_id))
+        ids, mc, (ctl, gaps, conflicts) = effects[asset_id]
         if ids:
             likelihood += min(L["identity"]["cap"], len(ids)) * W["identity"]
             factors.append(f"身分弱點 ×{len(ids)}")
-        mc = misconfigs(v.get("asset_id"))
         if mc:
             likelihood += min(L["misconfig"]["cap"], len(mc) * L["misconfig"]["perItem"]) * W["control"]
             factors.append(f"設定偏差 ×{len(mc)}")
-        asset_id = v.get("asset_id")
-        if asset_id not in effects:
-            effects[asset_id] = control_effects(controls if on["controls"] else [], asset_id)
-        ctl, gaps, conflicts = effects[asset_id]
         if conflicts:
             factors.append("控制涵蓋與缺口衝突，僅計缺口：" + "、".join(conflicts))
         credit = min(L["controls"]["cap"], len(ctl) * L["controls"]["perItem"]) * W["control"]
@@ -2518,6 +2599,7 @@ def _execute(adapter, args, audit):
                 raise Abort("[中止] 外傳核准、用量帳本或模型呼叫失敗，請檢查本機設定") from None
             raise Abort(f"[錯誤] 呼叫 {adapter.display_name} API 失敗：{type(exc).__name__}，請檢查金鑰、模型、額度及連線") from None
         if args.production:
+            bundle["_local_review"] = _review_basis(original, bundle)
             bundle["_projected"] = True
             bundle["_excluded_assets"] = bool(original["scope"]["authorized_scope"].get("excluded_assets"))
         if args.production and scores and bundle.get("topology"):

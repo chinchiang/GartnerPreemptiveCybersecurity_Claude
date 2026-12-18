@@ -13,10 +13,15 @@ import analysis_workflow as aw
 CASES = """
 import demo from './assets/demo.js';
 import { prepare, scenarios } from './scripts/scenarios.mjs';
-const extra = ['empty', 'low', 'p2', 'tie', 'masked', 'authorized', 'partial'];
+const extra = ['dated', 'partial-period', 'empty', 'low', 'p2', 'tie', 'masked', 'authorized', 'partial'];
 const cases = [...scenarios, ...extra.map(id => ({id}))].map(spec => {
   const { data, inputs, bundle } = prepare(spec);
   const id = spec.id;
+  if (id === 'dated' || id === 'partial-period') {
+    for (const e of data.topology.edges)
+      Object.assign(e, { valid_from:data.scope.analysis_date, valid_until:data.scope.analysis_date });
+    if (id === 'partial-period') delete data.topology.edges[0].valid_until;
+  }
   if (id === 'empty') data.vulnerabilities.length = 0;
   if (id === 'p2' || id === 'low') {
     const row = data.vulnerabilities.find(v => v.finding_id === (id === 'p2' ? 'F006' : 'F004'));
@@ -45,7 +50,7 @@ class Management(unittest.TestCase):
     def test_cross_engine(self):
         cases = json.loads(subprocess.check_output(
             ["node", "--input-type=module", "-e", CASES], cwd=ROOT, timeout=30))
-        self.assertEqual(len(cases), 15)
+        self.assertEqual(len(cases), 17)
         rules = aw.load_scoring_rules()
         for case in cases:
             name, bundle, report = case["id"], case["bundle"], case["report"]
@@ -62,9 +67,20 @@ class Management(unittest.TestCase):
                 self.assertEqual([row["priority"] for row in table],
                                  [row["priority"] for row in report["exposure_priorities"]["items"]])
                 report["executive_summary"] = {"text": "PRIVATE"}
+                expected = report["data_quality"].pop("decision_review")
+                priorities = report["exposure_priorities"]["items"]
+                paths = report["attack_path_hypotheses"]["items"]
+                changes = [f.pop("weight_changes") for f in priorities]
+                periods = [p.pop("period_review") for p in paths]
+                for path in paths:
+                    path.pop("node_ids")
+                    path["period_review"] = "PRIVATE"
                 aw.attach_local_results(report, bundle)
+                self.assertEqual(report["data_quality"]["decision_review"], expected)
+                self.assertEqual([f["weight_changes"] for f in priorities], changes)
+                self.assertEqual([p["period_review"] for p in paths], periods)
                 local = report["executive_summary"]
-                for key in ["audience", "verified_counts", "decisions_requested", "confidence", "missing_inputs"]:
+                for key in ["decision_note", "audience", "verified_counts", "decisions_requested", "confidence", "missing_inputs"]:
                     self.assertEqual(local[key], site[key])
                 for summary in (site, local):
                     self.assertLessEqual(len(summary["text"]), 300)

@@ -67,3 +67,50 @@ test('同分發現及同可行性路徑換序不影響首要決策與前三條�
   data.topology.edges.push(data.topology.edges.shift());
   assert.deepEqual(snapshot(), base);
 });
+
+test('決策複核分開揭露缺漏、有效期間、身分權限及未驗證狀態', () => {
+  const data = sample();
+  const run = params => demo.toSchema(demo.analyze(data, params), data);
+  const original = run();
+  assert.equal(original.data_quality.decision_review.incomplete_periods, 19);
+  assert.ok(original.attack_path_hypotheses.items.every(p => p.period_review === '期間不全，待補證'));
+  const day = data.scope.analysis_date;
+  for (const edge of data.topology.edges) Object.assign(edge, { valid_from: day, valid_until: day });
+  const dated = run();
+  assert.equal(dated.data_quality.decision_review.incomplete_periods, 0);
+  const paths = dated.attack_path_hypotheses.items;
+  assert.ok(paths.every(p => p.status === 'hypothesis'));
+  assert.ok(paths.some(p => p.period_review === '期間齊備，待核對權限'));
+  assert.ok(paths.some(p => p.period_review === '期間齊備，待核對可達性'));
+  assert.deepEqual(dated.exposure_priorities.items, original.exposure_priorities.items);
+  const edge = data.topology.edges.find(e => e.from === 'internet' && e.to === paths[0].entry_id);
+  delete edge.valid_until;
+  assert.equal(run().attack_path_hypotheses.items[0].period_review, '期間不全，待補證');
+  data.topology.edges.push({...edge, via:'衝突描述'});
+  assert.equal(run().data_quality.decision_review.conflict, true);
+  edge.valid_until = '2026-09-07';
+  assert.equal(run().data_quality.decision_review.inactive, 1);
+  const empty = run({ inventoryCompleteness: 0, inputs: { topology: false } });
+  assert.ok(empty.data_quality.decision_review.empty_or_disabled.includes('topology'));
+  assert.equal(empty.data_quality.decision_review.omitted_assets, 12);
+  assert.equal(empty.data_quality.decision_review.weight_trials, 0);
+  assert.match(empty.executive_summary.decision_note, /無法判斷風險.*無路徑不代表已阻斷.*未能試算/);
+  data.vulnerabilities = [];
+  assert.match(run().executive_summary.decision_note, /無發現不代表零風險/);
+});
+
+test('單項權重只記錄跨級，保留原始優先級與授權守門', () => {
+  const data = sample();
+  const report = demo.toSchema(demo.analyze(data), data);
+  const rows = report.exposure_priorities.items;
+  assert.equal(report.data_quality.decision_review.weight_trials, 12);
+  assert.equal(report.data_quality.decision_review.sensitive_findings, 3);
+  assert.deepEqual(rows.filter(f => f.weight_changes.length).map(f => f.finding_id), ['F005','F006','F004']);
+  const item = rows.find(f => f.finding_id === 'F005');
+  assert.equal(item.priority, 'P1');
+  assert.deepEqual(item.weight_changes, [{key:'impact', weight:0.9, priority:'P2'}]);
+  assert.match(report.executive_summary.decision_note, /3 項跨級/);
+  assert.equal(demo.toSchema(demo.analyze(data, {weights:{impact:2}}), data).data_quality.decision_review.weight_trials, 11);
+  delete data.scope;
+  assert.equal(demo.toSchema(demo.analyze(data), data).data_quality.decision_review, undefined);
+});
