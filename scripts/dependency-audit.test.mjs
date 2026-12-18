@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dependencies, inspectRelease } from './dependency-audit.mjs';
+import { dependencies, inspectRelease, npmIssues } from './dependency-audit.mjs';
+import { policyGaps, required } from './check-policy.mjs';
 import { drill } from './dependency-drill.mjs';
 
 test('六平臺鎖定版本去重並保留發行檔雜湊', () => {
@@ -25,6 +26,7 @@ test('拒絕錯誤版本、缺漏通報、已撤回發行檔與有效弱點', ()
   assert.deepEqual(check({ vulnerabilities:[{ id:'PYSEC-1' }] }), ['PYSEC-1']);
   assert.throws(() => check({ info:{ ...info, version:'2' } }), /不符/);
   assert.throws(() => check({ vulnerabilities:null }), /不完整/);
+  assert.throws(() => check({ vulnerabilities:[{ withdrawn:true }] }), /撤回資料/);
   assert.ok(check({ info:{ ...info, yanked:true } }).length);
   assert.ok(check({ urls:[{ ...file, yanked:true }] }).length);
   pkg.hashes.add('b'.repeat(64));
@@ -33,16 +35,46 @@ test('拒絕錯誤版本、缺漏通報、已撤回發行檔與有效弱點', ()
 
 test('相依稽核僅讀取原始碼且兩項稽核皆須成功', () => {
   const yaml = readFileSync(new URL('../.github/workflows/dependency-audit.yml', import.meta.url), 'utf8');
-  for (const expected of ['schedule:', 'pull_request:', 'workflow_dispatch:', 'contents: read',
+  for (const expected of ['schedule:', 'workflow_call:', 'workflow_dispatch:', 'contents: read',
     'persist-credentials: false', 'npm audit --include=dev --audit-level=low', 'node scripts/dependency-audit.mjs'])
     assert.ok(yaml.includes(expected), expected);
   assert.doesNotMatch(yaml, /: write|pull_request_target|continue-on-error|secrets\.|\|\| true/);
   for (const step of yaml.match(/uses: .*/g)) assert.match(step, /@[a-f0-9]{40} /);
   assert.ok(yaml.indexOf('node scripts/build-data.mjs') > 0);
-  assert.ok(yaml.indexOf('git diff --binary') > yaml.indexOf('node scripts/build-data.mjs'));
-  assert.ok(yaml.indexOf('exit 1') > yaml.indexOf('git diff --binary'));
+  assert.match(yaml, /git read-tree HEAD\s+git add -A -f .*downloads\/\s+git diff --cached --binary/);
+  assert.ok(yaml.indexOf('exit 1') > yaml.indexOf('git diff --cached'));
   assert.match(yaml, /dependency-sync\.patch/);
   assert.doesNotMatch(yaml, /git push|git apply/);
+});
+
+test('必要工作涵蓋所有 PR，拒絕缺項、非嚴格模式及其他應用程式', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.match(ci, /pull_request:\n  push:/);
+  assert.match(ci, /supply-chain:\s+uses: \.\/\.github\/workflows\/dependency-audit.yml/);
+  assert.match(ci, /needs: \[unit, verify, real-sdk, compatibility, supply-chain\]\s+if: .*always/);
+  assert.ok(ci.includes('all(.[]; .result == "success")'));
+  assert.equal(required.length, 14);
+  const parameters = { strict_required_status_checks_policy:true,
+    required_status_checks:required.map(context => ({ context, integration_id:15368 })) };
+  const rules = [{ type:'pull_request' }, { type:'required_status_checks', parameters }];
+  assert.deepEqual(policyGaps(rules), []);
+  parameters.required_status_checks.find(c => c.context === 'real-sdk (claude)').integration_id = 0;
+  assert.deepEqual(policyGaps(rules), ['real-sdk (claude)']);
+  parameters.strict_required_status_checks_policy = false;
+  assert.equal(policyGaps(rules).length, 14);
+  assert.equal(policyGaps([]).length, 15);
+});
+
+test('區分 npm 有效弱點、服務中斷、缺漏及矛盾資料', () => {
+  const counts = { total:0, high:0, critical:0, moderate:0, info:0, low:0 };
+  const report = { auditReportVersion:2, metadata:{ vulnerabilities:counts }, vulnerabilities:{} };
+  assert.deepEqual(npmIssues(report), []);
+  assert.match(npmIssues({ error:{} })[0], /服務/);
+  assert.match(npmIssues({})[0], /不完整/);
+  counts.total = counts.high = 1;
+  assert.match(npmIssues(report)[0], /不完整/);
+  report.vulnerabilities.example = {};
+  assert.match(npmIssues(report)[0], /已知弱點/);
 });
 
 test('演練拒絕任意參照、無版本切換及錯版套件', () => {

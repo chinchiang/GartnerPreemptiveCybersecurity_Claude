@@ -35,3 +35,26 @@
 - P5-07 成功後保存公開證據與機器可讀紀錄。執行器會從同一次執行下載產物，核對三份檔案與原件逐位元組一致。請確認上傳、回讀步驟及保留期限。
 - P5-08 重建後若有差異，要求修正並提供唯讀差異檔，不自動提交。
 - P5-09 以第五階段結案提交演練相依回復。五份來源鎖定檔不同，舊版與目前版各 17 個檔案一致。正式回復須另行審查與發布。
+
+## 第二批次發布結果
+
+[PR #370](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/370) 合併提交 `c95ee02bd31aacbb095c85b3afe1e9b453e47637`。[正式部署](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50254992354) 雙簽證查驗成功，第一次回讀通過 40 個檔案與 9 個 ZIP。三份證據在上傳後重新下載逐一比對，保留至 2027-01-17。
+
+## 第三批次 P5-10 至 P5-14
+
+| 項目 | 本機複查與驗收 | 待確認事項 |
+|---|---|---|
+| P5-10 | 有效規則要求 10 項。browser 先核對五組工作結果。實際執行工作流程中的 jq 判斷，五組各測成功、失敗、取消、略過與結果缺漏，25 組符合預期。 | GitHub 拒絕寫入規則。待管理員確認六平臺、兩個相容性工作及可重用工作流程實際名稱，補齊 Claude、Firefox、WebKit 與稽核。 |
+| P5-11 | 六平臺需求與鎖定版本通過。要求 openai>=999.0、衝突範圍、排除現有版本、缺少額外功能及重複需求均會被拒絕。 | 升級套件或切換 Python 版本時重跑。 |
+| P5-12 | 暫存儲存庫重建差異測試涵蓋未追蹤 ZIP、刪除、修改及重新命名，原始索引不變。 | 有差異的 PR 須確認可下載差異檔。 |
+| P5-13 | [手動稽核](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50257067452) 使用當時 main 版本並通過。新版在本機核對 npm、50 個 Python 套件版本及 1,697 筆相異雜湊。 | 警示仍關閉，安全更新狀態無法讀取。兩項設定寫入均遭拒。新版手動與排程工作會另查分支規則，補齊前預期回報失敗。排程實跑及通知送達待查。 |
+| P5-14 | 139 個元件，包含六平臺、123 筆分平臺 Python 套件、2 個 npm 套件及 8 個外部動作。219 條相依關係。逐一比對 Python 版本與發行檔雜湊，通過 CycloneDX 1.6 驗證。 | 新版正式發布時再核對雙簽證及三份發布證據。 |
+
+**重現格式驗證**　使用隔離的驗收環境，需有 jsonschema 4.18 以上及 referencing。將 [官方 schema 目錄](https://github.com/CycloneDX/specification/tree/52dc6af1178c975df9b4e880ed34fee682daa7de/schema) 中的 bom-1.6.schema.json、jsf-0.82.schema.json、spdx.schema.json 放到 scratch/schema。驗證器會先確認三份檔案的 SHA-256，不從網路解析參照。以下命令以目前提交碼標示本機測試產物，不會簽證或部署。
+
+```bash
+node --input-type=module -e "import {softwareBill} from './scripts/verify-publish.mjs'; process.stdout.write(softwareBill(process.argv[1]))" "$(git rev-parse HEAD)" > scratch/bill.json
+python3 tests/check-cyclonedx.py scratch/bill.json scratch/schema
+```
+
+**本機回歸**　Node.js 22、24 各 764 項通過，Windows 專屬 7 項各略過。Python 3.11、3.12 各 254 項通過。靜態檢查 46 項、Chromium 121 項通過。4,000 筆發現的完整報告共 5,695,944 位元組，SHA-256 與第二批次相同。九種突變均被偵測，包括略過版本、額外功能、發行檔摘要、間接關係、未追蹤檔案、規則來源、嚴格模式與兩種 npm 異常。Windows 與 Firefox、WebKit 尚待遠端執行。未進行付費模型或 P2-01 查證。

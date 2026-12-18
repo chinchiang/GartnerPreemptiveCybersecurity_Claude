@@ -38,7 +38,19 @@ test('簽章綁定工作流程、提交、清單及 ZIP，拒絕其他公鑰與�
   const bill = JSON.parse(original);
   assert.equal(bill.metadata.component.version, env.GITHUB_SHA);
   assert.equal(bill.specVersion, '1.6');
-  const platforms = new Set(bill.components.map(c => c.properties.find(p => p.name === 'pea:platform').value));
+  const local = bill.components.filter(c => c.purl?.startsWith('pkg:pypi/'));
+  const platforms = new Set(local.map(c => c.properties.find(p => p.name === 'pea:platform').value));
+  const graph = new Map(bill.dependencies.map(d => [d.ref, d.dependsOn]));
+  assert.equal(graph.size, bill.components.length + 1);
+  assert.ok(graph.get('site').includes('claude'));
+  assert.ok(graph.get('claude').includes('claude/anthropic'));
+  assert.ok(graph.get('chatgpt/openai').includes('chatgpt/pydantic'));
+  assert.deepEqual(graph.get('node_modules/playwright'), ['node_modules/playwright-core']);
+  assert.ok(bill.components.some(c => c.name === 'actions/attest' && c.scope === 'excluded'));
+  for (const c of local) {
+    assert.match(c.properties.find(p => p.name === 'pea:allowedSHA256').value, /^[a-f0-9]{64}(,[a-f0-9]{64})*$/);
+    for (const child of graph.get(c['bom-ref'])) assert.ok(graph.has(child));
+  }
   assert.deepEqual([...platforms].sort(), ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok']);
   assert.ok(bill.components.some(c => c['bom-ref'] === 'claude/anthropic'));
   writeFileSync(inventory, '{}');

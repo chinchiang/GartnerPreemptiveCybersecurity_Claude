@@ -4,7 +4,8 @@ import { appendFileSync, lstatSync, readdirSync, readFileSync, writeFileSync, mk
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { buildOutputs, inputFilesFrom, lockedSpecs } from './build-outputs.mjs';
+import { inventory } from './inventory.mjs';
+import { buildOutputs, inputFilesFrom } from './build-outputs.mjs';
 import { stampLastUpdated } from './stamp-last-updated.mjs';
 import { buildZip } from './zip-util.mjs';
 
@@ -118,26 +119,8 @@ export function verifyPublish(dir, expected) {
       readFileSync(join(dir, 'downloads/SHA256SUMS.txt'), 'utf8') !== sums.join('')) throw Error('摘要清單不符');
 }
 
-// 只盤點使用者下載包中 Python 鎖定檔涵蓋的相依套件，依平臺分開記錄。
 export function softwareBill(commit) {
-  const components = [];
-  for (const path of [...approved].filter(p => p.endsWith('/requirements.txt')).sort()) {
-    const platform = path.split('/')[1];
-    const lock = readFileSync(join(root, path), 'utf8');
-    if (lock !== readFileSync(join(root, '.github/model-acceptance', platform + '-requirements.txt'), 'utf8'))
-      throw Error('下載包與驗收鎖定檔不一致');
-    for (const spec of lockedSpecs(lock, path)) {
-      const [raw, version] = spec.split(/\s+/)[0].split('==');
-      const name = raw.split('[')[0].toLowerCase().replace(/[-_.]+/g, '-');
-      const purl = 'pkg:pypi/' + name + '@' + encodeURIComponent(version);
-      components.push({ type: 'library', name, version, purl, 'bom-ref': platform + '/' + name,
-        properties: [{ name: 'pea:platform', value: platform }, { name: 'pea:lockSHA256', value: hash(lock) }] });
-    }
-  }
-  if (new Set(components.map(c => c['bom-ref'])).size !== components.length) throw Error('重複的套件識別碼');
-  return Buffer.from(JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', version: 1,
-    metadata: { component: { type: 'application', name: 'PEA Python workflows', version: commit } },
-    components }, null, 2) + '\n');
+  return inventory(root, commit, [...approved].filter(p => p.endsWith('/requirements.txt')).sort());
 }
 
 export function assemble(dir, iso, base = '/', release = null) {
