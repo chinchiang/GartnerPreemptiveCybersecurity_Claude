@@ -304,7 +304,15 @@
     return { P, th, rows, assets, assetList, hidden, outOfScope, excludedByList, edges, edgeConflict, inactiveEdges, excludedEdges, findings };
   }
 
+  function recentObservation(e, day) {
+    if (!Object.hasOwn(e, 'last_observed')) return true;
+    if (![day, e.last_observed].every(v => typeof v === 'string' && GATE.isFullDate(v))) return false;
+    const age = (Date.parse(day) - Date.parse(e.last_observed)) / 86400000;
+    return age >= 0 && age <= 90 && (!e.valid_from || (typeof e.valid_from === 'string' && e.last_observed >= e.valid_from));
+  }
+
   function currentEdge(e, date) {
+    if (!recentObservation(e, date)) return false;
     for (const key of ['valid_from', 'valid_until']) {
       if (Object.hasOwn(e, key) && (typeof e[key] !== 'string' || !GATE.isFullDate(e[key]) ||
           typeof date !== 'string' || !GATE.isFullDate(date))) return false;
@@ -313,7 +321,7 @@
   }
 
   // 同向同信任類型、每條有獨立代碼才合併不同說明。同一節點序列只計一次。
-  function indexPathEdges(links) {
+  function indexPathEdges(links, evidence) {
     const groups = new Map();
     for (const e of links) {
       const key = JSON.stringify([e.from, e.to]);
@@ -336,6 +344,17 @@
         return true;
       });
       const via = [...new Set([...byId.keys()].sort().map(id => byId.get(id)))].join('、');
+      if (!valid && evidence) {
+        const known = new Map();
+        const contradiction = group.some(e => {
+          if (e.trust !== first.trust) return true;
+          if (typeof e.connection_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(e.connection_id)) return false;
+          if (known.has(e.connection_id)) return known.get(e.connection_id) !== e.via;
+          known.set(e.connection_id, e.via);
+          return false;
+        });
+        evidence[contradiction ? 'conflicting_pairs' : 'ambiguous_pairs']++;
+      }
       edges.set(key, valid ? { from: first.from, to: first.to, trust: first.trust, via } : null);
     }
     return edges;
@@ -547,9 +566,9 @@
       { stage: '驗證執行授權', who: 'CISO', what: '任何外部掃描、BAS 或滲透測試須書面授權' }
     ];
     const missingSummary = [...new Set(findings.flatMap(f => f.missing))];
-    if (S.inactiveEdges) missingSummary.push(`排除 ${S.inactiveEdges} 條未生效、已失效或日期無效的拓樸關係`);
+    if (S.inactiveEdges) missingSummary.push(`排除 ${S.inactiveEdges} 條未生效、已失效、日期無效或觀測逾期的拓樸關係`);
     if (S.excludedEdges) missingSummary.push(`排除 ${S.excludedEdges} 條與對外狀態矛盾或無法支持後續移動的資料關係`);
-    if (S.edgeConflict) missingSummary.push('相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分');
+    if (S.edgeConflict) missingSummary.push('相同起訖的拓樸描述有衝突或缺少獨立連線識別，排除該組關係及其入口加分');
     if (hidden.length) missingSummary.push(`資產清冊不完整：${hidden.length} 筆資產未納入分析`);
     if (outOfScope.length) missingSummary.push(`範圍外資產已排除：${outOfScope.join('、')}`);
     if (excludedByList.length) missingSummary.push(`依排除清單排除：${excludedByList.join('、')}`);
@@ -784,15 +803,39 @@
     }
     if (!enabled.epss) gaps.push('epss');
     const dated = new Map();
+    const evidence = { observation_gaps: 0, rejected_observations: 0, ambiguous_pairs: 0, conflicting_pairs: 0 };
+    const unseen = new Set(), current = [];
     let undated = 0;
     for (const e of enabled.topology ? R.rows.topology.edges : []) {
-      if (!visible.has(e.to) || (e.from !== 'internet' && !visible.has(e.from)) ||
-          !currentEdge(e, data.scope.analysis_date)) continue;
+      if (!visible.has(e.to) || (e.from !== 'internet' && !visible.has(e.from))) continue;
+      if (!recentObservation(e, data.scope.analysis_date)) evidence.rejected_observations++;
+      if (!currentEdge(e, data.scope.analysis_date)) continue;
+      current.push(e);
       const key = JSON.stringify([e.from, e.to]);
+      if (!e.last_observed) {
+        unseen.add(key);
+        evidence.observation_gaps++;
+      }
       const complete = !!(e.valid_from && e.valid_until);
       if (!complete) undated++;
       dated.set(key, complete && dated.get(key) !== false);
     }
+    if (R.edgeReview.conflict) indexPathEdges(current, evidence);
+    let supported = false;
+    evidence.path_basis = R.hypotheses.map(h => {
+      if (h.edges.some(e => e.trust === 'identity')) return '身分信任不能證明網路可達，請另核對權限及路由';
+      if (h.edges.some(e => e.trust !== 'network' && !(e.from === 'internet' && e.trust === 'exposed')))
+        return '含非網路關係，須另查存取條件';
+      if (h.edges.some(e => unseen.has(JSON.stringify([e.from, e.to])) ||
+          !dated.get(JSON.stringify([e.from, e.to])))) return '觀測或期間不足，請更新連線紀錄';
+      supported = true;
+      return '近期網路紀錄支持假設，仍須核對現況';
+    });
+    // 只判斷清冊是否支持至少一條網路假設。未找到也不能推論現場已阻斷。
+    evidence.network_basis = supported ? 'candidate' :
+      (!current.length || R.hypotheses.length || R.edgeReview.conflict || R.edgeReview.unsupported ||
+        evidence.rejected_observations || evidence.observation_gaps || undated || inventory.hidden.length ||
+        !R.rows.topology.crown_jewels.length) ? 'unknown' : 'not_found';
     const grades = R.hypotheses.map(h => {
       if (h.edges.some(e => !dated.get(JSON.stringify([e.from, e.to])))) return '期間不全，待補證';
       if (h.edges.some(e => e.trust === 'identity')) return '期間齊備，待核對權限';
@@ -809,6 +852,13 @@
     const sensitive = [...changes.values()].filter(list => list.length).length;
     const quality = { empty_or_disabled: gaps, omitted_assets: inventory.hidden.length,
       ...R.edgeReview, incomplete_periods: undated, weight_trials: trials.length, sensitive_findings: sensitive };
+    const base = new Map(R.findings.map(f => [f.finding_id, f.score]));
+    evidence.without_entry = scoring({ ...data, topology: { ...data.topology, edges: [] } }, R.params)
+      .findings.filter(f => f.score !== base.get(f.finding_id))
+      .map(({ finding_id, score, priority }) => ({ finding_id, score, priority }));
+    quality.evidence = evidence;
+    quality.follow_up = R.recs.map(r => ({ finding_id: r.finding_id, review_days: r.priority === 'P1' ? 1 : 7,
+      checkpoint: '資產負責人先核對證據與變更窗口，未驗收前保留原風險，逾期提報主管' }));
     const note = [
       !visible.size ? '無可分析資產，無法判斷風險' : !R.findings.length ? '無發現不代表零風險' : '',
       gaps.length || inventory.hidden.length || R.missingSummary.length ? '先核對資料涵蓋與排除原因' : '請確認資料仍有效',

@@ -101,7 +101,15 @@ try {
   assert.ok(download < 30000);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
-  assert.equal(sha256, 'c96ad6948c3bb20a353ae526b426d9f232af8e1dccd9762e1c057f3b4e02fcf5');
+  assert.equal(sha256, 'dde63f2778c83bd950888296767874161da96fed6feeb9bfe09ef1a92885e3b3');
+  const legacy = JSON.parse(bytes);
+  const review = legacy.data_quality.decision_review;
+  assert.equal(review.evidence.observation_gaps, 1999);
+  assert.equal(review.follow_up.length, legacy.remediation.items.length);
+  delete review.evidence;
+  delete review.follow_up;
+  assert.equal(createHash('sha256').update(JSON.stringify(legacy, null, 2)).digest('hex'),
+    'c96ad6948c3bb20a353ae526b426d9f232af8e1dccd9762e1c057f3b4e02fcf5');
   const previous = page.getByRole('button', {name:'曝險優先序上一頁'});
   await previous.press('Enter');
   assert.ok(await previous.isDisabled());

@@ -5,6 +5,62 @@ import { prepare, scenarios } from './scenarios.mjs';
 import demo from '../assets/demo.js';
 
 const sample = () => prepare(scenarios[0]).data;
+
+test('觀測時效、關係識別與網路依據分開判斷，保持順序無關', () => {
+  const data = sample();
+  const valid = { valid_from:'2026-01-01', valid_until:'2026-12-31', last_observed:'2026-06-10' };
+  const start = { ...valid, from:'internet', to:'A01', trust:'exposed', via:'入口' };
+  const a = { ...valid, from:'A01', to:'A06', via:'甲', trust:'network', connection_id:'A' };
+  const b = { ...a, via:'乙', connection_id:'B' };
+  const examine = (...edges) => {
+    data.topology = { crown_jewels:['A06'], edges:[start, ...edges] };
+    const result = demo.analyze(data);
+    return demo.toSchema(result, data).data_quality.decision_review.evidence;
+  };
+  assert.equal(examine(a, b).network_basis, 'candidate');
+  assert.deepEqual(examine(a, b), examine(b, a));
+  for (const missing of [undefined, '', ' ', 'a!']) {
+    const other = {...b, connection_id:missing};
+    assert.equal(examine(a, other).ambiguous_pairs, 1);
+    assert.equal(examine(other, a, {...b, connection_id:'A'}).conflicting_pairs, 1);
+    assert.equal(examine(a, other).without_entry.length, 0);
+  }
+  assert.equal(examine(a, {...b, trust:'identity'}).conflicting_pairs, 1);
+  assert.equal(examine({...a, trust:'identity'}).network_basis, 'unknown');
+  for (const last_observed of [null, 123, '2026-06-09', '2026-09-09', '2026-02-29']) {
+    const review = examine({...a, last_observed});
+    assert.equal(review.rejected_observations, 1);
+    assert.equal(review.network_basis, 'unknown');
+    assert.deepEqual(review.without_entry, []);
+    assert.deepEqual(review.path_basis, []);
+  }
+});
+
+test('入口試算只移除入口因子，改善複核期限不代表已完成', () => {
+  for (const inventoryCompleteness of [50, 100]) for (const riskAppetite of ['strict', 'balanced', 'tolerant']) {
+    const data = sample();
+    const params = { inventoryCompleteness, riskAppetite, weights:{impact:1.1} };
+    const result = demo.analyze(data, params);
+    const review = demo.toSchema(result, data).data_quality.decision_review;
+    const trial = demo.analyze({...data, topology:{...data.topology, edges:[]}}, params);
+    const byId = new Map(trial.findings.map(f => [f.finding_id, f]));
+    const delta = new Map(review.evidence.without_entry.map(f => [f.finding_id, f]));
+    for (const f of result.findings) {
+      const before = byId.get(f.finding_id);
+      assert.equal(delta.has(f.finding_id), before.score !== f.score);
+      assert.equal(delta.get(f.finding_id)?.priority ?? f.priority, before.priority);
+      assert.ok(before.score <= f.score);
+    }
+    assert.equal(review.follow_up.length, result.recs.length);
+    for (const [i, rec] of result.recs.entries()) {
+      const row = review.follow_up[i];
+      assert.equal(row.finding_id, rec.finding_id);
+      assert.equal(row.review_days, rec.priority === 'P1' ? 1 : 7);
+      assert.match(row.checkpoint, /未驗收前保留原風險/);
+      assert.ok(rec.owner && rec.verify && rec.plan.dependency && rec.plan.residual && rec.approval);
+    }
+  }
+});
 const marker = 'vpn-gw-01 192.0.2.8 2001:db8::1 alice@example.org DOMAIN\\alice';
 const exposed = /vpn-gw-01|192\.0\.2|2001:db8|alice|PRIVATE/;
 

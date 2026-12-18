@@ -6,6 +6,12 @@
 
 [正式部署](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50278760743) 的合併提交為 `c2bdb976d247bf66bb1281c50229c6382b1590b6`。兩份簽證與 verify-live 第一次回讀成功，40 個檔案含 9 個 ZIP。按合併提交重建的 SBOM 通過 CycloneDX 1.6 且摘要相同。三份證據已由 GitHub 執行器重新下載比對，該次保存期限仍為 2027-01-17。
 
+## P5-15 至 P5-18 正式發布
+
+[PR #372](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/372) 兩輪各 14 項工作成功，Windows 各 776 項無略過。PR 首次 WebKit 等待下載核對按鈕穩定超時，同一提交重跑成功。兩輪各 13 張截圖的摘要符合核准基準，含來源與部署頁的成對版本。三個瀏覽器完整報告摘要一致。
+
+[正式部署](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50294627521) 第一次回讀 40 個檔案，含 9 個 ZIP。兩份簽證對應同一提交及執行編號。三份證據回讀成功，GitHub 標示到期日為 2027-03-18。[手動巡檢](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50294899424) 回讀相同版本，在隔離目錄復原 41 個檔案，含控制檔。這次未切換正式站版本，未驗證每日排程觸發。[發布索引](release-history.json)只保留查驗紀錄，證據原件仍須另行長期保存。
+
 ## P5-15 至 P5-18 本機驗收
 
 - P5-15 使用完整 Git 歷史，依[部署指南](../docs/guides/deployment.md)對 #370 與 #371 兩版各復原 39 個網站檔案（含控制檔與九個 ZIP）。僅讀取歷史提交的檔案物件，未執行舊版程式。比較結果顯示首頁時間戳記、指南與資料摘要不同，SBOM 亦已更新。

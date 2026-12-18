@@ -267,6 +267,11 @@ class PathEvidence(unittest.TestCase):
         aliases = {a["asset_id"]: "masked-" + a["asset_id"] for a in BUNDLE["assets"]}
         for extra, allowed in [
             ({"valid_from": day, "valid_until": day}, True),
+            ({"last_observed": "2026-06-10"}, True),
+            ({"last_observed": "2026-06-09"}, False),
+            ({"last_observed": "2026-09-09"}, False),
+            ({"last_observed": "2026-09-07", "valid_from": day}, False),
+            ({"last_observed": None}, False),
             ({"valid_until": "2026-09-07"}, False),
             ({"valid_from": "2026-09-09"}, False),
             ({"valid_until": "2026-02-29"}, False),

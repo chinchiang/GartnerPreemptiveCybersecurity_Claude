@@ -44,6 +44,7 @@ class PeriodComparison(unittest.TestCase):
             ["node", "--input-type=module", "-e", program], cwd=ROOT, timeout=30))
         change = periods.compare(before, after)
         self.assertEqual(change["路徑假設"]["持續出現序列"], 9)
+        self.assertIn("無法據此判定可達性", change["路徑假設"]["提醒"])
         self.assertNotIn("A01", str(change))
         self.assertNotIn("vpn-gw", str(change))
         self.assertEqual(change["持續出現"], 13)
@@ -64,6 +65,18 @@ class PeriodComparison(unittest.TestCase):
             for path in report["attack_path_hypotheses"]["items"]:
                 path["period_review"] = "期間齊備，待核對可達性"
         paths = self.new["attack_path_hypotheses"]["items"]
+        review = self.new["data_quality"]["decision_review"]
+        review["evidence"] = dict(observation_gaps=0, rejected_observations=0, ambiguous_pairs=0,
+                                  conflicting_pairs=0, network_basis="candidate")
+        self.assertIsNotNone(periods.path_sequences(self.new))
+        for field in ("rejected_observations", "ambiguous_pairs", "conflicting_pairs"):
+            review["evidence"][field] = 1
+            self.assertIsNone(periods.path_sequences(self.new))
+            review["evidence"][field] = 0
+        review["evidence"]["network_basis"] = "unknown"
+        self.assertIsNotNone(periods.path_sequences(self.new))
+        self.assertIn("路徑比較限制", periods.compare(self.old, self.new))
+        del review["evidence"]
         paths.reverse()
         self.assertEqual(periods.compare(self.old, self.new)["路徑假設"]["持續出現序列"], 9)
         path = paths[0]

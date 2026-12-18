@@ -42,7 +42,7 @@ version: 1.0.0
 | I7 | 設定基準偏差（misconfigurations） | CSV/JSON | `asset_id`、`control`、`status`、`severity` | 略過設定因子；資料齊備程度下修。 |
 | I8 | 既有控制措施（controls） | JSON | `name`、`coverage_assets`、`gaps`、`maturity` | 假設無補償控制（保守）；標示。 |
 | I9 | 威脅情資（threat intel） | JSON | `actors[].ttps`、`actors[].exploits_vuln_ids`、`trending_weakness_classes` | 不做情資加權；標示「未納入情資」。 |
-| I10 | 網路拓樸／信任關係（topology） | JSON | `crown_jewels`、`edges[{from,to,via,trust}]`，可另附 `connection_id`、`valid_from`、`valid_until`（見評分規則） | 不產生攻擊路徑假設；僅產出單資產排序。 |
+| I10 | 網路拓樸／信任關係（topology） | JSON | `crown_jewels`、`edges[{from,to,via,trust}]`，可另附 `last_observed`、`connection_id`、`valid_from`、`valid_until`（見評分規則） | 不產生攻擊路徑假設；僅產出單資產排序。 |
 
 ### 2.3 輸入處理規則
 
