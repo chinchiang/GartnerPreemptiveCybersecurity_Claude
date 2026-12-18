@@ -174,6 +174,11 @@ jobs:
           npx playwright install --with-deps "$PEA_BROWSER"
           npm run build
           node scripts/check-static-site.mjs
+      - name: Verify large case interaction and download against the same digest
+        timeout-minutes: 3
+        env:
+          PEA_BROWSER: ${{ matrix.engine }}
+        run: node tests/browser-capacity.mjs
 
   browser:
     runs-on: ubuntu-latest

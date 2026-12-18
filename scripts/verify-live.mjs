@@ -48,6 +48,9 @@ export async function verifyLive(env, files, request = fetch) {
     if (!actual.equals(expected)) throw Error('正式站內容不符 ' + path);
     checked++;
   }
+  // 避免回讀期間另一版剛好上線，誤將混合版本判定為成功。
+  const endProof = await read('downloads/provenance.json', 16384);
+  if (!endProof.equals(proof)) throw Error('驗證期間發布來源變更');
   return checked;
 }
 
@@ -60,6 +63,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const count = await verifyLive(env, files);
       const result = '正式站 ' + env.GITHUB_SHA + ' 核對通過，共 ' + count + ' 個檔案，含簽章、物料清單與全部下載包';
       console.log(result);
+      console.log('::notice::verify-live ' + JSON.stringify({
+        commit: env.GITHUB_SHA, run: env.GITHUB_RUN_ID, buildAttempt: env.BUILD_ATTEMPT,
+        verificationAttempt: env.GITHUB_RUN_ATTEMPT, pass: n, digest: env.PROOF_DIGEST,
+        files: count, archives: [...files.keys()].filter(path => path.endsWith('.zip')).length,
+        stableProof: true
+      }));
       appendFileSync(env.GITHUB_STEP_SUMMARY, result + '\n');
       break;
     } catch (e) {
