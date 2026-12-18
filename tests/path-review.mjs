@@ -42,3 +42,76 @@ for (const [label, edges, truth, expected] of cases) {
 }
 assert.deepEqual(totals, { tp:4, tn:4, fp:1, fn:1, unknown:2 });
 console.log(JSON.stringify(totals));
+
+// 另列有觀測紀錄的對照組。真值來自合成情境，不從評分或輸出倒推。
+const period = { valid_from:'2026-01-01', valid_until:'2026-12-31', last_observed:'2026-09-08' };
+const observed = (e, fields = {}) => ({ ...e, ...period, ...fields });
+const start = observed(entry);
+const a = observed(route), b = observed(parallel);
+const [via, end] = alternative.map(e => observed(e));
+const stale = { last_observed:'2026-06-09' };
+const expired = { valid_until:'2026-09-07', last_observed:'2026-09-06' };
+const one = { ...a, connection_id:'a' }, two = { ...b, connection_id:'b' };
+const negative = observed(link('A06', 'A01'));
+// 合成清冊，明列拓樸真值。null 只檢查是否保留判斷，絕不當真陰性。
+const additional = [
+  ['當日', [start, a], true], ['第九十天', [start, {...a,last_observed:'2026-06-10'}], true],
+  ['當日生效', [start, {...a,valid_from:'2026-09-08'}], true],
+  ['當日到期', [start, {...a,valid_until:'2026-09-08'}], true],
+  ['多段', [start, via, end], true], ['逆序清冊', [end, via, start], true],
+  ['雙向紀錄', [start, negative, a], true], ['獨立平行', [start, one, two], true],
+  ['重複代碼同說明', [start, one, one], true], ['舊觀測另有新證據', [start, {...b,...stale}, a], true],
+  ['替代中繼', [start, {...a,...expired}, via, end], true],
+  ['未生效中繼另有直達', [start, {...via,valid_from:'2026-10-01'}, end, a], true],
+  ['同一入口重複', [start, start, a], true], ['多路匯合', [start, via, end, a], true],
+  ['自環仍有路線', [start, observed(link('A01','A01')), a], true],
+  ['反向', [start, negative], false], ['無入口', [a], false],
+  ['無出口', [start], false], ['過期入口', [{...start,...expired}, a], false],
+  ['過期中繼', [start, {...via,...expired}, end], false],
+  ['過期終段', [start, via, {...end,...expired}], false],
+  ['兩條均終止', [start, {...one,...expired}, {...two,...expired}], false],
+  ['入口未開通', [{...entry, valid_from:'2026-10-01'}, a], false],
+  ['中繼方向不合', [start, observed(link('A04','A01')), end], false],
+  ['封閉迴圈', [start, via, observed(link('A04','A01'))], false],
+  ['自環', [start, observed(link('A01','A01'))], false],
+  ['兩段脫節', [start, via, observed(link('A03','A06'))], false],
+  ['兩段均反向', [start, negative, observed(link('A04','A01'))], false],
+  ['終點不同', [start, via, observed(link('A04','A03'))], false],
+  ['清冊為空', [], false],
+  ['過期觀測但現場仍通', [start, {...a,...stale}], true],
+  ['過期觀測且現場已停用', [start, {...a,...stale}], false],
+  ['身分與網路皆有效但僅記載身分', [start, {...a,trust:'identity'}], true],
+  ['身分有效但未開通網路', [start, {...a,trust:'identity'}], false],
+  ['合法平行缺代碼', [start, a, b], true],
+  ['平行紀錄均已廢止但未標記', [start, a, b], false],
+  ['同碼說明不一致但現場仍通', [start, one, {...two,connection_id:'a'}], true],
+  ['同碼說明不一致且實際已停用', [start, one, {...two,connection_id:'a'}], false],
+  ['期間缺漏但現場仍通', [start, route], true],
+  ['期間缺漏且現場已停用', [start, route], false],
+  ['舊入口', [{...start,...stale}, a], null], ['舊出口', [start, {...a,...stale}], null],
+  ['未來觀測', [start, {...a,last_observed:'2026-09-09'}], null],
+  ['不合法日期', [start, {...a,last_observed:'2026-02-29'}], null],
+  ['過早觀測', [start, {...a,valid_from:'2026-09-08',last_observed:'2026-09-07'}], null],
+  ['無平行代碼', [start, a, b], null], ['缺一個代碼', [start, one, b], null],
+  ['同碼矛盾', [start, one, {...two, connection_id:'a'}], null],
+  ['信任矛盾', [start, one, {...two, trust:'identity'}], null],
+  ['身分', [start, {...a,trust:'identity'}], null],
+  ['資料', [start, {...a,trust:'data'}], null],
+  ['觀測缺漏', [start, route], null]
+];
+const review = { tp:0, tn:0, fp:0, fn:0, abstain:0, unknown:0 };
+for (const [label, edges, truth] of additional) {
+  const { data } = prepare(scenarios[0]);
+  data.topology = { crown_jewels:['A06'], edges };
+  const result = demo.analyze(data);
+  const { evidence } = demo.toSchema(result, data).data_quality.decision_review;
+  const predicted = { candidate:true, unknown:null, not_found:false }[evidence.network_basis];
+  if (truth === null) {
+    review.unknown++;
+    assert.equal(predicted, null, label);
+  } else if (predicted === null) review.abstain++;
+  else review[truth ? (predicted ? 'tp' : 'fn') : (predicted ? 'fp' : 'tn')]++;
+  if (evidence.rejected_observations && truth === null) assert.equal(result.hypotheses.length, 0, label);
+}
+assert.deepEqual(review, { tp:15, tn:14, fp:0, fn:0, abstain:11, unknown:12 });
+console.log(JSON.stringify({ additional:additional.length, review }));

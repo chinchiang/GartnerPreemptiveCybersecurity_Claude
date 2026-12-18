@@ -1417,7 +1417,20 @@ def report_counts(bundle, output, percent=100):
             **{key: counts[key] for key in ("P1", "P2", "P3", "P4")}}
 
 
+def _recent_observation(edge, day):
+    if "last_observed" not in edge:
+        return True
+    seen = edge["last_observed"]
+    if not all(isinstance(v, str) and _is_full_date(v) for v in (seen, day)):
+        return False
+    start = edge.get("valid_from")
+    return (0 <= (date.fromisoformat(day) - date.fromisoformat(seen)).days <= 90
+            and (not start or isinstance(start, str) and seen >= start))
+
+
 def _current_edge(edge, day):
+    if not _recent_observation(edge, day):
+        return False
     for field in ("valid_from", "valid_until"):
         if field in edge and not all(isinstance(v, str) and _is_full_date(v) for v in (edge[field], day)):
             return False
@@ -1479,9 +1492,9 @@ def quality_facts(bundle, details, assets):
         _, rejected, conflict, inactive = _path_edges(_records(bundle, "topology", "edges"), assets, assets,
                                                      targets, bundle.get("scope", {}).get("analysis_date"))
         if inactive:
-            missing.add(f"排除 {inactive} 條未生效、已失效或日期無效的拓樸關係")
+            missing.add(f"排除 {inactive} 條未生效、已失效、日期無效或觀測逾期的拓樸關係")
         if conflict:
-            missing.add("相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分")
+            missing.add("相同起訖的拓樸描述有衝突或缺少獨立連線識別，排除該組關係及其入口加分")
         if rejected:
             missing.add(f"排除 {rejected} 條與對外狀態矛盾或無法支持後續移動的資料關係")
     return files, missing
@@ -1852,7 +1865,7 @@ def local_summary(data, bundle, counts):
             "decisions_requested": decisions, "verified_counts": counts}
 
 
-def local_markdown(report, summary):
+def local_markdown(report, summary, review):
     """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
     lines = []
     skip = 0
@@ -1862,7 +1875,14 @@ def local_markdown(report, summary):
             skip = len(heading[1]) if re.search(r"管理摘要|主管摘要|執行摘要|executive summary", heading[2], re.I) else 0
         if not skip:
             lines.append(line)
+    # 以清單順序對應 JSON，僅引用本機產生的固定說明及數字。
+    evidence = review["evidence"]
+    notes = [f"- 路徑假設 {i}　{text}" for i, text in enumerate(evidence["path_basis"], 1)]
+    notes.extend(f"- 改善建議 {i}　建議 {row['review_days']} 天內複核，{row['checkpoint']}"
+                 for i, row in enumerate(review["follow_up"], 1))
+    notes.append(f"- 不計入口加分時有 {len(evidence['without_entry'])} 項分數改變。請比對 JSON 複核清單。")
     return ("## 管理摘要（本機產生）\n\n" + summary["decision_note"] + "\n\n" + summary["text"] +
+            "\n\n## 依 JSON 順序複核\n\n" + "\n".join(notes) +
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
 
 
@@ -1884,23 +1904,52 @@ def _review_basis(source, projected=None):
     day = source["scope"].get("analysis_date")
     _, rejected, conflict, inactive = _path_edges(topo["edges"], assets, assets, topo["crown_jewels"], day)
     periods = {}
+    groups = {}
+    evidence = dict(observation_gaps=0, rejected_observations=0, ambiguous_pairs=0, conflicting_pairs=0)
     undated = 0
     for edge in topo["edges"]:
         start, end = edge.get("from"), edge.get("to")
-        if start not in names or end not in assets or not _current_edge(edge, day):
+        if not isinstance(start, str) or not isinstance(end, str) or start not in names or end not in assets:
+            continue
+        evidence["rejected_observations"] += not _recent_observation(edge, day)
+        if not _current_edge(edge, day):
             continue
         pair = (names[start], names[end])
+        groups.setdefault(pair, []).append(edge)
         complete = bool(edge.get("valid_from") and edge.get("valid_until"))
         undated += not complete
-        periods[pair] = (complete and periods.get(pair, (True,))[0], edge.get("trust") == "identity")
+        evidence["observation_gaps"] += not edge.get("last_observed")
+        old = periods.get(pair, (True, None, True))
+        periods[pair] = (complete and old[0], edge.get("trust"), bool(edge.get("last_observed")) and old[2])
+    for group in groups.values():
+        if _parallel(group) is not None:
+            continue
+        known = {}
+        contradiction = False
+        for e in group:
+            key = e.get("connection_id")
+            if e.get("trust") != group[0].get("trust") or (
+                    isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key)
+                    and known.setdefault(key, e.get("via")) != e.get("via")):
+                contradiction = True
+                break
+        evidence["conflicting_pairs" if contradiction else "ambiguous_pairs"] += 1
 
     changes = {key: [] for key in findings.values()}
+    evidence["without_entry"] = []
     trials = 0
     if assets and findings:
         rules = load_scoring_rules()
         # 只在這輪權重試算內重用同一清冊的身分、設定與控制，避免反覆掃描。
         effects = {}
-        base = {f["finding_id"]: f["priority"] for f in _score_findings(raw, None, rules, "balanced", 100, effects)}
+        original = _score_findings(raw, None, rules, "balanced", 100, effects)
+        base = {f["finding_id"]: f["priority"] for f in original}
+        scores = {f["finding_id"]: f["score"] for f in original}
+        trial = {**raw, "topology": {**topo, "edges": []}}
+        for f in _score_findings(trial, None, rules, "balanced", 100, effects):
+            fid = f["finding_id"]
+            if f["score"] != scores[fid]:
+                evidence["without_entry"].append(dict(finding_id=findings[fid], score=f["score"], priority=f["priority"]))
         if base:
             for key, weight in rules["weights"].items():
                 for delta in (-0.1, 0.1):
@@ -1916,11 +1965,21 @@ def _review_basis(source, projected=None):
     quality = {"empty_or_disabled": gaps, "omitted_assets": 0, "inactive": inactive,
                "unsupported": rejected, "conflict": conflict, "incomplete_periods": undated,
                "weight_trials": trials, "sensitive_findings": sum(bool(c) for c in changes.values())}
+    evidence["network_basis"] = ("unknown" if not periods or conflict or rejected or undated or
+                                 evidence["rejected_observations"] or evidence["observation_gaps"] or
+                                 not topo["crown_jewels"] else "not_found")
+    quality["evidence"] = evidence
     return quality, periods, changes
 
 
 def _attach_review(data, bundle):
     quality, periods, changes = bundle.get("_local_review") or _review_basis(bundle)
+    basis = []
+    quality = {**quality, "evidence": {**quality["evidence"], "path_basis": basis}}
+    quality["follow_up"] = [
+        dict(finding_id=r["finding_id"], review_days=1 if r["priority"] == "P1" else 7,
+             checkpoint="資產負責人先核對證據與變更窗口，未驗收前保留原風險，逾期提報主管")
+        for r in data["remediation"]["items"]]
     findings = data["exposure_priorities"]["items"]
     paths = data["attack_path_hypotheses"]["items"]
     assets = object_list(bundle.get("assets"))
@@ -1930,9 +1989,21 @@ def _attach_review(data, bundle):
         finding["weight_changes"] = changes.get(finding["finding_id"], [])
     for path in paths:
         ids = path.get("node_ids") or [aliases.get(n) for n in path["nodes"] if n != "internet"]
-        links = [periods.get(pair, (False, False)) for pair in zip(["internet"] + ids, ids)]
+        links = [periods.get(pair, (False, None, False)) for pair in zip(["internet"] + ids, ids)]
+        identity = any(p[1] == "identity" for p in links)
+        if identity:
+            basis.append("身分信任不能證明網路可達，請另核對權限及路由")
+        elif any(p[1] != "network" and not (i == 0 and p[1] == "exposed") for i, p in enumerate(links)):
+            basis.append("含非網路關係，須另查存取條件")
+        elif not links or not all(p[0] and p[2] for p in links):
+            basis.append("觀測或期間不足，請更新連線紀錄")
+        else:
+            basis.append("近期網路紀錄支持假設，仍須核對現況")
+            quality["evidence"]["network_basis"] = "candidate"
+        if quality["evidence"]["network_basis"] == "not_found":
+            quality["evidence"]["network_basis"] = "unknown"
         path["period_review"] = ("期間不全，待補證" if not links or not all(p[0] for p in links)
-                                 else "期間齊備，待核對權限" if any(p[1] for p in links)
+                                 else "期間齊備，待核對權限" if identity
                                  else "期間齊備，待核對可達性")
     data["data_quality"]["decision_review"] = quality
     limits = quality["empty_or_disabled"] or data["data_quality"]["missing_inputs"]
@@ -2036,7 +2107,8 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
         print(f"[錯誤] {VERDICT_HEADINGS[kind]}（{kind}）" + detail, file=sys.stderr)
         return 4
     if bundle is not None:
-        report_path.write_text(local_markdown(report, data["executive_summary"]), encoding="utf-8")
+        report_path.write_text(local_markdown(report, data["executive_summary"], data["data_quality"]["decision_review"]),
+                               encoding="utf-8")
     json_path.write_text(serialized, encoding="utf-8")
     print(f"[完成] JSON 輸出：{json_path}")
     return 0

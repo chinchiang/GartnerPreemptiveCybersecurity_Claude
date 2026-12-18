@@ -14,9 +14,21 @@ CASES = """
 import demo from './assets/demo.js';
 import { prepare, scenarios } from './scripts/scenarios.mjs';
 const extra = ['dated', 'partial-period', 'empty', 'low', 'p2', 'tie', 'masked', 'authorized', 'partial'];
+extra.push('fresh', 'obsolete', 'ambiguous', 'conflict', 'identity', 'reverse');
 const cases = [...scenarios, ...extra.map(id => ({id}))].map(spec => {
   const { data, inputs, bundle } = prepare(spec);
   const id = spec.id;
+  if (['fresh', 'obsolete', 'ambiguous', 'conflict', 'identity', 'reverse'].includes(id)) {
+    const edge = {from:'A01',to:'A06',trust:'network',via:'甲',connection_id:'P1',
+      valid_from:'2026-01-01', valid_until:'2026-12-31', last_observed:'2026-06-10'};
+    data.topology.crown_jewels = ['A06'];
+    const edges = data.topology.edges = [{...edge,from:'internet',to:'A01',trust:'exposed'},edge];
+    if (id === 'obsolete') edge.last_observed = '2026-06-09';
+    if (id === 'identity') edge.trust = 'identity';
+    if (id === 'reverse') Object.assign(edge,{from:'A06',to:'A01'});
+    if (id === 'ambiguous') edges.push({...edge,via:'乙',connection_id:''});
+    if (id === 'conflict') edges.push({...edge,via:'乙'});
+  }
   if (id === 'dated' || id === 'partial-period') {
     for (const e of data.topology.edges)
       Object.assign(e, { valid_from:data.scope.analysis_date, valid_until:data.scope.analysis_date });
@@ -50,7 +62,7 @@ class Management(unittest.TestCase):
     def test_cross_engine(self):
         cases = json.loads(subprocess.check_output(
             ["node", "--input-type=module", "-e", CASES], cwd=ROOT, timeout=30))
-        self.assertEqual(len(cases), 17)
+        self.assertEqual(len(cases), 23)
         rules = aw.load_scoring_rules()
         for case in cases:
             name, bundle, report = case["id"], case["bundle"], case["report"]

@@ -139,6 +139,20 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             expected["data_quality"]["decision_review"] = {
                 "empty_or_disabled": [], "omitted_assets": 0, "inactive": 0, "unsupported": 0,
                 "conflict": False, "incomplete_periods": 19, "weight_trials": 12, "sensitive_findings": 3}
+            identity = "身分信任不能證明網路可達，請另核對權限及路由"
+            other = "含非網路關係，須另查存取條件"
+            gap = "觀測或期間不足，請更新連線紀錄"
+            review = expected["data_quality"]["decision_review"]
+            review["evidence"] = dict(network_basis="unknown", observation_gaps=19, rejected_observations=0, ambiguous_pairs=0,
+                                      conflicting_pairs=0, path_basis=[identity] * 3 + [other] * 2 + [gap] * 2 + [other, identity],
+                                      without_entry=[dict(finding_id=k, score=s, priority=p) for k, s, p in [
+                                          ("F001", 66, "P1"), ("F003", 59.3, "P2"), ("F012", 55.4, "P2"),
+                                          ("F005", 45.8, "P2"), ("F002", 40.3, "P2"), ("F004", 30.6, "P3"),
+                                          ("F013", 26.1, "P3")]])
+            review["follow_up"] = [
+                dict(finding_id=k, review_days=d,
+                     checkpoint="資產負責人先核對證據與變更窗口，未驗收前保留原風險，逾期提報主管")
+                for k, d in zip(["F001", "F003", "F009", "F012", "F005", "F006", "F008", "F002"], [1]*5 + [7]*3)]
             changes = {"F005": [("impact", 0.9, "P2")],
                        "F006": [("exploit", 1.1, "P1"), ("identity", 0.9, "P1"), ("intel", 1.1, "P1")],
                        "F004": [("exposure", 1.1, "P2"), ("impact", 1.1, "P2")]}
@@ -147,7 +161,8 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
                                          for k, w, p in changes.get(row["finding_id"], [])]
             for path in expected["attack_path_hypotheses"]["items"]:
                 path["period_review"] = "期間不全，待補證"
-            if summary["decision_note"] not in markdown or "3 項跨級" not in summary["decision_note"]:
+            if ("建議 7 天內複核" not in markdown or identity not in markdown or
+                    summary["decision_note"] not in markdown or "3 項跨級" not in summary["decision_note"]):
                 raise AssertionError("決策複核與跨級清單不一致")
             if actual != {**expected, "executive_summary": summary}:
                 raise AssertionError("SDK 回覆存檔後與共用驗收案例不一致")

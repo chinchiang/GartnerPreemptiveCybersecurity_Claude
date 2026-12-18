@@ -19,6 +19,10 @@
 
 ### 改善排程與跨期追蹤
 
+先展開「核對來源與試算」，看不計入口加分時的分數與優先級。若跨級，請優先核實入口證據，再安排變更。「核對拓樸與必要條件」會區分身分信任與網路紀錄。可在每條關係填寫 `last_observed`，以分析日回溯 90 天。缺少觀測日的舊清冊仍能產生假設，須另查連線現況。
+
+「變更與追蹤」列出建議的首次複核時間。P1 在分析後 1 天內、P2 在 7 天內確認負責人、依據及變更窗口。請依組織規定調整，完成複核仍須另行核准及驗收。詳見[路徑與評分的判讀範例](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/tests/static-analysis-validation.md#p5-evidence)。
+
 案例頁第 4 節可指定前置項目、估算人力成本與預算差額，並比較原始清冊、人工回報及全部根本修正成功時的剩餘發現。下載試算前請確認接收者有權查看成本與進度。
 
 在儲存庫根目錄執行 `python3 scripts/compare_reports.py 前期.json 本期.json`，可在本機比較同一組織、同一授權範圍且代碼穩定的兩份完整分析報告。每期重新編號的去識別版不能配對。請參考[改善試算及跨期比較說明](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/docs/guides/deployment.md#period-comparison)。

@@ -263,10 +263,10 @@ function sourceProblems(output, table, bundle, percent) {
   const levels = new Set([...details.values()].map(f => f.confidence));
   const level = !levels.size || levels.has('低') ? '低' : levels.has('中') ? '中' : '高';
   const missing = new Set(facts.findings.flatMap(f => f.missing));
-  if (facts.inactiveEdges) missing.add('排除 ' + facts.inactiveEdges + ' 條未生效、已失效或日期無效的拓樸關係');
+  if (facts.inactiveEdges) missing.add('排除 ' + facts.inactiveEdges + ' 條未生效、已失效、日期無效或觀測逾期的拓樸關係');
   if (facts.excludedEdges) missing.add('排除 ' + facts.excludedEdges + ' 條與對外狀態矛盾或無法支持後續移動的資料關係');
   if (facts.edgeConflict)
-    missing.add('相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分');
+    missing.add('相同起訖的拓樸描述有衝突或缺少獨立連線識別，排除該組關係及其入口加分');
   checkQuality(output, bundle, level, missing, issues, inventory, percent);
   for (const f of block.items) {
     const local = details.get(f.finding_id);
@@ -378,7 +378,7 @@ function sourceProblems(output, table, bundle, percent) {
         if (+n !== missing.size) issues.add('summary_mismatch');
         return '';
       })
-      .replace(/排除 ([0-9]+) 條未生效、已失效或日期無效的拓樸關係/gu, (_, n) => {
+      .replace(/排除 ([0-9]+) 條未生效、已失效、日期無效或觀測逾期的拓樸關係/gu, (_, n) => {
         if (+n !== facts.inactiveEdges) issues.add('summary_mismatch');
         return '';
       })

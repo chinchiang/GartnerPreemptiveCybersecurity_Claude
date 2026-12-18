@@ -34,5 +34,23 @@
       "provenance.json",
       "sbom.cdx.json"
     ]
+  },
+  {
+    "commit": "789c4494c60e10e963b6b7c5638acb925578d0c1",
+    "run": "50294627521",
+    "buildAttempt": "1",
+    "verificationAttempt": "1",
+    "pass": 1,
+    "digest": "sha256:e1a49d53ef3a0ca2b2444ed18774ef680dde3218d53c95888492103fe780e45d",
+    "sbomDigest": "sha256:15706992f9170041d08f8946d626a9ef00087839cec95bdd4b540029b0055e9e",
+    "files": 40,
+    "archives": 9,
+    "stableProof": true,
+    "repository": "chinchiang/GartnerPreemptiveCybersecurity_Claude",
+    "fingerprint": "c3541ecde611da4a69e9993cf1a2fb8f89113247af9858a34657cf73b60eb97f",
+    "attestations": [
+      "provenance.json",
+      "sbom.cdx.json"
+    ]
   }
 ]

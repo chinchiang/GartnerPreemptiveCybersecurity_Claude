@@ -54,7 +54,10 @@ def snapshot(report):
             raise ValueError
         rows[key] = (required(item["asset_id"]), required(item["vuln_id"]), item["priority"], item["score"])
     review = quality.get("decision_review", {})
+    evidence = review.get("evidence", {})
     basis = (required(meta["scoring_rules"]), block["thresholds"], inventory, quality["confidence"],
+             evidence.get("observation_gaps"), evidence.get("rejected_observations"),
+             evidence.get("ambiguous_pairs"), evidence.get("conflicting_pairs"),
              quality.get("scope_counts"), review.get("conflict"), review.get("inactive"),
              review.get("unsupported"), review.get("incomplete_periods"),
              quality["inventory_completeness_estimate"], sorted(quality["missing_inputs"]),
@@ -70,6 +73,12 @@ def path_sequences(report):
     topology = [item for item in quality["files"] if item["name"] == "topology.json"]
     review = quality.get("decision_review", {})
     gaps = review.get("empty_or_disabled")
+    if "evidence" in review:
+        evidence = review["evidence"]
+        if (not isinstance(evidence, dict) or evidence.get("network_basis") not in ("candidate", "not_found", "unknown")
+                or any(evidence.get(key) != 0 for key in ("rejected_observations",
+                                                          "ambiguous_pairs", "conflicting_pairs"))):
+            return None
     if (inventory["analyzed_assets"] != inventory["authorized_assets"]
             or len(topology) != 1 or not topology[0]["records"] or not isinstance(gaps, list)):
         return None
@@ -125,6 +134,9 @@ def compare(previous, current):
             "本期新增序列": len(after - before), "本期未見序列": len(before - after),
             "持續出現序列": len(before & after),
             "提醒": "僅比對節點順序。連線與權限仍須複核，本期未見不代表已阻斷。"}
+        if any(r["data_quality"].get("decision_review", {}).get("evidence", {}).get("network_basis") == "unknown"
+               for r in (previous, current)):
+            result["路徑假設"]["提醒"] += "觀測或網路證據不足，無法據此判定可達性。"
     return result
 
 
