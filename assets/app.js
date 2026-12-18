@@ -420,6 +420,7 @@
       </div>
       <div class="btn-row"><button class="btn small secondary" id="clear-remedies" disabled>清除選擇</button>
         <button class="btn small" id="dl-comparison" disabled>下載試算 JSON</button></div>
+      <div id="comparison-status" class="sr-only" role="status"></div>
       <div id="comparison-result"></div></section>`;
   }
 
@@ -434,7 +435,7 @@
     const paths = !c.topology_available ? '缺少可用拓樸，無法判斷路徑變化。'
       : `共 ${c.total_paths} 條路徑假設，${c.paths.length} 條經過所選資產，其中 ${c.paths.filter(p => p.before !== p.estimated).length} 條可行性改變。`;
     return `<p class="callout warn"><strong>僅供試算，尚未驗證。</strong>${esc(c.assumptions)}未知節點依示範規則取 ${c.unknown_node_likelihood} 分。${c.data_quality.limited ? '本次資料有限，請一併核對資料缺漏。' : ''}</p>
-      <div class="table-wrap"><table><thead><tr><th>整體</th><th>發現數</th><th>P1 / P2</th><th>最高曝險</th></tr></thead>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="整體曝險試算"><table><thead><tr><th>整體</th><th>發現數</th><th>P1 / P2</th><th>最高曝險</th></tr></thead>
         <tbody><tr><th scope="row">原始清冊</th>${summary(c.before)}</tr><tr><th scope="row">依人工回報試算</th>${summary(reported.snapshot)}</tr><tr><th scope="row">根本修正全數成功</th>${summary(c.estimated)}</tr></tbody></table></div>
       <p>回報已改善 ${reported.completed} 項、部分改善 ${reported.partial} 項、待驗證 ${reported.pending} 項。系統未查驗證據，部分改善與待驗證均保留原分數。</p>
       <h4>建議執行順序與前置條件</h4>
@@ -443,11 +444,11 @@
       <p>總工時 ${amount(cost.hours, ' 小時')}，人力成本 ${amount(cost.cost_twd, ' 元')}，${balance}。若根本修正均成功，預估減少 P1 共 ${cost.estimated_removed.P1} 項、P2 共 ${cost.estimated_removed.P2} 項。每減少一項平均工時 ${cost.estimated_removed.P1 + cost.estimated_removed.P2 ? amount(cost.hours_per_removal, ' 小時') : '不適用'}。</p>
       ${c.budget_scenario ? `<p>依原排程及預算可納入 ${c.budget_scenario.included.length} 項，成本 ${amount(c.budget_scenario.cost_twd, ' 元')}。預估剩餘 P1 共 ${c.budget_scenario.estimated.priorities.P1} 項、P2 共 ${c.budget_scenario.estimated.priorities.P2} 項。暫緩項目：${c.budget_scenario.deferred.map(esc).join('、') || '無'}。<br>${esc(c.budget_scenario.assumptions)}</p>` : '<p>請補齊工時、時薪及預算後再評估可執行範圍。</p>'}
       <h4>所選資產的最高曝險</h4>
-      <div class="table-wrap"><table><thead><tr><th>資產</th><th>現況</th><th>預估剩餘</th></tr></thead><tbody>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="所選資產的最高曝險"><table><thead><tr><th>資產</th><th>現況</th><th>預估剩餘</th></tr></thead><tbody>
         ${c.assets.map(a => `<tr><td>${esc(a.asset_id)}</td><td>${score(a.before)}</td><td>${score(a.estimated)}</td></tr>`).join('')}
       </tbody></table></div>
       <h4>攻擊路徑假設與可行性（0–10 分）</h4><p>${paths}</p>
-      ${c.paths.length ? `<div class="table-wrap"><table><thead><tr><th>路徑</th><th>節點</th><th>現況</th><th>預估</th></tr></thead><tbody>
+      ${c.paths.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="路徑可行性試算"><table><thead><tr><th>路徑</th><th>節點</th><th>現況</th><th>預估</th></tr></thead><tbody>
         ${c.paths.map(p => `<tr><td>${esc(p.id)}</td><td>${esc(p.nodes.join(' → '))}${p.unknown_nodes.length ? `<br>可能性未知的節點　${esc(p.unknown_nodes.join('、'))}` : ''}</td><td>${p.before}</td><td>${p.estimated}</td></tr>`).join('')}
       </tbody></table></div>` : ''}
       <h4>驗收與後續追蹤</h4>
@@ -515,12 +516,17 @@
       comparison = plan?.error ? null : plan;
       clear.disabled = !controls.some(c => c.checked);
       save.disabled = !comparison;
+      $('#comparison-status', el).textContent = comparison
+        ? `已選 ${choices.length} 項，依回報剩餘 ${comparison.reported.snapshot.count} 筆發現。` +
+          (comparison.resources.minimum_shortfall_twd > 0 ? '已知成本超出預算。' : '')
+        : clear.disabled ? '尚未選取改善項目。' : '';
       $('#comparison-result', el).innerHTML = comparison ? comparisonResults(comparison)
         : clear.disabled ? '' : `<p role="alert" class="callout warn">${esc(plan?.error || '發現編號無法唯一對應，請核對資料。')}</p>`;
     }
     planning.addEventListener('input', update);
     controls.forEach(c => c.addEventListener('change', selectRows));
     clear.addEventListener('click', () => {
+      discardExports();
       controls.forEach(c => { c.checked = false; });
       selectRows();
       controls[0].focus();

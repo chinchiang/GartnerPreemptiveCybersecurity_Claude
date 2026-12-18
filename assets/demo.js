@@ -1002,19 +1002,28 @@
         const sum = [...digits].reduce((n, d, i) => n + Number(d) * (8 - i || 1), Math.floor(code / 10) + code % 10 * 9);
         if (sum % 10 === 0) risks.add('身分證號');
       }
-      if (/\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\b|::[a-f\d]|(?:[a-f\d]{1,4}:){4}|\.(?:internal|corp|local)\b|arn:aws:|\/subscriptions\//i.test(s)) risks.add('網路或雲端識別資訊');
-      if (/customer[_-]?id|廠商編號|VND-\d/i.test(s)) risks.add('客戶或廠商識別資訊');
+      if (/(?:jsessionid|phpsessid)[\\"']*\s*[:=]\s*\S|jdbc:(?:\/\/|[a-z]+:)/i.test(s)) risks.add('憑證');
+      if (/\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\b|::[a-f\d]|(?:[a-f\d]{1,4}:){4}|\.(?:internal|intranet|corp|lan|local|home|private|localhost)\b|arn:aws[a-z-]*:|\/subscriptions\/|projects\/[^/\s]+\/(?:zones|locations|regions|global|datasets)\/|i-[a-f0-9]{17}(?![a-f0-9])/i.test(s)) risks.add('網路或雲端識別資訊');
+      if (/(?:customer|vendor|client|supplier|客戶|廠商|供應商)[_ -]?(?:id|編號|代碼)|(?:cust|vendor|vnd)[-_][a-z0-9]{3,}|VND-\d/i.test(s)) risks.add('客戶或廠商識別資訊');
     }
     const plain = normalize(text);
     scan(plain);
-    const decoded = normalize(plain.replace(/%[a-f\d]{2}/ig, x => String.fromCharCode(parseInt(x.slice(1), 16)))
-      .replace(/\\u([a-f\d]{4})|&#(\d{1,5});/ig, (_, hex, dec) => String.fromCharCode(hex ? parseInt(hex, 16) : Number(dec))));
+    // 一次解碼，只供比對。UTF-8 多位元組必須一起處理，不能逐位元組轉成字元。
+    const decoder = new TextDecoder();
+    const decoded = normalize(plain.replace(/(?:%[a-f\d]{2})+/ig, word =>
+      decoder.decode(Uint8Array.from(word.slice(1).split('%'), byte => parseInt(byte, 16))))
+      .replace(/&#(?:x([a-f\d]{1,6})|(\d{1,7}));/ig, (original, hex, dec) => {
+        const point = hex ? parseInt(hex, 16) : Number(dec);
+        return point <= 0x10ffff ? String.fromCodePoint(point) : original;
+      })
+      .replace(/&equals;/g, '=').replace(/&colon;/g, ':').replace(/&commat;/g, '@')
+      .replace(/\\u([a-f\d]{4})/ig, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
     if (decoded !== plain) scan(decoded);
     for (const [word] of decoded.matchAll(/[a-z\d+/_-]{8,}={0,2}/ig)) {
       if (word.length % 4 === 1) continue;
       try {
         const raw = atob(word.replaceAll('-', '+').replaceAll('_', '/'));
-        scan(normalize(new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0)))));
+        scan(normalize(decoder.decode(Uint8Array.from(raw, c => c.charCodeAt(0)))));
       } catch { /* 非 Base64 */ }
     }
     return [...risks];

@@ -1,5 +1,10 @@
 {
   "credential": [
+    "p&#x77;d=test",
+    "%E5%AF%86%E7%A2%BC=test",
+    "&#x74;oken&equals;demo",
+    "PHPSESSID=sample",
+    "jdbc:oracle:thin:example",
     "session_id=demo",
     "ＰＡＳＳＷＯＲＤ＝sample",
     "tok​en=example",
@@ -23,6 +28,7 @@
     "+886 912 345 678"
   ],
   "email": [
+    "user&commat;example.org",
     "user@example.org",
     "user%40example.org"
   ],
@@ -34,14 +40,22 @@
     "::1"
   ],
   "host": [
+    "host.lan",
+    "portal.intranet",
+    "test.private",
     "app.dev.internal",
     "service.corp"
   ],
   "cloud": [
+    "projects/example/zones/us",
+    "arn:aws-cn:s3:::example",
+    "i-0123456789abcdef0",
     "arn:aws:s3:::example",
     "/subscriptions/abcd/resourceGroups/dev"
   ],
   "partner": [
+    "vendor_id=example",
+    "供應商代碼 ABC",
     {
       "customer_id": "C123"
     },
@@ -49,6 +63,8 @@
     "VND-035"
   ],
   "safe": [
+    "&#xFFFFFF;",
+    "100% complete",
     "A123456788",
     "2026-09-08",
     "999.1.2.3",

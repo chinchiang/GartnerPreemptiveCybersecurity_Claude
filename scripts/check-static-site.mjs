@@ -109,6 +109,18 @@ try {
   await page.check('[data-id="F001"] [data-evidence]');
   const reviewed = await download('#dl-comparison');
   assert.equal(reviewed.resources.balance_twd, -400);
+  assert.match(await page.textContent('#comparison-status'), /已知成本超出預算/);
+  const tables = page.locator('#comparison-result [role="region"][tabindex="0"]');
+  assert.equal(await tables.count(), 3);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.focus('#dl-comparison');
+    for (const table of await tables.all()) {
+      await page.keyboard.press('Tab');
+      assert.ok(await table.evaluate(t => t === document.activeElement && t.getAttribute('aria-label')
+        && t.getBoundingClientRect().right <= innerWidth + 1));
+    }
+  }
   assert.deepEqual(reviewed.budget_scenario.deferred, ['F001']);
   assert.equal(reviewed.budget_scenario.estimated.count, 14);
   await page.check('[data-remedy][value="F009"]');
@@ -116,6 +128,11 @@ try {
   await page.uncheck('[data-remedy][value="F009"]');
   assert.equal(reviewed.reported.snapshot.count, 13);
   assert.equal(reviewed.reported.verified, false);
+  await page.click('#clear-remedies');
+  assert.equal(await tables.count(), 0);
+  assert.equal(await page.inputValue('#plan-budget'), '');
+  assert.ok(await page.isDisabled('#dl-comparison'));
+  assert.match(await page.textContent('#comparison-status'), /尚未選取/);
   assert.deepEqual(await download('#dl-json'), original);
   await page.fill('#inv', '0');
   await page.dispatchEvent('#inv', 'input');
@@ -125,12 +142,25 @@ try {
   assert.equal(await page.isChecked('#paired-weights'), false);
   assert.deepEqual(await download('#dl-json'), original);
   const initial = files.get('data/case.js');
+  // 使用合成文字確認攔截發生在確認視窗與下載之前，狀態訊息不得回顯原文。
+  files.set('data/case.js', Buffer.from(initial.toString() +
+    '\nwindow.CASE_DATA.vulnerabilities[0].title = "p&#x77;d=synthetic-marker";'));
+  await page.reload();
+  const dialogsBefore = confirmations.length;
+  const unexpected = [];
+  page.on('download', file => unexpected.push(file.suggestedFilename()));
+  await page.click('#dl-json');
+  assert.match(await page.textContent('#toast'), /阻擋匯出/);
+  assert.doesNotMatch(await page.textContent('#toast'), /synthetic-marker/);
+  assert.equal(confirmations.length, dialogsBefore);
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => k !== 'theme')), []);
   files.set('data/case.js', Buffer.from(initial.toString() + '\ndelete window.CASE_DATA.scope;'));
   await page.reload();
   await page.waitForSelector('#case-output [role="alert"]');
   for (const button of ['#dl-json', '#copy-md', '#dl-safe', '#copy-summary']) assert.ok(await page.isDisabled(button));
   assert.equal(await page.locator('#case-output table').count(), 0);
   files.set('data/case.js', initial);
+  assert.deepEqual(unexpected, []);
   console.log(engine + ' 聯合權重、改善試算、清冊重設、JSON 與未授權阻擋通過');
   if (process.argv.includes('--file')) {
     await page.goto(new URL('../index.html#/data-protection', import.meta.url).href);

@@ -163,6 +163,11 @@ test('六平臺教學、平臺說明及可獨立使用的指令都標明聊天�
   const files = inputFilesFrom(root);
   for (const platform of ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok']) {
     const paths = ['docs/guides/' + platform + '.md', 'skills/' + platform + '/README.md'];
+    const guide = files.find(f => f.path === paths[0]).content;
+    assert.ok(guide.includes('skills/' + platform + '/api-workflow.py --dry-run'), paths[0]);
+    assert.ok(guide.includes('pip install --require-hashes --only-binary=:all: -r skills/' +
+      platform + '/requirements.txt'), paths[0]);
+    assert.match(guide, /環境變數/, paths[0]);
     const instructions = files.filter(f => f.path.startsWith('skills/' + platform + '/') &&
       /(?:SKILL|system-prompt|project-instructions|custom-gpt-instructions)\.md$/.test(f.path));
     assert.ok(instructions.length, platform);
