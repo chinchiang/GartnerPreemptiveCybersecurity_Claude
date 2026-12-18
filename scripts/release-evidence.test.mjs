@@ -141,7 +141,7 @@ test('部署後工作僅讀取建置證據，測試與截圖失敗時仍保留�
   const live = pages.split('\n  verify-live:\n')[1];
   assert.match(live, /needs: \[build, deploy\]/);
   assert.match(live, /permissions:\s+contents: read/);
-  for (const field of ['attestations: read', 'GH_TOKEN: ${{ github.token }}', 'retention-days: 30',
+  for (const field of ['attestations: read', 'GH_TOKEN: ${{ github.token }}', 'retention-days: 90',
     'if-no-files-found: error', 'runner.temp }}/release-evidence/']) assert.ok(live.includes(field));
   assert.doesNotMatch(live, /: write|secrets\./);
   assert.match(live, /actions: read/);

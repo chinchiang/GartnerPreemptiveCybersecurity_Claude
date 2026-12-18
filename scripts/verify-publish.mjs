@@ -60,8 +60,22 @@ function checkTree(dir, prefix, allowed) {
   }
 }
 
-export function expectedFiles(iso, base, signed = false) {
+export function renderSite(iso, base, signed, read) {
   if (!/^\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*$/.test(base)) throw Error('網站根路徑不合格');
+  const result = new Map();
+  for (const path of paths) {
+    let data = read(path);
+    if (path === 'index.html') data = Buffer.from(stampLastUpdated(data.toString(), iso));
+    if (path === '404.html') data = Buffer.from(data.toString().replace('src="assets/', 'src="' + base + 'assets/')
+      .replace('href="index.html"', 'href="' + base + 'index.html"'));
+    if (signed && path === 'index.html') data = Buffer.from(data.toString()
+      .replace('</head>', '<meta name="release-proof" content="ed25519">\n</head>'));
+    result.set(path, data);
+  }
+  return result;
+}
+
+export function expectedFiles(iso, base, signed = false) {
   for (const dir of ['assets', 'data', 'downloads']) checkTree(join(root, dir), dir + '/', paths);
   // 拒絕從其他位置連結進來的文件或技能，即使檔名正好符合清單。
   for (const path of [...approved, 'README.md', 'verify-report.md', 'link-check.md']) {
@@ -76,20 +90,13 @@ export function expectedFiles(iso, base, signed = false) {
     if (/^(docs|examples|skills)\//.test(path) && !approved.has(path)) throw Error('未核准的文件或技能：' + path);
   }
   const built = new Map(buildOutputs(sources).map(f => [f.path, Buffer.from(f.content)]));
-  const result = new Map();
-  for (const path of paths) {
+  return renderSite(iso, base, signed, path => {
     const file = join(root, path);
     if (!lstatSync(file).isFile()) throw Error('不接受連結：' + path);
-    let data = readFileSync(file);
+    const data = readFileSync(file);
     if (built.has(path) && !built.get(path).equals(data)) throw Error('須重建：' + path);
-    if (path === 'index.html') data = Buffer.from(stampLastUpdated(data.toString(), iso));
-    if (path === '404.html') data = Buffer.from(data.toString().replace('src="assets/', 'src="' + base + 'assets/')
-      .replace('href="index.html"', 'href="' + base + 'index.html"'));
-    if (signed && path === 'index.html') data = Buffer.from(data.toString()
-      .replace('</head>', '<meta name="release-proof" content="ed25519">\n</head>'));
-    result.set(path, data);
-  }
-  return result;
+    return data;
+  });
 }
 
 export function verifyPublish(dir, expected) {
@@ -135,13 +142,7 @@ export function assemble(dir, iso, base = '/', release = null) {
     verifyProof(signed.proof, fingerprint, manifest);
     expected.set('downloads/provenance.json', Buffer.from(signed.proof));
   }
-  mkdirSync(dir);
-  for (const [path, data] of expected) {
-    const file = join(dir, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, data, { flag: 'wx' });
-  }
-  verifyPublish(dir, expected);
+  writeSite(dir, expected);
   if (release) {
     for (const name of names) verifyDownload(join(dir, 'downloads', name), fingerprint);
     const summary = '發布提交 ' + release.GITHUB_SHA + '，Ed25519 公鑰指紋（SHA-256） ' + fingerprint;
@@ -150,6 +151,16 @@ export function assemble(dir, iso, base = '/', release = null) {
     if (release.GITHUB_STEP_SUMMARY) appendFileSync(release.GITHUB_STEP_SUMMARY, summary + '\n');
   }
   return expected;
+}
+
+export function writeSite(dir, expected) {
+  mkdirSync(dir);
+  for (const [path, data] of expected) {
+    const file = join(dir, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, data, { flag: 'wx' });
+  }
+  verifyPublish(dir, expected);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
