@@ -1417,6 +1417,24 @@ def report_counts(bundle, output, percent=100):
             **{key: counts[key] for key in ("P1", "P2", "P3", "P4")}}
 
 
+def _path_edges(rows, visible, assets, targets):
+    """先核對可見範圍內同一起訖的所有描述，再判斷關係能否支持路徑。"""
+    pairs, rejected = {}, 0
+    for edge in rows:
+        start, end = edge.get("from"), edge.get("to")
+        if not isinstance(start, str) or not isinstance(end, str):
+            continue
+        if end not in visible or (start != "internet" and start not in visible):
+            continue
+        if not _supported_edge(edge, assets, targets):
+            rejected += 1
+        previous = pairs.setdefault((start, end), edge)
+        if previous is not None and any(previous.get(k) != edge.get(k) for k in ("via", "trust")):
+            pairs[start, end] = None
+    edges = [e for e in pairs.values() if e and _supported_edge(e, assets, targets)]
+    return edges, rejected, None in pairs.values()
+
+
 def quality_facts(bundle, details, assets):
     """核對送出後可見的資料，正式投影不補回原始欄位或篩選前的檔案筆數。"""
     files = {name: 1 if key == "scope" else count_records(bundle[key], name)
@@ -1427,18 +1445,9 @@ def quality_facts(bundle, details, assets):
         missing.add("原始評分欄位未外傳")
     else:
         targets = bundle.get("topology", {}).get("crown_jewels", [])
-        rejected, pairs = 0, {}
-        for edge in _records(bundle, "topology", "edges"):
-            if edge.get("to") not in assets or (edge.get("from") != "internet" and edge.get("from") not in assets):
-                continue
-            if not _supported_edge(edge, assets, targets):
-                rejected += 1
-                continue
-            pair = (edge.get("from"), edge.get("to"))
-            detail = (edge.get("trust"), edge.get("via"))
-            if pair in pairs and pairs[pair] != detail:
-                missing.add("相同起訖的拓樸描述有衝突，僅計入可達性，不列入路徑假設")
-            pairs[pair] = detail
+        _, rejected, conflict = _path_edges(_records(bundle, "topology", "edges"), assets, assets, targets)
+        if conflict:
+            missing.add("相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分")
         if rejected:
             missing.add(f"排除 {rejected} 條與對外狀態矛盾或無法支持後續移動的資料關係")
     return files, missing
@@ -2060,7 +2069,7 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
     rows = scoring_rows(data)
     assets_list = rows["assets"]
     assets = {a.get("asset_id"): a for a in assets_list}
-    visible = [a.get("asset_id") for a in inventory_view(assets_list, inventory)[0]]
+    visible = {a.get("asset_id") for a in inventory_view(assets_list, inventory)[0]}
     controls = rows["controls"]["controls"]
     identity_rows, misconfig_rows = rows["identities"], rows["misconfigurations"]
     effects = {}
@@ -2085,26 +2094,26 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
     def misconfigs(asset_id):
         return [m for m in misconfig_rows if m.get("asset_id") == asset_id and m.get("status") == "fail"] if on["misconfig"] else []
 
-    def exposure_of(asset_id):
-        if not on["exposures"]:
-            return None
-        return next((e for e in rows["exposures"]["exposures"] if e.get("asset_id") == asset_id), None)
+    exposures = {}
+    if on["exposures"]:
+        for row in rows["exposures"]["exposures"]:
+            if isinstance(row.get("asset_id"), str):
+                exposures.setdefault(row["asset_id"], row)
 
     crown_jewels = rows["topology"]["crown_jewels"] if on["topology"] else []
-    edges = [e for e in rows["topology"]["edges"]
-             if (e.get("from") == "internet" or e.get("from") in visible) and e.get("to") in visible
-             and _supported_edge(e, assets, crown_jewels)] if on["topology"] else []
+    candidates = rows["topology"]["edges"] if on["topology"] else []
+    edges, _, _ = _path_edges(candidates, visible, assets, crown_jewels)
     entry_nodes = reachable_entries(edges, crown_jewels, F["maxHops"])
 
     findings = []
     for v in rows["vulnerabilities"]:
-        if v.get("asset_id") not in visible:
+        if not isinstance(v.get("asset_id"), str) or v["asset_id"] not in visible:
             continue
         a, factors, likelihood = assets[v.get("asset_id")], [], 0
         if a.get("internet_exposed") is True:
             likelihood += L["exposed"] * W["exposure"]
             factors.append("對外曝露")
-        ex = exposure_of(v.get("asset_id"))
+        ex = exposures.get(v.get("asset_id"))
         # issues 不是「每項都是字串的陣列」時當成沒有 EASM 議題（#237，示範引擎照同一條規則）
         issues = ex.get("issues") if ex else None
         if issues and _is_string_list(issues):

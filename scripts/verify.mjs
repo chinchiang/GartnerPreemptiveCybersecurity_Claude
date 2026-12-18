@@ -240,6 +240,15 @@ const SCENARIOS = [
     await page.dispatchEvent('#inv', 'input');
     ok('案例：清冊變更時清除試算與下載', !(await page.locator('#dl-comparison').count()));
     await page.click('#reset');
+    await page.click('#weights summary');
+    await page.waitForFunction(() => document.querySelector('#stability').textContent.includes('F004'));
+    const stability = await page.textContent('#stability');
+    await page.fill('#w-exposure', '0');
+    await page.dispatchEvent('#w-exposure', 'input');
+    ok('案例：權重試算顯示跨級變動，滑桿下限只往上試算',
+      stability.includes('F004（P3 第 9 名 → P2 第 9 名）') && (await page.textContent('#stability')).includes('共 11 次'));
+    await page.click('#weights summary');
+    await page.click('#reset');
     const rulesExpected = await page.evaluate(() => window.DEMO.rulesSummary().join(''));
     const missingAnchors = ['平衡胃納 P1 ≥ 60、P2 ≥ 40、P3 ≥ 20', '無任何發現的節點取 3'].filter(a => !rulesCard.includes(a));
     ok('案例：規則卡由示範引擎的規則資料渲染', rulesCard === rulesExpected && missingAnchors.length === 0,

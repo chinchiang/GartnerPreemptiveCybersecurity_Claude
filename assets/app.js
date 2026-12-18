@@ -466,7 +466,7 @@
             <div id="input-toggles">${[['exposures', '外部曝險（EASM）'], ['epss', 'EPSS／KEV 利用可能性'], ['identities', '身分與權限'], ['misconfig', '設定基準偏差'], ['controls', '既有控制措施'], ['threatIntel', '威脅情資'], ['topology', '網路拓樸／信任關係（攻擊路徑）']].map(([k, l]) => `<label class="checkbox-row"><input type="checkbox" data-input="${k}" ${params.inputs[k] ? 'checked' : 'disabled'}> ${l}</label>`).join('')}</div>
             <div class="range-row"><label for="inv">模擬資產清冊完整度</label><input type="range" id="inv" min="0" max="100" step="1" value="100"><span id="inv-v">100%</span></div>
             <label class="checkbox-row">風險胃納 <select id="appetite"><option value="strict">嚴格</option><option value="balanced" selected>平衡</option><option value="tolerant">寬鬆</option></select></label>
-            <details><summary>權重（進階）</summary>${Object.keys(params.weights).map(k => `<div class="range-row"><label for="w-${k}">${WEIGHT_LABEL[k]}</label><input type="range" id="w-${k}" data-weight="${k}" min="0" max="2" step="0.1" value="${params.weights[k]}"><span id="w-${k}-v">${params.weights[k]}</span></div>`).join('')}</details>
+            <details id="weights"><summary>權重（進階）</summary>${Object.keys(params.weights).map(k => `<div class="range-row"><label for="w-${k}">${WEIGHT_LABEL[k]}</label><input type="range" id="w-${k}" data-weight="${k}" min="0" max="2" step="0.1" value="${params.weights[k]}"><span id="w-${k}-v">${params.weights[k]}</span></div>`).join('')}<div class="small" id="stability"></div></details>
             <div class="btn-row"><button class="btn small secondary" id="reset">重設</button><button class="btn small secondary" id="dl-json">下載輸出 JSON（output-schema 格式）</button><button class="btn small secondary" id="copy-md">複製報告 Markdown</button></div>
           </div>
           <div id="case-output" aria-live="polite"></div>
@@ -483,9 +483,31 @@
     let last;
     // 資產名稱：讀 analyze() 結果裡正規化過的資產（R.rows，#262），清單裡有 null 時不出錯
     const assetName = (R) => (id) => R.rows.assets.find(a => a.asset_id === id)?.name || id;
+    function showStability() {
+      const target = $('#stability');
+      target.textContent = '';
+      if (!last || !$('#weights').open) return;
+      const trials = window.DEMO.weightStability(data, params);
+      if (!trials.length) {
+        target.textContent = '沒有可比較的發現。';
+        return;
+      }
+      const changed = trials.filter(t => t.changes.length);
+      target.innerHTML = `每次只調整一項權重 ±0.1，同分並列。共 ${trials.length} 次試算，其中 ${changed.length} 次改變優先級或名次。以下列出有變動的項目，請人工複核。<ul>${changed.map(t =>
+        `<li>${esc(WEIGHT_LABEL[t.key])}調至 ${t.weight}，${t.changes.map(({ id, before, after }) =>
+          `${esc(id)}（${before.priority} 第 ${before.rank} 名 → ${after.priority} 第 ${after.rank} 名）`).join('、')}</li>`).join('')}</ul>`;
+    }
+    $('#weights').addEventListener('toggle', showStability);
     function draw() {
-      const R = window.DEMO.analyze(data, params);
+      let R;
+      try {
+        R = window.DEMO.analyze(data, params);
+      } catch (error) {
+        if (error.code !== 'PATH_LIMIT') throw error;
+        R = { refused: true, reason: error.message };
+      }
       last = R.refused ? null : R;
+      showStability();
       $('#dl-json').disabled = $('#copy-md').disabled = !!R.refused;
       if (R.refused) {
         $('#case-output').innerHTML = `<p role="alert" class="callout danger">${esc(R.reason)}</p>`;

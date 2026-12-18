@@ -264,8 +264,8 @@ function sourceProblems(output, table, bundle, percent) {
   const level = !levels.size || levels.has('低') ? '低' : levels.has('中') ? '中' : '高';
   const missing = new Set(facts.findings.flatMap(f => f.missing));
   if (facts.excludedEdges) missing.add('排除 ' + facts.excludedEdges + ' 條與對外狀態矛盾或無法支持後續移動的資料關係');
-  if ([...demo.indexPathEdges(facts.edges ?? []).values()].includes(null))
-    missing.add('相同起訖的拓樸描述有衝突，僅計入可達性，不列入路徑假設');
+  if (facts.edgeConflict)
+    missing.add('相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分');
   checkQuality(output, bundle, level, missing, issues, inventory, percent);
   for (const f of block.items) {
     const local = details.get(f.finding_id);
