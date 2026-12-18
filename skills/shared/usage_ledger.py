@@ -318,9 +318,8 @@ def reserve(args, plan, request_hash):
             audit("settle", amount)
 
 
-def record_usage(args, stage, reply):
-    if not hasattr(args, "ledger"):
-        return
+def measured_tokens(reply):
+    """僅回傳可核對的用量，缺漏或無法解釋的快取計費保留未知。"""
     u = getattr(reply, "usage", None)
     if not u or getattr(u, "cache_creation_input_tokens", 0) or getattr(u, "cache_read_input_tokens", 0):
         return
@@ -333,9 +332,17 @@ def record_usage(args, stage, reply):
             return
         outgoing = output + thought
     if _positive(incoming) and _positive(outgoing) and getattr(u, "total_tokens", incoming + outgoing) == incoming + outgoing:
+        return {"input": incoming, "output": outgoing}
+
+
+def record_usage(args, stage, reply):
+    if not hasattr(args, "ledger"):
+        return
+    tokens = measured_tokens(reply)
+    if tokens:
         rate = args.ledger["rate"]
-        args.stage_usage[stage] = {"input": incoming, "output": outgoing}
-        args.stage_costs[stage] = incoming * rate["input"] + outgoing * rate["output"]
+        args.stage_usage[stage] = tokens
+        args.stage_costs[stage] = sum(tokens[k] * rate[k] for k in tokens)
 
 
 def check_size(args, messages):

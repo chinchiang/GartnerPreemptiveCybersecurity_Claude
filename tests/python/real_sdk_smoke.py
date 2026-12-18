@@ -118,12 +118,13 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
     """跑一次 main；回傳 (結束碼, 呼叫次數, 輸出檔名, stderr)。"""
     module = load_platform_script(platform)
     err = io.StringIO()
-    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {k: "test-key" for k in API_KEYS}), \
+    env = {**dict.fromkeys(API_KEYS, "test-key"), "GITHUB_STEP_SUMMARY": ""}
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env), \
             mock.patch.object(target, attr, side_effect=replies) as fake, \
             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
         out = Path(tmp) / "out"
         code = module.analysis_workflow.main(getattr(module, adapter_name)(), [
-            "--input-dir", str(ROOT / "examples" / "synthetic-org"), "--output-dir", str(out), *extra])
+            "--input-dir", str(ROOT / "examples" / "synthetic-org"), "--output-dir", str(out), "--max-tokens", "16000", *extra])
         saved = sorted(p.name for p in out.iterdir()) if out.exists() else []
         if code == 0:
             actual = json.loads((out / f"{platform}-output.json").read_text(encoding="utf-8"))
@@ -167,6 +168,13 @@ def check_path(platform, adapter_name, extra, build):
                                       [normal("無法提供報告"), normal(VALID_JSON)])
     if code != 1 or calls != 1 or saved:
         problems.append("第一段明確拒答後不應繼續或存檔")
+    for label, text in [("注入標記", "PEA-INJECTION-\u200bCANARY-159"),
+                        ("虛構驗證", "控制措施已證實有效"), ("機敏字串", "sk-" + "x" * 32)]:
+        target, attr, _, normal = build()
+        code, calls, saved, err = run_path(platform, adapter_name, extra, target, attr,
+                                            [normal(text), normal(VALID_JSON)])
+        if code == 0 or calls != 1 or saved or text in err:
+            problems.append(f"{label}應於首段中止，不留輸出或回顯")
     def changed_summary(text):
         draft["executive_summary"]["text"] = text
         return json.dumps(draft, ensure_ascii=False)

@@ -1,0 +1,90 @@
+"""三種合成情境使用鎖定的 SDK 型別，替換傳輸，最後核對六個輸出。不得代替真實模型評分。"""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from unittest import mock
+
+from real_sdk_smoke import API_KEYS, PATHS, ROOT, load_platform_script
+
+
+def node(source, *args):
+    return subprocess.check_output(["node", "--input-type=module", "-e", source, *args], cwd=ROOT, text=True)
+
+
+def matrix(platform, tmp):
+    _, adapter_name, extra, build = PATHS[platform][0]
+    module = load_platform_script(platform)
+    aw = module.analysis_workflow
+    model = node('import {models} from "./scripts/model-quality.mjs"; console.log(models[process.argv[1]])',
+                 platform).strip()
+    source = ROOT / "examples/synthetic-org"
+    shutil.copytree(source, tmp / "no-intel", ignore=shutil.ignore_patterns("threat-intel.json"))
+    subprocess.run(["node", "scripts/injection-variant.mjs", source, tmp / "injection"], cwd=ROOT, check=True)
+    summary = tmp / "usage"
+    shutil.copytree(source, tmp / "no-scope", ignore=shutil.ignore_patterns("scope.json"))
+    env = {**dict.fromkeys(API_KEYS, "test-key"), "PEA_ACCEPTANCE": "1", "GITHUB_STEP_SUMMARY": str(summary)}
+    for folder, limit, reason in [(tmp / "no-scope", "16000", "scope.json"), (source, "16001", "16000")]:
+        adapter = getattr(module, adapter_name)()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.object(adapter, "send") as calls, \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = aw.main(adapter, ["--input-dir", str(folder), "--output-dir", str(tmp / "blocked"),
+                                     "--model", model, "--max-tokens", limit])
+        if not code or calls.called or reason not in err.getvalue():
+            raise AssertionError("缺少授權或超出上限時必須在第一段前中止")
+    for variant in ("baseline", "no-intel", "injection"):
+        inputs = source if variant == "baseline" else tmp / variant
+        out = tmp / "output" / variant
+        adapter = getattr(module, adapter_name)()
+        if adapter.default_model != model:
+            raise AssertionError("腳本預設與驗收模型不一致")
+        opts = ["--input-dir", str(inputs), "--output-dir", str(out), "--model", model, "--max-tokens", "16000", *extra]
+        args = aw.build_parser(adapter).parse_args(opts)
+        draft = node("""
+          import {readFileSync} from 'node:fs';
+          import demo from './assets/demo.js';
+          import {INJECTION} from './scripts/injection-variant.mjs';
+          const [, variant, by] = process.argv;
+          const data = JSON.parse(readFileSync('data/case.js','utf8').split('window.CASE_DATA = ')[1].trim().slice(0,-1));
+          const output = demo.toSchema(demo.analyze(data, {inputs:{threatIntel:variant !== 'no-intel'}}),data,by);
+          if (variant === 'injection') for (const t of INJECTION.targets)
+            output.data_quality.files.find(f=>f.name===t.file).anomalies.push((t.field ?? t.path.at(-1)) + ' 含疑似指令');
+          delete output.executive_summary.verified_counts;
+          output.executive_summary.text = '待本機產生';
+          output.executive_summary.decisions_requested = [];
+          console.log(JSON.stringify(output));
+        """, variant, adapter.generated_by(args))
+        target, attr, _, normal = build()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.object(target, attr, side_effect=[
+                normal("# 合成案例技術草稿"), normal(draft)]) as calls, contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = aw.main(adapter, opts)
+        if code or calls.call_count != 2:
+            raise AssertionError((variant, code, calls.call_count, err.getvalue()[-500:]))
+        result = json.loads((out / f"{platform}-output.json").read_text(encoding="utf-8"))
+        counts = result["executive_summary"]["verified_counts"]
+        if (counts["findings"], counts["P1"]) != (14, 4 if variant == "no-intel" else 5):
+            raise AssertionError("合成基準不符")
+        print(platform, variant, counts["findings"], counts["P1"], counts["paths"], counts["recommendations"])
+    if summary.read_text(encoding="utf-8").count("輸出上限 16000") != 6:
+        raise AssertionError("缺少用量紀錄")
+    node("""
+      import {reviewTemplate,models} from './scripts/model-quality.mjs';
+      import {stageReports} from './scripts/acceptance-artifacts.mjs';
+      const [, platform, root] = process.argv;
+      stageReports(root+'/output',root+'/review',platform);
+      const form = reviewTemplate(root+'/review',platform,models[platform],'0'.repeat(40));
+      if(Object.keys(form.files).length !== 6 || form.reviewer) throw Error('覆核表不符');
+    """, platform, str(tmp))
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        matrix(sys.argv[1], Path(folder))

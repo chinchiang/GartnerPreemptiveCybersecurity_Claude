@@ -17,6 +17,27 @@ sys.path.insert(0, str(ROOT / "skills/shared"))
 import usage_ledger as ledger  # noqa: E402
 
 
+class AcceptanceUsageTest(unittest.TestCase):
+    def test_measured_and_unknown(self):
+        import analysis_workflow as aw
+        args = SimpleNamespace(max_tokens=16000)
+        known = SimpleNamespace(usage=SimpleNamespace(input_tokens=32, output_tokens=8, total_tokens=40))
+        self.assertEqual(ledger.measured_tokens(known), {"input": 32, "output": 8})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "summary"
+            with patch.dict(os.environ, {"PEA_ACCEPTANCE": "1", "GITHUB_STEP_SUMMARY": str(path)}):
+                aw.record_usage(args, "report", known)
+                known.usage.total_tokens = 39
+                aw.record_usage(args, "json", known)
+                with self.assertRaises(aw.Abort):
+                    aw.record_usage(args, "json", SimpleNamespace(usage=SimpleNamespace(
+                        input_tokens=5, output_tokens=16001)))
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertIn("輸入 32，輸出 8", lines[0])
+            self.assertIn("未知", lines[1])
+
+
 class LedgerTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
