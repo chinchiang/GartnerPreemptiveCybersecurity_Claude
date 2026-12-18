@@ -91,6 +91,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      attestations: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,9 +102,39 @@ jobs:
           node-version: '22'
       - name: Verify deployed Pages files against this build
         env:
+          GH_TOKEN: ${{ github.token }}
           PAGE_URL: ${{ needs.deploy.outputs.page_url }}
           PROOF_DIGEST: ${{ needs.build.outputs.digest }}
           SBOM_DIGEST: ${{ needs.build.outputs.sbom_digest }}
           BUILD_FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
           BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
         run: node scripts/verify-live.mjs "$(git log -1 --format=%cI)"
+      - name: Preserve verified public release evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Download and compare all three release evidence files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE: release-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          target=$(mktemp -d)
+          for attempt in 1 2 3; do
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$EVIDENCE" --dir "$target/$attempt"; then
+              break
+            fi
+            if test "$attempt" -eq 3; then exit 1; fi
+            sleep 5
+          done
+          cd "$target/$attempt"
+          test "$(find . -mindepth 1 | wc -l)" -eq 3
+          for file in provenance.json sbom.cdx.json verification.json; do
+            test -f "$file" && test ! -L "$file" || exit 1
+            cmp "$RUNNER_TEMP/release-evidence/$file" "$file"
+            sha256sum "$file"
+          done
+          echo "::notice::Verified release evidence $EVIDENCE (3 files)"

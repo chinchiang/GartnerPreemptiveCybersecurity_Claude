@@ -29,6 +29,25 @@ jobs:
           package-manager-cache: false
       - name: Check npm lock including development dependencies
         run: npm audit --include=dev --audit-level=low --registry=https://registry.npmjs.org
+      - name: Rebuild dependency outputs and require a clean tree
+        id: rebuild
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/build-data.mjs
+          git diff --binary --no-ext-diff -- skills/*/requirements.txt data/manifest.js data/skills.js downloads/ > "$RUNNER_TEMP/dependency-sync.patch"
+          if test -s "$RUNNER_TEMP/dependency-sync.patch"; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "::error::請在相同提交執行 npm run build，複查下載包與鎖定檔後一併提交"
+            exit 1
+          fi
+      - name: Preserve dependency changes for review
+        if: ${{ failure() && steps.rebuild.outputs.stale == 'true' && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-sync-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dependency-sync.patch
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify PyPI releases and advisories
         if: ${{ !cancelled() }}
         run: node scripts/dependency-audit.mjs

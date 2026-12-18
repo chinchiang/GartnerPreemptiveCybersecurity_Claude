@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dependencies, inspectRelease } from './dependency-audit.mjs';
+import { drill } from './dependency-drill.mjs';
 
 test('六平臺鎖定版本去重並保留發行檔雜湊', () => {
   const list = dependencies();
@@ -37,4 +38,19 @@ test('相依稽核僅讀取原始碼且兩項稽核皆須成功', () => {
     assert.ok(yaml.includes(expected), expected);
   assert.doesNotMatch(yaml, /: write|pull_request_target|continue-on-error|secrets\.|\|\| true/);
   for (const step of yaml.match(/uses: .*/g)) assert.match(step, /@[a-f0-9]{40} /);
+  assert.ok(yaml.indexOf('node scripts/build-data.mjs') > 0);
+  assert.ok(yaml.indexOf('git diff --binary') > yaml.indexOf('node scripts/build-data.mjs'));
+  assert.ok(yaml.indexOf('exit 1') > yaml.indexOf('git diff --binary'));
+  assert.match(yaml, /dependency-sync\.patch/);
+  assert.doesNotMatch(yaml, /git push|git apply/);
+});
+
+test('演練拒絕任意參照、無版本切換及錯版套件', () => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url));
+  const commit = 'a'.repeat(40);
+  assert.throws(() => drill('main', read, read), /完整提交碼/);
+  assert.throws(() => drill(commit, read, read), /相同/);
+  const wrong = path => path.endsWith('-requirements.txt')
+    ? Buffer.concat([read(path), Buffer.from('\n# drill\n')]) : Buffer.from('bad');
+  assert.throws(() => drill(commit, wrong, read), /內容不符/);
 });
