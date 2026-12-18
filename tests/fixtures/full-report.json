@@ -697,7 +697,7 @@
         "prerequisites": [
           "internet → A01（exposed）：確認服務確實對外且版本受影響",
           "A01 → A04（network）：核對路由、防火牆規則與目的服務",
-          "A04 → A08（identity）：核對帳號有效性、權限範圍與 MFA",
+          "A04 → A08（identity）：缺相符身分關聯，權限未知",
           "A08 → A07（network）：核對路由、防火牆規則與目的服務"
         ],
         "status": "hypothesis"

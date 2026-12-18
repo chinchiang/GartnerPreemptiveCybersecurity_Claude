@@ -3,6 +3,7 @@
 // 影響的「可達 crown jewel 之入口」加分比照同一套路徑規則，但不窮舉路徑，改用可達性搜尋（#248）。
 // 以最小的鏈狀資料直接呼叫 analyze，只看輸出的路徑與入口資產的 factors。
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -140,4 +141,25 @@ test('密集拓樸超過搜尋預算時終止報告，不交付部分假設', ()
   const unreachable = denseBundle();
   unreachable.topology.crown_jewels = [];
   assert.throws(() => DEMO.analyze(unreachable), { code: 'PATH_LIMIT' });
+});
+
+test('逐段核對相符證據，區分缺證與待核對的路徑假設', () => {
+  const cases = JSON.parse(readFileSync(new URL('../tests/fixtures/path-evidence.json', import.meta.url)));
+  const counts = { tp: 0, tn: 0, fp: 0, fn: 0 };
+  for (const spec of cases) {
+    const data = chain(2);
+    data.topology.edges[1].trust = spec.trust;
+    data.identities = (spec.accounts ?? []).map(linked_assets => ({ linked_assets }));
+    if (spec.asset) data.misconfigurations.push({ asset_id: spec.asset, status: spec.status });
+    const [path] = DEMO.analyze(data).hypotheses;
+    assert.equal(path.status, 'hypothesis');
+    const check = path.conditions.at(-1);
+    const predicted = check.includes('：核對');
+    const positive = spec.expected.startsWith('核對');
+    counts[predicted ? (positive ? 'tp' : 'fp') : (positive ? 'fn' : 'tn')]++;
+    assert.ok(check.includes(spec.expected), spec.label);
+    const disabled = DEMO.analyze(data, { inputs: { identities: false, misconfig: false } });
+    assert.match(disabled.hypotheses[0].conditions.at(-1), /：缺/);
+  }
+  assert.deepEqual(counts, { tp: 2, tn: 8, fp: 0, fn: 0 });
 });

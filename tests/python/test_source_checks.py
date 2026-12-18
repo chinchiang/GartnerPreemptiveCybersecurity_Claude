@@ -250,3 +250,14 @@ class PathEvidence(unittest.TestCase):
                     self.assertEqual(any("blast radius" in f for f in row["factors"]), bonus)
                     _, missing = aw.quality_facts(data, {}, {a["asset_id"]: a for a in data["assets"]})
                     self.assertEqual(any("拓樸描述有衝突" in m for m in missing), warning)
+
+    def test_per_link_evidence(self):
+        for case in read("tests/fixtures/path-evidence.json"):
+            with self.subTest(label=case["label"]):
+                bundle = {"identities": [{"linked_assets": ids} for ids in case.get("accounts", [])],
+                          "misconfigurations": [{"asset_id": case["asset"], "status": case["status"]}]
+                          if "asset" in case else []}
+                pair = ("A", "B")
+                _, notes = aw.path_annotations(bundle, {"A": {"internet_exposed": True}},
+                                               ["A", "B"], [pair], {pair: (case["trust"], "合成")})
+                self.assertIn(case["expected"], notes[-1])

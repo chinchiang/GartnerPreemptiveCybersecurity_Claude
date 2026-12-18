@@ -1331,8 +1331,8 @@ def path_annotations(bundle, assets, ids, links, edges):
     checks = {
         "exposed": "確認服務確實對外且版本受影響",
         "network": "核對路由、防火牆規則與目的服務",
-        "identity": "核對帳號有效性、權限範圍與 MFA" if object_list(bundle.get("identities")) else "缺身分資料，權限未知",
-        "misconfig": "核對設定偏差是否仍存在且適用" if object_list(bundle.get("misconfigurations")) else "缺設定資料，適用性未知",
+        "identity": "核對帳號有效性、權限範圍與 MFA",
+        "misconfig": "核對設定偏差是否仍存在且適用",
         "app-trust": "核對應用程式信任方向與授權範圍",
         "user-pivot": "須另有使用者互動證據",
         "data": "僅代表資料可能外洩，須核對複本內容與讀取權限，不能推定主機可達",
@@ -1342,7 +1342,15 @@ def path_annotations(bundle, assets, ids, links, edges):
         conditions.append("間接入口，須先核對接入方式，不能推定服務直接對外")
     for pair in links:
         trust = edges[pair][0]
-        conditions.append(f"{pair[0]} → {pair[1]}（{trust}）：{checks.get(trust, '信任類型未知，待釐清')}")
+        check = checks.get(trust, "信任類型未知，待釐清")
+        if trust == "identity":
+            links_by_account = (linked_asset_ids(row) for row in object_list(bundle.get("identities")))
+            if not any((pair[0] == "internet" or pair[0] in ids) and pair[1] in ids for ids in links_by_account):
+                check = "缺相符身分關聯，權限未知"
+        if trust == "misconfig" and not any(row.get("asset_id") == pair[1] and row.get("status") == "fail"
+                                            for row in object_list(bundle.get("misconfigurations"))):
+            check = "缺目的資產的設定偏差紀錄，適用性未知"
+        conditions.append(f"{pair[0]} → {pair[1]}（{trust}）：{check}")
     return coverage, conditions
 
 
