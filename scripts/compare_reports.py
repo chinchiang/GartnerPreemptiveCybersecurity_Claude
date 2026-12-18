@@ -63,6 +63,37 @@ def snapshot(report):
     return scope, day, basis, rows
 
 
+def path_sequences(report):
+    """跨期只認有序資產代碼，H 編號及顯示名稱可能重新排序。"""
+    quality = report["data_quality"]
+    inventory = quality["inventory_basis"]
+    topology = [item for item in quality["files"] if item["name"] == "topology.json"]
+    review = quality.get("decision_review", {})
+    gaps = review.get("empty_or_disabled")
+    if (inventory["analyzed_assets"] != inventory["authorized_assets"]
+            or len(topology) != 1 or not topology[0]["records"] or not isinstance(gaps, list)):
+        return None
+    if (review.get("conflict") is not False or review.get("unsupported") != 0
+            or review.get("incomplete_periods") != 0 or "topology" in gaps
+            or review.get("omitted_assets") != 0):
+        return None
+    sequences = set()
+    limit = workflow.load_scoring_rules()["feasibility"]["maxHops"]
+    for path in report["attack_path_hypotheses"]["items"]:
+        ids = path.get("node_ids")
+        if not isinstance(ids, list) or not 1 <= len(ids) <= limit:
+            return None
+        key = tuple(required(node) for node in ids)
+        if ("internet" in key or len(set(key)) != len(key) or key in sequences
+                or path.get("entry_id") != key[0] or path.get("target_id") != key[-1]
+                or path["status"] != "hypothesis" or len(path["edges"]) != len(key)
+                or len(path["nodes"]) != len(key) + 1 or path["nodes"][0] != "internet"
+                or path.get("period_review") not in ("期間齊備，待核對權限", "期間齊備，待核對可達性")):
+            return None
+        sequences.add(key)
+    return sequences
+
+
 def compare(previous, current):
     scope, start, basis, old = snapshot(previous)
     other, end, next_basis, new = snapshot(current)
@@ -86,6 +117,14 @@ def compare(previous, current):
             "移出P1": sum(old[k][2] == "P1" != new[k][2] for k in common),
             "分數上升": sum(new[k][3] > old[k][3] for k in common),
             "分數下降": sum(new[k][3] < old[k][3] for k in common)}
+    before, after = path_sequences(previous), path_sequences(current)
+    if basis != next_basis or before is None or after is None:
+        result["路徑比較限制"] = "基準、清冊、拓樸或有效期間無法確認，暫停比較路徑假設。"
+    else:
+        result["路徑假設"] = {
+            "本期新增序列": len(after - before), "本期未見序列": len(before - after),
+            "持續出現序列": len(before & after),
+            "提醒": "僅比對節點順序。連線與權限仍須複核，本期未見不代表已阻斷。"}
     return result
 
 

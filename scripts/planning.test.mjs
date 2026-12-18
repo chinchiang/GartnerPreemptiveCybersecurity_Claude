@@ -7,6 +7,35 @@ import { prepare, scenarios } from './scenarios.mjs';
 const sample = () => demo.analyze(prepare(scenarios[0]).data);
 const choice = (id, hours, after = [], state = 'pending') => ({ id, hours, after, state });
 
+test('已知成本已超支時仍警示最低缺口，不把未知當零或承諾全部效益', () => {
+  const result = sample();
+  const choices = [choice('F001', 4), choice('F002', null, ['F001'])];
+  const run = budget => demo.planRemediation(result, choices, {rate:800, budget});
+  const unknown = run(2000);
+  assert.equal(unknown.resources.known_cost_twd, 3200);
+  assert.equal(unknown.resources.minimum_shortfall_twd, 1200);
+  assert.equal(unknown.resources.balance_twd, null);
+  assert.equal(unknown.budget_scenario, null);
+  choices[1].hours = 2;
+  assert.deepEqual(run(0).budget_scenario.estimated, unknown.before);
+  assert.deepEqual(run(3200).budget_scenario.included, ['F001']);
+  assert.deepEqual(run(3200).budget_scenario.deferred, ['F002']);
+  assert.equal(run(3200).budget_scenario.estimated.count, 13);
+  assert.deepEqual(run(4800).budget_scenario.estimated, run(4800).estimated);
+  assert.deepEqual(run(4800).reported.snapshot, unknown.before);
+  assert.equal(run(null).budget_scenario, null);
+});
+
+test('暫時緩解列為前置時，不計入相依項目及後續排程的效益', () => {
+  const plan = demo.planRemediation(sample(), [choice('F001', 1, ['F009']), choice('F009', 2)],
+    {rate:500, budget:2000});
+  assert.deepEqual(plan.budget_scenario.included, ['F009']);
+  assert.deepEqual(plan.budget_scenario.deferred, ['F001']);
+  assert.equal(plan.budget_scenario.cost_twd, 1000);
+  assert.deepEqual(plan.budget_scenario.estimated, plan.before);
+  assert.equal(plan.budget_scenario.verified, false);
+});
+
 test('先完成所有前置項目再排程，預算超支與預期收益分開列示', () => {
   const result = sample();
   const plan = demo.planRemediation(result, [choice('F001', 3, ['F002','F003']), choice('F002', 1, ['F003']),
