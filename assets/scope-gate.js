@@ -356,7 +356,7 @@
     return errors;
   }
 
-  const api = { scopeAudit, authorizationProblems, scopedBundle, isUnlistedExposure, rows, linkedAssets, allowedAssets, excludedAssets, excludedAssetsProblems, excludedAssetsRuleNote, scopeProblems, requiredScopeFields, problemsAgainst, scopeSchema, scopeRuleNote, ruleNoteAgainst, INPUT_CATEGORIES };
+  const api = { isFullDate, scopeAudit, authorizationProblems, scopedBundle, isUnlistedExposure, rows, linkedAssets, allowedAssets, excludedAssets, excludedAssetsProblems, excludedAssetsRuleNote, scopeProblems, requiredScopeFields, problemsAgainst, scopeSchema, scopeRuleNote, ruleNoteAgainst, INPUT_CATEGORIES };
   if (typeof window !== 'undefined') window.SCOPE_GATE = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

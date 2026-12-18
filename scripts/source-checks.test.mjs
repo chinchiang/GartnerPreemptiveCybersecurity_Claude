@@ -188,3 +188,25 @@ test('控制資料整批重複仍維持全部評分與路徑可行性', () => {
   assert.deepEqual(demo.scoreTable({ ...bundle, controls: data.controls }), table);
   assert.deepEqual(result.hypotheses.map(h => h.feasibility), baseline.attack_path_hypotheses.items.map(h => h.feasibility));
 });
+
+test('報告與輸出判定共用分析日期及平行關係規則', () => {
+  for (const expired of [true, false]) {
+    const source = structuredClone(bundle);
+    const links = source.topology.edges;
+    const link = links.find(e => e.from === 'internet' && e.to === 'A01');
+    if (expired) link.valid_until = '2026-09-07';
+    else {
+      link.connection_id = 'P1';
+      links.push({ ...link, connection_id: 'P2', via: '另一連線' });
+    }
+    const input = { ...source, threatIntel: source.threat_intel };
+    const result = demo.analyze(input);
+    const report = demo.toSchema(result, input);
+    assert.equal(result.hypotheses.some(h => h.entry === 'A01'), !expired);
+    assert.deepEqual(outputVerdict(report, schema, demo.scoreTable(source), source), null);
+    if (expired) {
+      report.attack_path_hypotheses.items[0] = structuredClone(baseline.attack_path_hypotheses.items[0]);
+      assert.ok(outputVerdict(report, schema, demo.scoreTable(source), source).problems.includes('topology_mismatch'));
+    }
+  }
+});

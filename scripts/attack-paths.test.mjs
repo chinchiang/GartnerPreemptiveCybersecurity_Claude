@@ -163,3 +163,25 @@ test('逐段核對相符證據，區分缺證與待核對的路徑假設', () =>
   }
   assert.deepEqual(counts, { tp: 2, tn: 8, fp: 0, fn: 0 });
 });
+
+test('拓樸時效採分析日，平行關係須可識別，不重複加分或合併矛盾信任類型', () => {
+  const base = edge('A', 'B');
+  const one = { ...base, connection_id: 'X', via: '甲' };
+  const two = { ...base, connection_id: 'Y', via: '乙' };
+  const expired = { ...one, valid_until: '2026-10-15' };
+  for (const [links, allowed] of [
+    [[expired], false], [[{ ...one, valid_from: '2026-10-17' }], false],
+    [[{ ...one, valid_until: '2026-02-29' }], false],
+    [[{ ...one, valid_from: '2026-10-16', valid_until: '2026-10-16' }], true],
+    [[one, two, one], true], [[two, one], true], [[two, expired], true],
+    [[one, { ...two, connection_id: 'X' }], false],
+    [[one, { ...two, trust: 'identity' }], false]
+  ]) {
+    const data = caseWith([edge('internet', 'A'), ...links], 'B');
+    assert.equal(entryBonusOf(data), allowed);
+    assert.deepEqual(hopsOf(data), allowed ? [2] : []);
+    assert.equal(DEMO.scoreTable(data).findings[0].factors.includes(ENTRY_FACTOR), allowed);
+  }
+  const joined = caseWith([edge('internet', 'A'), two, one], 'B');
+  assert.equal(DEMO.analyze(joined).hypotheses[0].edges[1].via, '甲、乙');
+});
