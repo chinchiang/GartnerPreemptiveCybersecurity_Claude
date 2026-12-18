@@ -1,0 +1,34 @@
+name: Dependency audit
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 1 * * 1'
+  pull_request:
+    paths:
+      - 'package*.json'
+      - '.github/model-acceptance/*-requirements.*'
+      - 'skills/*/requirements.txt'
+      - 'scripts/dependency-audit.mjs'
+      - 'scripts/build-outputs.mjs'
+      - '.github/workflows/dependency-audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check npm lock including development dependencies
+        run: npm audit --include=dev --audit-level=low --registry=https://registry.npmjs.org
+      - name: Verify PyPI releases and advisories
+        if: ${{ !cancelled() }}
+        run: node scripts/dependency-audit.mjs

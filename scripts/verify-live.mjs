@@ -38,7 +38,8 @@ export async function verifyLive(env, files, request = fetch) {
   if (source.repository !== repo || source.commit !== commit || source.run !== run || source.attempt !== attempt)
     throw Error('發布來源不符');
   const bill = files.get('downloads/sbom.cdx.json');
-  if (source.sbomSHA256 !== createHash('sha256').update(bill).digest('hex')) throw Error('軟體物料清單摘要不符');
+  if (env.SBOM_DIGEST !== 'sha256:' + source.sbomSHA256 ||
+      source.sbomSHA256 !== createHash('sha256').update(bill).digest('hex')) throw Error('軟體物料清單摘要不符');
   const homepage = files.get('index.html');
   if (!(await read('', homepage.length)).equals(homepage)) throw Error('正式站首頁不符');
   let checked = 1;
@@ -65,7 +66,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(result);
       console.log('::notice::verify-live ' + JSON.stringify({
         commit: env.GITHUB_SHA, run: env.GITHUB_RUN_ID, buildAttempt: env.BUILD_ATTEMPT,
-        verificationAttempt: env.GITHUB_RUN_ATTEMPT, pass: n, digest: env.PROOF_DIGEST,
+        verificationAttempt: env.GITHUB_RUN_ATTEMPT, pass: n, digest: env.PROOF_DIGEST, sbomDigest: env.SBOM_DIGEST,
         files: count, archives: [...files.keys()].filter(path => path.endsWith('.zip')).length,
         stableProof: true
       }));

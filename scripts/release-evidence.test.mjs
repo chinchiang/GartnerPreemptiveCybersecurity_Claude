@@ -70,6 +70,9 @@ test('回讀完整正式站，拒絕錯版、重導、缺檔、超量、竄改�
     calls.add(name);
     return name === path ? new Response(replacement, { status }) : new Response(site.get(name || 'index.html'));
   };
+  env.SBOM_DIGEST = 'sha256:' + createHash('sha256').update(expected.get('downloads/sbom.cdx.json')).digest('hex');
+  for (const SBOM_DIGEST of [undefined, env.PROOF_DIGEST])
+    await assert.rejects(verifyLive({ ...env, SBOM_DIGEST }, expected, mock()), /物料清單摘要/);
   assert.equal(await verifyLive(env, expected, mock()), site.size - 1);
   let reads = 0;
   await assert.rejects(verifyLive(env, expected, (url, options) => {
@@ -126,6 +129,9 @@ test('部署後工作僅讀取建置證據，測試與截圖失敗時仍保留�
   for (const field of ['needs.build.outputs.digest', 'needs.build.outputs.fingerprint',
     'needs.build.outputs.attempt', 'needs.deploy.outputs.page_url', 'persist-credentials: false',
     'needs.deploy.result == \'success\'', 'node scripts/verify-live.mjs']) assert.ok(live.includes(field), field);
+  assert.match(live, /SBOM_DIGEST: .*needs\.build\.outputs\.sbom_digest/);
+  assert.match(pages, /subject-name: sbom\.cdx\.json\s+subject-digest: .*needs\.build\.outputs\.sbom_digest/);
+  assert.doesNotMatch(pages, /PAGES_ATTESTATION_ENABLED|needs\.attest\.result == 'skipped'/);
   const ci = read('ci');
   for (const field of ['node scripts/ci-unit.mjs', 'path: unit-results.json', '/visual-results.json',
     'node scripts/check-static-site.mjs --file']) assert.ok(ci.includes(field), field);
