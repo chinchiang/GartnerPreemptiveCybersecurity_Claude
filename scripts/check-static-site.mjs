@@ -1,6 +1,6 @@
 // check-static-site.mjs — 以離線瀏覽器驗證發布子目錄、錯誤頁及本機檔案導覽
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
@@ -58,6 +58,39 @@ try {
     assert.equal(await page.getAttribute('html', 'data-theme'), theme);
   }
   assert.equal(await page.locator('[style], a[target="_blank"]:not([rel~="noopener"])').count(), 0);
+  // 各引擎以實際下載檔核對，避免只驗證畫面是否載入。
+  const download = async selector => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
+    assert.equal(await file.failure(), null);
+    return JSON.parse(readFileSync(await file.path(), 'utf8'));
+  };
+  const original = await download('#dl-json');
+  assert.equal(original.executive_summary.verified_counts.findings, 14);
+  assert.doesNotMatch(original.executive_summary.text, /vpn-gw-01/);
+  await page.locator('#weights > summary').click();
+  await page.check('#paired-weights');
+  await page.getByText(/共 60 次試算/).first().waitFor();
+  await page.locator('#weights > summary').click();
+  await page.check('[data-remedy][value="F001"]');
+  const trial = await download('#dl-comparison');
+  assert.equal(trial.verified, false);
+  assert.equal(trial.estimated.count, 13);
+  assert.deepEqual(await download('#dl-json'), original);
+  await page.fill('#inv', '0');
+  await page.dispatchEvent('#inv', 'input');
+  assert.equal((await download('#dl-json')).executive_summary.verified_counts.assets, 0);
+  assert.equal(await page.locator('#dl-comparison').count(), 0);
+  await page.click('#reset');
+  assert.equal(await page.isChecked('#paired-weights'), false);
+  assert.deepEqual(await download('#dl-json'), original);
+  const initial = files.get('data/case.js');
+  files.set('data/case.js', Buffer.from(initial.toString() + '\ndelete window.CASE_DATA.scope;'));
+  await page.reload();
+  await page.waitForSelector('#case-output [role="alert"]');
+  for (const button of ['#dl-json', '#copy-md']) assert.ok(await page.isDisabled(button));
+  assert.equal(await page.locator('#case-output table').count(), 0);
+  files.set('data/case.js', initial);
+  console.log(engine + ' 聯合權重、改善試算、清冊重設、JSON 與未授權阻擋通過');
   if (process.argv.includes('--file')) {
     await page.goto(new URL('../index.html#/data-protection', import.meta.url).href);
     await page.waitForSelector('#protection');

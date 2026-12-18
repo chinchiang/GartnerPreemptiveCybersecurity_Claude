@@ -48,7 +48,7 @@ export function verifyDownload(file, fingerprint, expected = {}) {
   const source = verifyProof(read('provenance.json'), fingerprint, manifest);
   for (const [name, value] of Object.entries(expected))
     if (source[name] !== value) throw Error('指定發布來源不符');
-  if (source.sbomSHA256 && source.sbomSHA256 !== hash(read('sbom.cdx.json'))) throw Error('軟體物料清單不符');
+  if (!source.sbomSHA256 || source.sbomSHA256 !== hash(read('sbom.cdx.json'))) throw Error('軟體物料清單不符');
   const { packages, version } = JSON.parse(manifest);
   if (hash(JSON.stringify(packages)) !== version || new Set(packages.map(p => p.name)).size !== packages.length)
     throw Error('下載清單版本不符');

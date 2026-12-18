@@ -263,6 +263,7 @@ function sourceProblems(output, table, bundle, percent) {
   const levels = new Set([...details.values()].map(f => f.confidence));
   const level = !levels.size || levels.has('低') ? '低' : levels.has('中') ? '中' : '高';
   const missing = new Set(facts.findings.flatMap(f => f.missing));
+  if (facts.inactiveEdges) missing.add('排除 ' + facts.inactiveEdges + ' 條未生效、已失效或日期無效的拓樸關係');
   if (facts.excludedEdges) missing.add('排除 ' + facts.excludedEdges + ' 條與對外狀態矛盾或無法支持後續移動的資料關係');
   if (facts.edgeConflict)
     missing.add('相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分');
@@ -293,7 +294,7 @@ function sourceProblems(output, table, bundle, percent) {
     for (const key of [id, asset.name]) if (typeof key === 'string' && key)
       aliases.set(key, aliases.has(key) && aliases.get(key) !== id ? null : id);
   }
-  const edges = demo.indexPathEdges(rows(bundle.topology?.edges));
+  const edges = demo.indexPathEdges(facts.edges ?? []);
   const paths = output.attack_path_hypotheses.items;
   const scorer = paths.length && table ? demo.sourcePathScorer(bundle, percent) : null;
   const targets = new Set(bundle.topology?.crown_jewels || []);
@@ -375,6 +376,10 @@ function sourceProblems(output, table, bundle, percent) {
       })
       .replace(/資料缺漏\s*([0-9]+)\s*項/gu, (_, n) => {
         if (+n !== missing.size) issues.add('summary_mismatch');
+        return '';
+      })
+      .replace(/排除 ([0-9]+) 條未生效、已失效或日期無效的拓樸關係/gu, (_, n) => {
+        if (+n !== facts.inactiveEdges) issues.add('summary_mismatch');
         return '';
       })
       .replace(/排除 ([0-9]+) 條與對外狀態矛盾/gu, (_, n) => {

@@ -28,6 +28,11 @@ test('簽章綁定工作流程、提交、清單及 ZIP，拒絕其他公鑰與�
   assert.equal(verifyDownload(zip, fingerprint).commit, env.GITHUB_SHA);
   for (const field of ['repository', 'commit', 'run', 'attempt'])
     assert.throws(() => verifyDownload(zip, fingerprint, { [field]: 'wrong' }), /指定發布來源/);
+  const legacy = releaseProof(manifest, env);
+  const proofPath = join(site, 'downloads/provenance.json');
+  writeFileSync(proofPath, legacy.proof);
+  assert.throws(() => verifyDownload(zip, legacy.fingerprint), /物料/);
+  writeFileSync(proofPath, proof);
   const inventory = join(site, 'downloads/sbom.cdx.json');
   const original = readFileSync(inventory);
   const bill = JSON.parse(original);

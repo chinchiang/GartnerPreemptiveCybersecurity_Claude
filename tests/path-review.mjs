@@ -17,7 +17,9 @@ const cases = [
   ['反向關係', [link('A06', 'A01')], false, false],
   ['缺少最後一段', [alternative[0]], false, false],
   ['資料關係不能作為中繼', [link('A01', 'A04', '備份', 'data'), alternative[1]], false, false],
-  ['同一起訖兩條合法連線', [route, parallel], true, false],
+  ['可辨識平行連線', [{...route, connection_id:'P1'}, {...parallel, connection_id:'P2'}], true, true],
+  ['清冊標明失效日', [{...route, valid_until:'2026-09-07'}], false, false],
+  ['未提供連線代碼的合法平行連線', [route, parallel], true, false],
   ['關係已失效但清冊未更新', [route], false, true],
   ['無法解釋的平行描述', [route, parallel], null, false],
   ['僅有身分信任描述', [link('A01', 'A06', '未核實', 'identity')], null, true]
@@ -38,4 +40,5 @@ for (const [label, edges, truth, expected] of cases) {
   totals[outcome]++;
   console.log(JSON.stringify({ label, truth, predicted, outcome }));
 }
+assert.deepEqual(totals, { tp:4, tn:4, fp:1, fn:1, unknown:2 });
 console.log(JSON.stringify(totals));

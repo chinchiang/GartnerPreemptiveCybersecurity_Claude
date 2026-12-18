@@ -29,6 +29,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
+      - name: Validate optional attestation setting
+        env:
+          ENABLED: ${{ vars.PAGES_ATTESTATION_ENABLED }}
+        run: |
+          case "$ENABLED" in
+            true|false|'') ;;
+            *) echo "::error::PAGES_ATTESTATION_ENABLED 須為 true、false 或空白"; exit 1 ;;
+          esac
       - name: Build data files and downloads
         run: npm run build
       - name: Smoke test (static checks)

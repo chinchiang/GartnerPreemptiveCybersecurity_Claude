@@ -261,3 +261,27 @@ class PathEvidence(unittest.TestCase):
                 _, notes = aw.path_annotations(bundle, {"A": {"internet_exposed": True}},
                                                ["A", "B"], [pair], {pair: (case["trust"], "合成")})
                 self.assertIn(case["expected"], notes[-1])
+
+    def test_edge_validity_and_parallel_links(self):
+        day = BUNDLE["scope"]["analysis_date"]
+        aliases = {a["asset_id"]: "masked-" + a["asset_id"] for a in BUNDLE["assets"]}
+        for extra, allowed in [
+            ({"valid_from": day, "valid_until": day}, True),
+            ({"valid_until": "2026-09-07"}, False),
+            ({"valid_from": "2026-09-09"}, False),
+            ({"valid_until": "2026-02-29"}, False),
+            ({"valid_until": None}, False),
+        ]:
+            data = copy.deepcopy(BUNDLE)
+            entry = next(e for e in data["topology"]["edges"] if e["from"] == "internet" and e["to"] == "A01")
+            entry.update(extra)
+            _, _, edges = aw._path_basis(data, aw.load_scoring_rules(), aliases)
+            self.assertEqual(("internet", "masked-A01") in edges, allowed)
+            self.assertEqual("topology_mismatch" in aw.source_problems(BASE, TABLE, data), not allowed)
+            self.assertEqual(any(e["from"] == "internet" and e["to"] == "A01"
+                                 for e in aw._bundle_edges(data)), allowed)
+        one = {"from": "A01", "to": "A06", "trust": "network", "via": "甲", "connection_id": "X"}
+        two = dict(one, via="乙", connection_id="Y")
+        self.assertEqual(aw._parallel([two, one, two])["via"], "甲、乙")
+        self.assertIsNone(aw._parallel([one, dict(two, connection_id="X")]))
+        self.assertIsNone(aw._parallel([one, dict(two, trust="identity")]))

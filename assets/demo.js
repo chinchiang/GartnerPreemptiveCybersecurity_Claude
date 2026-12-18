@@ -200,9 +200,11 @@
     const inventoryLow = P.inventoryCompleteness < RULES.confidence.inventoryThreshold;
 
     // 攻擊路徑會走的邊：從 internet 出發，只走清冊看得到的節點；缺拓樸時沒有邊。
-    const candidates = P.inputs.topology
+    const observed = P.inputs.topology
       ? rows.topology.edges.filter(e => (e.from === 'internet' || visibleIds.has(e.from)) && visibleIds.has(e.to))
       : [];
+    const candidates = observed.filter(e => currentEdge(e, data.scope.analysis_date));
+    const inactiveEdges = observed.length - candidates.length;
     // 可達 crown jewel 的入口節點（blast radius 因子）：不窮舉路徑，見 reachableEntries
     // 先檢查原始關係，避免先篩掉其中一筆而掩蓋衝突。
     const indexed = [...indexPathEdges(candidates).values()];
@@ -292,17 +294,42 @@
     });
     for (const f of findings) f.priority = tier(f.score, th);
     findings.sort((a, b) => b.score - a.score || compareId(String(a.finding_id), String(b.finding_id)));
-    return { P, th, rows, assets, assetList, hidden, outOfScope, excludedByList, edges, edgeConflict, excludedEdges, findings };
+    return { P, th, rows, assets, assetList, hidden, outOfScope, excludedByList, edges, edgeConflict, inactiveEdges, excludedEdges, findings };
   }
 
-  // 相同起訖只列一次。平行邊的描述不一致時保留衝突標記，不能任選一條。
+  function currentEdge(e, date) {
+    for (const key of ['valid_from', 'valid_until']) {
+      if (Object.hasOwn(e, key) && (typeof e[key] !== 'string' || !GATE.isFullDate(e[key]) ||
+          typeof date !== 'string' || !GATE.isFullDate(date))) return false;
+    }
+    return (!e.valid_from || e.valid_from <= date) && (!e.valid_until || date <= e.valid_until);
+  }
+
+  // 同向同信任類型、每條有獨立代碼才合併不同說明。同一節點序列只計一次。
   function indexPathEdges(links) {
-    const edges = new Map();
+    const groups = new Map();
     for (const e of links) {
       const key = JSON.stringify([e.from, e.to]);
-      const previous = edges.get(key);
-      if (!edges.has(key)) edges.set(key, e);
-      else if (!previous || previous.trust !== e.trust || previous.via !== e.via) edges.set(key, null);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(e);
+    }
+    const edges = new Map();
+    for (const [key, group] of groups) {
+      const first = group[0];
+      if (group.every(e => e.trust === first.trust && e.via === first.via)) {
+        edges.set(key, first);
+        continue;
+      }
+      const byId = new Map();
+      const valid = group.every(e => {
+        const id = e.connection_id;
+        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || e.trust !== first.trust ||
+            typeof e.via !== 'string' || !e.via.trim() || (byId.has(id) && byId.get(id) !== e.via)) return false;
+        byId.set(id, e.via);
+        return true;
+      });
+      const via = [...new Set([...byId.keys()].sort().map(id => byId.get(id)))].join('、');
+      edges.set(key, valid ? { from: first.from, to: first.to, trust: first.trust, via } : null);
     }
     return edges;
   }
@@ -513,6 +540,7 @@
       { stage: '驗證執行授權', who: 'CISO', what: '任何外部掃描、BAS 或滲透測試須書面授權' }
     ];
     const missingSummary = [...new Set(findings.flatMap(f => f.missing))];
+    if (S.inactiveEdges) missingSummary.push(`排除 ${S.inactiveEdges} 條未生效、已失效或日期無效的拓樸關係`);
     if (S.excludedEdges) missingSummary.push(`排除 ${S.excludedEdges} 條與對外狀態矛盾或無法支持後續移動的資料關係`);
     if (S.edgeConflict) missingSummary.push('相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分');
     if (hidden.length) missingSummary.push(`資產清冊不完整：${hidden.length} 筆資產未納入分析`);

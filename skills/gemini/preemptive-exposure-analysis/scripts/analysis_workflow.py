@@ -1213,16 +1213,9 @@ def _path_basis(bundle, rules, aliases=None, inventory=100):
         key = names.get(row["asset_id"], row["asset_id"])
         levels[key] = max(levels.get(key, 0), row["likelihood"])
     edges = {}
-    assets = {a["asset_id"]: a for a in object_list(bundle.get("assets"))}
-    targets = bundle.get("topology", {}).get("crown_jewels", [])
-    for e in object_list(bundle.get("topology", {}).get("edges")):
+    for e in _bundle_edges(bundle):
         pair = tuple(names.get(e[k], e[k]) for k in ("from", "to"))
-        detail = (e.get("trust"), e.get("via"))
-        # 平行邊的信任類型不一致時不能任選一條計分。
-        if not _supported_edge(e, assets, targets) or (pair in edges and edges[pair] != detail):
-            edges[pair] = None
-        else:
-            edges[pair] = detail
+        edges[pair] = (e.get("trust"), e.get("via"))
     return rules["feasibility"], levels, edges
 
 
@@ -1425,22 +1418,53 @@ def report_counts(bundle, output, percent=100):
             **{key: counts[key] for key in ("P1", "P2", "P3", "P4")}}
 
 
-def _path_edges(rows, visible, assets, targets):
-    """先核對可見範圍內同一起訖的所有描述，再判斷關係能否支持路徑。"""
-    pairs, rejected = {}, 0
+def _current_edge(edge, day):
+    for field in ("valid_from", "valid_until"):
+        if field in edge and not all(isinstance(v, str) and _is_full_date(v) for v in (edge[field], day)):
+            return False
+    return (("valid_from" not in edge or edge["valid_from"] <= day)
+            and ("valid_until" not in edge or day <= edge["valid_until"]))
+
+
+def _parallel(group):
+    first = group[0]
+    if all(all(e.get(k) == first.get(k) for k in ("trust", "via")) for e in group):
+        return first
+    by_id = {}
+    for edge in group:
+        key, via = edge.get("connection_id"), edge.get("via")
+        if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key)
+                or edge.get("trust") != first.get("trust") or not isinstance(via, str) or not via.strip()
+                or by_id.setdefault(key, via) != via):
+            return None
+    return {"from": first["from"], "to": first["to"], "trust": first.get("trust"),
+            "via": "、".join(dict.fromkeys(by_id[k] for k in sorted(by_id)))}
+
+
+def _bundle_edges(bundle):
+    assets = {a["asset_id"]: a for a in object_list(bundle.get("assets"))}
+    return _path_edges(_records(bundle, "topology", "edges"), assets, assets,
+                       bundle.get("topology", {}).get("crown_jewels", []), bundle.get("scope", {}).get("analysis_date"))[0]
+
+
+def _path_edges(rows, visible, assets, targets, day):
+    """依授權清冊與分析日篩選，合併具獨立代碼的同類關係。"""
+    groups, rejected, inactive = {}, 0, 0
     for edge in rows:
         start, end = edge.get("from"), edge.get("to")
         if not isinstance(start, str) or not isinstance(end, str):
             continue
         if end not in visible or (start != "internet" and start not in visible):
             continue
+        if not _current_edge(edge, day):
+            inactive += 1
+            continue
         if not _supported_edge(edge, assets, targets):
             rejected += 1
-        previous = pairs.setdefault((start, end), edge)
-        if previous is not None and any(previous.get(k) != edge.get(k) for k in ("via", "trust")):
-            pairs[start, end] = None
-    edges = [e for e in pairs.values() if e and _supported_edge(e, assets, targets)]
-    return edges, rejected, None in pairs.values()
+        groups.setdefault((start, end), []).append(edge)
+    merged = [_parallel(group) for group in groups.values()]
+    edges = [e for e in merged if e and _supported_edge(e, assets, targets)]
+    return edges, rejected, None in merged, inactive
 
 
 def quality_facts(bundle, details, assets):
@@ -1453,7 +1477,10 @@ def quality_facts(bundle, details, assets):
         missing.add("原始評分欄位未外傳")
     else:
         targets = bundle.get("topology", {}).get("crown_jewels", [])
-        _, rejected, conflict = _path_edges(_records(bundle, "topology", "edges"), assets, assets, targets)
+        _, rejected, conflict, inactive = _path_edges(_records(bundle, "topology", "edges"), assets, assets,
+                                                     targets, bundle.get("scope", {}).get("analysis_date"))
+        if inactive:
+            missing.add(f"排除 {inactive} 條未生效、已失效或日期無效的拓樸關係")
         if conflict:
             missing.add("相同起訖的拓樸描述有衝突，排除衝突關係及其入口加分")
         if rejected:
@@ -2134,7 +2161,7 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
 
     crown_jewels = rows["topology"]["crown_jewels"] if on["topology"] else []
     candidates = rows["topology"]["edges"] if on["topology"] else []
-    edges, _, _ = _path_edges(candidates, visible, assets, crown_jewels)
+    edges, _, _, _ = _path_edges(candidates, visible, assets, crown_jewels, data.get("scope", {}).get("analysis_date"))
     entry_nodes = reachable_entries(edges, crown_jewels, F["maxHops"])
 
     findings = []
@@ -2417,6 +2444,8 @@ def _execute(adapter, args, audit):
         if args.production:
             system_prompt += "\n正式模式已由本機檢查授權欄位與期限，憑據及原始評分欄位不外傳。以代碼、本機算出的分數及關聯產出草稿，缺漏據實標明，不推測原文或授權。七個區塊與各筆發現的 confidence 填低，省略 sensitivity。"
             original = bundle
+            if "topology" in bundle:
+                bundle = {**bundle, "topology": {**bundle["topology"], "edges": _bundle_edges(bundle)}}
             bundle, scores = project(bundle, scores)
             report_prompt = protected_prompt(bundle, scores)
             inspect_data(report_prompt, "all")

@@ -101,6 +101,7 @@ jobs:
         run: |
           set -eo pipefail
           node tests/capacity.mjs | tee "$RUNNER_TEMP/capacity.jsonl"
+          while IFS= read -r line; do echo "::notice::capacity $line"; done < "$RUNNER_TEMP/capacity.jsonl"
       - name: Upload synthetic capacity measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -202,6 +203,11 @@ jobs:
         env:
           RUN_DIRECTORY: ${{ steps.verification.outputs.run-directory }}
         run: node scripts/screenshot-diff.mjs "$RUN_DIRECTORY" --annotate
+      - name: Compare all screenshots with the previous deployment records
+        if: ${{ steps.verification.outcome == 'success' }}
+        env:
+          RUN_DIRECTORY: ${{ steps.verification.outputs.run-directory }}
+        run: node tests/visual-review.mjs "$RUN_DIRECTORY"
       - name: Committed verify-report.md is up to date (ignoring the run time line)
         # 報告嵌入網站附錄，過時了沒有別的檢查會發現；執行時間每次都不同，其餘內容要逐行相同。截圖不讓 job 失敗，只列出（上一步）
         # 判定用 scripts/verify-report.mjs 的 sameReportIgnoringRunTime（full-check.mjs 也用它，#139）；不同時另外印出完整的差異給人看
