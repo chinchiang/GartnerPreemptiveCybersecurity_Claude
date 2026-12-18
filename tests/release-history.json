@@ -1,0 +1,38 @@
+[
+  {
+    "commit": "c95ee02bd31aacbb095c85b3afe1e9b453e47637",
+    "run": "50254992354",
+    "buildAttempt": "1",
+    "verificationAttempt": "1",
+    "pass": 1,
+    "digest": "sha256:cf1db84f6eddc029d75665cdb564717b45cd8508a0132db8c84c519e4bae8d88",
+    "sbomDigest": "sha256:86d24cf603f3f5190eddac6517b8acb85a8734ce68502218751be3216aef53fe",
+    "files": 40,
+    "archives": 9,
+    "stableProof": true,
+    "repository": "chinchiang/GartnerPreemptiveCybersecurity_Claude",
+    "fingerprint": "8841a6a00206c7e58023d08145e01341b418f856d3ea8c41b94c2b18dbd3c95d",
+    "attestations": [
+      "provenance.json",
+      "sbom.cdx.json"
+    ]
+  },
+  {
+    "commit": "c2bdb976d247bf66bb1281c50229c6382b1590b6",
+    "run": "50278760743",
+    "buildAttempt": "1",
+    "verificationAttempt": "1",
+    "pass": 1,
+    "digest": "sha256:bc3739f38993966e740eb4b1c1afc53f54b8be7e5b387242475ed6e60fef8ea2",
+    "sbomDigest": "sha256:2ed24d218f962dc45da2bae88d9a7a58c7da391036d41729a96a92de17d08da5",
+    "files": 40,
+    "archives": 9,
+    "stableProof": true,
+    "repository": "chinchiang/GartnerPreemptiveCybersecurity_Claude",
+    "fingerprint": "1d4f20073cb0e18502a5c0375fa0ba10aac3991bcafa26df53843d4a082ddb8a",
+    "attestations": [
+      "provenance.json",
+      "sbom.cdx.json"
+    ]
+  }
+]

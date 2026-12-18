@@ -46,6 +46,9 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
+      - name: Build failure guidance
+        if: failure()
+        run: echo "建置失敗，請檢查產物同步、發布清單及安全掃描。停止部署並保留前版。" >> "$GITHUB_STEP_SUMMARY"
   attest:
     needs: build
     runs-on: ubuntu-latest
@@ -64,6 +67,9 @@ jobs:
           subject-name: sbom.cdx.json
           subject-digest: ${{ needs.build.outputs.sbom_digest }}
           create-storage-record: false
+      - name: Attestation failure guidance
+        if: failure()
+        run: echo "簽證失敗，請核對權限、來源與兩份摘要。不得跳過簽證或沿用舊簽章。" >> "$GITHUB_STEP_SUMMARY"
   deploy:
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
@@ -84,6 +90,9 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Deployment failure guidance
+        if: failure()
+        run: echo "部署失敗，請先核對 Pages 實際版本及部署狀態，再決定重試或依部署指南回復。" >> "$GITHUB_STEP_SUMMARY"
   verify-live:
     needs: [build, deploy]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.deploy.result == 'success' }}
@@ -115,7 +124,7 @@ jobs:
           name: release-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-evidence/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Download and compare all three release evidence files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -138,3 +147,6 @@ jobs:
             sha256sum "$file"
           done
           echo "::notice::Verified release evidence $EVIDENCE (3 files)"
+      - name: Verification failure guidance
+        if: failure()
+        run: echo "網站可能已上線。請區分回讀、簽證及證據保存失敗，保留紀錄並依部署指南處理。" >> "$GITHUB_STEP_SUMMARY"

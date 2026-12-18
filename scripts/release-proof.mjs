@@ -6,6 +6,23 @@ import { fileURLToPath } from 'node:url';
 
 const hash = data => createHash('sha256').update(data).digest('hex');
 
+const digest = /^sha256:[a-f0-9]{64}$/;
+const positive = value => typeof value === 'string' && /^[1-9]\d*$/.test(value);
+
+export function validateRecord(record, repo, commit) {
+  if (!/^[\w-]+\/[\w.-]+$/.test(repo) || !/^[a-f0-9]{40}$/.test(commit) ||
+      record.repository !== repo || record.commit !== commit || !positive(record.run) ||
+      !positive(record.buildAttempt) || !positive(record.verificationAttempt) ||
+      Number(record.buildAttempt) > Number(record.verificationAttempt) ||
+      !digest.test(record.digest) || !digest.test(record.sbomDigest) || record.digest === record.sbomDigest ||
+      !/^[a-f0-9]{64}$/.test(record.fingerprint) || record.stableProof !== true ||
+      JSON.stringify(record.attestations) !== '["provenance.json","sbom.cdx.json"]' ||
+      !Number.isSafeInteger(record.files) || record.files < 1 || record.archives !== 9 ||
+      !Number.isInteger(record.pass) || record.pass < 1 || record.pass > 5)
+    throw Error('發布驗證紀錄不完整或版本不符');
+  return record;
+}
+
 function validateSource({ repository, commit, run, attempt, workflow }) {
   if (![repository, commit, run, attempt, workflow].every(x => typeof x === 'string') ||
       !/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(commit) ||
