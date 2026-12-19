@@ -13,6 +13,7 @@ import compare_reports as periods
 
 
 class PeriodComparison(unittest.TestCase):
+
     def setUp(self):
         self.old = periods.load(ROOT / "tests/fixtures/full-report.json")
         self.new = copy.deepcopy(self.old)
@@ -151,6 +152,10 @@ class PeriodComparison(unittest.TestCase):
         review["evidence"] = dict(observation_gaps=0, rejected_observations=0, ambiguous_pairs=0,
                                   conflicting_pairs=0, network_basis="candidate")
         self.assertIsNotNone(periods.path_sequences(self.new))
+        for search in (None, {}, {"depth_cuts": 1}):
+            review["path_assurance"] = {"search": search}
+            self.assertIsNone(periods.path_sequences(self.new))
+        del review["path_assurance"]
         for field in ("rejected_observations", "ambiguous_pairs", "conflicting_pairs"):
             review["evidence"][field] = 1
             self.assertIsNone(periods.path_sequences(self.new))

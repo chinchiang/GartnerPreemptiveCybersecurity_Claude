@@ -96,6 +96,16 @@ npm run verify:links    # 靜態檢查 + 來源連結 HEAD 檢查（不含瀏覽
 
 在「曝險優先序」展開「核對來源與試算」，先看原順位、只調整本筆與全部調整後的順位，再看跨級因素、加減分及同分筆數。先複核高優先級中可能跨級的項目，同級時可先查距門檻較近者。試算不改寫原始分數。只因其他項目移動而升至第一名時，應檢查排序依據，不能據此宣稱風險升高。
 
+### 核對路徑證據與共用節點
+
+展開案例的「決策前複核」，再依路徑編號查看逐段說明。完整 Markdown 同步列出走訪限制及共用節點。完整 JSON 的 `data_quality.decision_review.path_assurance` 可與 `evidence.segments`、`path_checks` 交叉核對。去識別技術版不含這份對照表。
+
+- 從 internet 起算第一段。`routes[].steps` 的 record 表示近期網路紀錄，dates 需補期間或觀測日，access 需查存取條件，both 代表兩者都缺。所有段次均為 record 才計入 recorded。身分信任、近期觀測或控制部署均不能單獨證明授權或阻斷。
+- `points` 依涉及的假設條數遞減列出共用資產。依 asset_id 找出負責人，核對適用範圍、近期控制回報與缺口。coverage 及 gaps 取自該資產的評分明細，沒有對應發現時為 null。同一假設可能經過多個節點，條數不可加總或換算為改善效益。
+- 網站最多 5 跳。`search.depth_cuts` 計算已達上限且仍有後續紀錄的前綴，無法推算未列路徑數。超過 100,000 次走訪或 5,000 條假設會停止分析，不輸出部分結果。本機模型無網站走訪統計，search 為 null。新版報告若缺走訪統計或有停止延伸，跨期工具暫停路徑比較。舊版沒有此區塊，沿用既有檢查，無法追溯是否曾停止延伸。
+
+### 評分明細
+
 完整 JSON 的 `data_quality.decision_review.score_audit` 保存權重與逐筆明細。依發現代碼配對，將 `likelihood` 欄位按報告順序相加（控制折抵已帶負號），另加總 `impact` 的基礎值、關鍵資產與入口加分。兩者各限制在 0 至 10，以未捨入值相乘後才四捨五入至一位小數。EPSS 或 KEV 不可用時採用 CVSS 近似，資料等級未知時以 Internal 計。完整報告含授權範圍內的資料，對外分享請使用管理摘要。舊版無明細時，請以原輸入重新分析。
 
 Python 分析工作流程核心讀的規則數值是 `skills/shared/scoring-rules.json`（ADR 0010）：建置在 `vm` 裡執行 `assets/demo.js` 取出 `RULES`，加上 `_note` 寫成 JSON，並複製到 Claude、Gemini 技能資料夾的 `references/`。它是建置產物，不要手改；改了 `RULES` 沒重建時，`scripts/scoring-rules.test.mjs` 與建置產物的整合檢查都會失敗。六支 `api-workflow.py` 送出前用它算出每項發現的分數（`precomputed_scores`，平衡胃納），以「腳本預先計算的曝險分數」區塊放進第 1 段提示詞（`--dry-run` 印得出來）；核心提示詞要求模型照用、不重新計算（#229）。示範引擎也有對等的分數表，兩份實作由共用案例 `tests/fixtures/score-table-cases.json` 守住（說明文字逐字相同，#230）。對話介面路徑沒有腳本可以先算，照舊由模型依規則計算。

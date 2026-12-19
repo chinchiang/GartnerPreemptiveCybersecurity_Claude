@@ -197,3 +197,21 @@ test('拓樸時效採分析日，平行關係須可識別，不重複加分或�
   const joined = caseWith([edge('internet', 'A'), two, one], 'B');
   assert.equal(DEMO.analyze(joined).hypotheses[0].edges[1].via, '甲、乙');
 });
+
+test('跳數達上限仍有後續紀錄才列為停止延伸，未列出不代表阻斷', () => {
+  for (const hops of [5,6]) {
+    const data = chain(hops);
+    const review = DEMO.toSchema(DEMO.analyze(data),data).data_quality.decision_review;
+    assert.deepEqual(review.path_assurance.search, {
+      visits:5,depth_cuts:hops-5,visit_limit:100000,path_limit:5000
+    });
+    if (hops===6) assert.equal(review.evidence.network_basis,'unknown');
+  }
+});
+
+test('第五跳為非目標末端時不計入停止延伸', () => {
+  const data = chain(5);
+  data.topology.crown_jewels = ['F'];
+  const result = DEMO.analyze(data);
+  assert.deepEqual(result.search,{visits:5,depth_cuts:0});
+});

@@ -2054,6 +2054,10 @@ def _consistent_decision(report):
             [v["path_id"] for v in proposals] != [h["id"] for h in paths[:3]] or
             t["assets"] != list(index.values()) or proposals != t["proposals"]):
         return False
+    if "path_assurance" in review:
+        details = review["path_assurance"]
+        if not _matches(details, _path_assurance(review, paths, rows, details["search"])):
+            return False
     counts = report_counts({"assets": [{"asset_id": code} for code in ids]}, report)
     topology = any(f["name"] == "topology.json" for f in q["files"])
     top = audit[0]["inputs"] if rows else {}
@@ -2164,6 +2168,16 @@ def local_markdown(report, summary, review):
     # 以清單順序對應 JSON，僅引用本機產生的固定說明及數字。
     evidence = review["evidence"]
     notes = [f"- 單項試算有 {sum(r['crosses'] for r in review['calibration'])} 項可能跨級。請複核門檻，分數範圍無法推估發生機率。"]
+    detail = review.get("path_assurance")
+    if detail:
+        notes.append(f"- 全段有近期網路紀錄 {detail['recorded']} 條。仍須逐段核對路由、身分授權與控制實效。"
+                     "本機模型沒有走訪統計，未列出不代表已阻斷。共用節點的條數不可相加。")
+        for n, point in enumerate(detail["points"], 1):
+            coverage = point["coverage"]
+            state = ("缺少控制評分資料" if coverage is None else
+                     f"回報有效 {coverage.get('verified', 0)}、缺口 {point['gaps']}，其餘狀態見完整 JSON")
+            notes.append(f"- 共用節點 {n}（依完整 JSON 順序）涉及 {point['paths']} 條，"
+                         f"其中 {point['recorded']} 條全段有紀錄。{state}。")
     for i, (text, check) in enumerate(zip(evidence["path_basis"], review["path_checks"]), 1):
         gaps = [label + "（第 " + "、".join(map(str, check[key])) + " 段）"
                 for key, label in (("missing_period", "期間不全"), ("missing_observation", "缺觀測日"),
@@ -2238,6 +2252,53 @@ def _segment_review(records, day, assets, targets, conflicts):
                      "permission": "待核對授權範圍"})
     return dict(source="topology.json", rows=sorted(rows, key=lambda r: json.dumps(
         r, ensure_ascii=False, separators=(",", ":")).encode("utf-16-be")))
+
+
+def _path_assurance(review, paths, findings, search=None):
+    """只依報告中的節點序列及有效紀錄核對。模型沒有網站走訪統計。"""
+    maximum = load_scoring_rules()["feasibility"]["maxHops"]
+    if search is not None:
+        visits, cuts = search["visits"], search["depth_cuts"]
+        if (type(visits) is not int or type(cuts) is not int or not len(paths) <= visits <= 100000
+                or not 0 <= cuts <= visits or len(paths) > 5000):
+            raise ValueError
+        search = dict(visits=visits, depth_cuts=cuts, visit_limit=100000, path_limit=5000)
+    observations = {}
+    for row in review["evidence"]["segments"]["rows"]:
+        if row["reason"] not in ("日期齊備", "待補日期"):
+            continue
+        key = row["from"], row["to"]
+        dates, network = observations.get(key, (True, True))
+        observations[key] = dates and row["reason"] == "日期齊備", network and row["network"] == "有紀錄"
+    counts, recorded, unique, routes = Counter(), Counter(), set(), []
+    for path, check in zip(paths, review["path_checks"], strict=True):
+        nodes = path["node_ids"]
+        if not 1 <= len(nodes) <= maximum or tuple(nodes) in unique or len(set(nodes)) != len(nodes):
+            raise ValueError
+        unique.add(tuple(nodes))
+        steps = []
+        for j, pair in enumerate(zip(["internet"] + nodes, nodes), 1):
+            dates, network = observations[pair]
+            missing = j in check["missing_period"] or j in check["missing_observation"]
+            access = j in check["non_network"]
+            if dates == missing or (not missing and network == access):
+                raise ValueError
+            steps.append(("both" if access else "dates") if missing else ("access" if access else "record"))
+        counts.update(nodes)
+        if all(s == "record" for s in steps):
+            recorded.update(nodes)
+        routes.append(dict(id=path["id"], steps=steps))
+    audit = {row["finding_id"]: row for row in review["score_audit"]["rows"]}
+    controls = {f["asset_id"]: audit.get(f["finding_id"]) for f in findings}
+    points = []
+    for key in sorted(counts, key=lambda k: (-counts[k], k.encode("utf-16-be"))):
+        if counts[key] > 1:
+            row = controls.get(key)
+            points.append(dict(asset_id=key, paths=counts[key], recorded=recorded[key],
+                               coverage=row.get("control_basis") if row else None,
+                               gaps=row["inputs"]["gaps"] if row else None))
+    return dict(max_hops=maximum, search=search, recorded=sum(all(s == "record" for s in r["steps"]) for r in routes),
+                permissions_verified=False, blocking_verified=False, routes=routes, points=points)
 
 
 def _stability_review(audit, thresholds, controls):
@@ -2448,8 +2509,10 @@ def _attach_review(data, bundle):
     aliases.update({a["asset_id"]: a["asset_id"] for a in assets})
     for finding in findings:
         finding["weight_changes"] = changes.get(finding["finding_id"], [])
+    listed = []
     for path in paths:
         ids = path.get("node_ids") or [aliases.get(n) for n in path["nodes"] if n != "internet"]
+        listed.append(dict(id=path["id"], node_ids=ids))
         links = [periods.get(pair, (False, None, False)) for pair in zip(["internet"] + ids, ids)]
         identity = any(p[1] == "identity" for p in links)
         check = dict(missing_period=[i for i, p in enumerate(links, 1) if not p[0]],
@@ -2471,6 +2534,8 @@ def _attach_review(data, bundle):
         path["period_review"] = ("期間不全，待補證" if not links or not all(p[0] for p in links)
                                  else "期間齊備，待核對權限" if identity
                                  else "期間齊備，待核對可達性")
+    if "segments" in quality["evidence"]:
+        quality["path_assurance"] = _path_assurance(quality, listed, findings)
     data["data_quality"]["decision_review"] = quality
     data["executive_summary"]["evidence_review"] = {
         "priority_changes": sum(r["crosses"] for r in quality["rank_review"]),

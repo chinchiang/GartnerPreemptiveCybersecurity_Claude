@@ -87,7 +87,9 @@ try {
   assert.ok(await page.isVisible('#decision-lines'));
   assert.deepEqual(await page.locator('#decision-lines p').allTextContents(), original.executive_summary.decision.lines);
   await page.locator('#decision-toggle').press('Enter');
+  assert.match(await page.locator('#decision-lines').textContent(), /最多 5 跳.*共用節點/);
   const share = await download('#dl-safe');
+  assert.doesNotMatch(JSON.stringify(share), /path_assurance|共用節點/);
   assert.match(confirmations.pop(), /去識別技術版/);
   assert.equal(share.format, 'deidentified-v1');
   assert.equal(share.findings.length, 14);
@@ -153,6 +155,8 @@ try {
   }));
   await page.click('#copy-md');
   const markdown = await page.evaluate(() => window.lastCopy);
+  assert.match(markdown,/最多 5 跳.*停止延伸/);
+  assert.match(markdown,/共用節點 .* 涉及/);
   assert.ok(decision.lines.every(line => markdown.includes(line)));
   assert.match(markdown,/僅折抵近期回報有效的控制為 69.2 分。再只留最強訊號為 45.2 分/);
   assert.match(await page.textContent('#case-output'),/距分級門檻不超過 1 分/);

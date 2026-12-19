@@ -198,14 +198,38 @@ for (const [edges, entries] of [
   [[start,weak,via,end], ['A01']]
 ]) pairs.push([edges, entries, '日期齊備']);
 
+// 逐段預期獨立於引擎。null 代表這段紀錄不應納入，並非確認阻斷。
+const extra = [];
+for (const [records, code] of [
+  [[a], 'record'], [[{...a,last_observed:undefined}], 'dates'],
+  [[{...a,valid_until:undefined}], 'dates'], [[{...a,trust:'identity'}], 'access'],
+  [[{...route,trust:'identity'}], 'both'], [[{...a,...expired}], null],
+  [[{...a,...stale}], null], [[a,b], null], [[one,two], 'record']
+]) for (const long of [true,false]) for (const dated of [true,false]) for (const independent of [true,false]) {
+  const edges = [dated ? start : entry, ...records.map(e=>({...e,via:e.via+'複核',to:long?'A04':'A06'})),
+    ...(long?[end]:[]), ...(independent?other:[])];
+  const expected = code ? [[dated?'record':'dates',code,...(long?['record']:[])]] : [];
+  if (independent) expected.push(['record','record']);
+  extra.push([JSON.parse(JSON.stringify(edges)),null,null,expected]);
+}
+assert.equal(new Set(extra.map(([edges])=>JSON.stringify(edges))).size,72);
 const batches = [...cases.map(([,edges]) => [[entry,...edges]]),
-  ...additional.map(([,edges]) => [edges]), ...pairs];
+  ...additional.map(([,edges]) => [edges]), ...pairs,...extra];
 const inputs = [], expectedReviews = [];
-for (const [edges, expectedEntries, reason] of batches) {
+for (const [edges, expectedEntries, reason, expected] of batches) {
   const {data} = prepare(scenarios[0]);
   data.topology = {crown_jewels:['A06'],edges};
   const result = demo.analyze(data);
-  const review = demo.toSchema(result, data).data_quality.decision_review;
+  const report = demo.toSchema(result, data);
+  const review = report.data_quality.decision_review;
+  const detail = review.path_assurance;
+  assert.equal(detail.permissions_verified || detail.blocking_verified,false);
+  if (expected) {
+    assert.deepEqual(detail.routes.map(r=>r.steps).sort(),expected.sort(),JSON.stringify(edges));
+    assert.equal(detail.recorded,expected.filter(row=>row.every(v=>v==='record')).length);
+    assert.deepEqual(detail.points.map(p=>[p.asset_id,p.paths,p.recorded]),
+      expected.length===2 ? [['A06',2,detail.recorded]] : []);
+  }
   const {segments} = review.evidence;
   assert.equal(segments.source, 'topology.json');
   assert.equal(segments.rows.length, edges.length);
@@ -224,17 +248,21 @@ for (const [edges, expectedEntries, reason] of batches) {
     const reverse = {...data, topology:{...data.topology, edges:[...edges].reverse()}};
     assert.deepEqual(demo.toSchema(demo.analyze(reverse), reverse).data_quality.decision_review.evidence.segments, segments);
   }
-  inputs.push(data);
-  expectedReviews.push([segments, review.rank_review]);
+  inputs.push([data,report.attack_path_hypotheses.items.map(({id,node_ids})=>({id,node_ids}))]);
+  expectedReviews.push([segments, review.rank_review, {...detail,search:null}]);
 }
 const python = `
 import sys,json
 sys.path.insert(0,'skills/shared')
 import analysis_workflow as aw
 out=[]
-for data in json.load(sys.stdin):
-    review=aw._review_basis(data)[0]
-    out.append([review["evidence"]["segments"],review["rank_review"]])
+for data,paths in json.load(sys.stdin):
+    report=dict(data_quality=dict(missing_inputs=[]),executive_summary={},
+                exposure_priorities=dict(items=aw.score_findings(data)),
+                attack_path_hypotheses=dict(items=paths),remediation=dict(items=[]))
+    aw._attach_review(report,data)
+    review=report["data_quality"]["decision_review"]
+    out.append([review["evidence"]["segments"],review["rank_review"],review["path_assurance"]])
     assert "segments" not in aw._review_basis(data, data)[0]["evidence"]
 print(json.dumps(out))
 `;

@@ -80,6 +80,7 @@ class Management(unittest.TestCase):
                                  [row["priority"] for row in report["exposure_priorities"]["items"]])
                 report["executive_summary"] = {"text": "PRIVATE"}
                 expected = report["data_quality"].pop("decision_review")
+                expected["path_assurance"]["search"] = None  # 本機複核沒有網站走訪統計
                 priorities = report["exposure_priorities"]["items"]
                 paths = report["attack_path_hypotheses"]["items"]
                 changes = [f.pop("weight_changes") for f in priorities]

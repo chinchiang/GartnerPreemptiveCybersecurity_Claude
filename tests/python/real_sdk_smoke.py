@@ -144,6 +144,9 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             gap = "觀測或期間不足，請更新連線紀錄"
             review = expected["data_quality"]["decision_review"]
             review["inventory_ids"] = [f"A{i:02d}" for i in range(1, 13)]
+            detail = actual["data_quality"]["decision_review"].pop("path_assurance")
+            if detail["search"] is not None or detail["recorded"] or len(detail["routes"]) != 9:
+                raise AssertionError("本機不得推測走訪統計或補齊缺漏日期")
             audit = actual["data_quality"]["decision_review"].pop("score_audit")
             items = expected["exposure_priorities"]["items"]
             if ([r["finding_id"] for r in audit["rows"]] != [f["finding_id"] for f in items]
