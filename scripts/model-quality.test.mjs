@@ -80,9 +80,15 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   writeFileSync(ghost, original);
   const bad = join(dir, 'claude', 'baseline', 'claude-output.json');
   const fewer = JSON.parse(readFileSync(bad));
-  fewer.attack_path_hypotheses.items.pop();
+  const removed = fewer.attack_path_hypotheses.items.pop();
   fewer.executive_summary.verified_counts.paths = 8;
   fewer.metrics.items.find(m => m.name.includes('攻擊路徑假設數')).value = 8;
+  writeFileSync(bad, JSON.stringify(fewer));
+  // 只移除路徑，追溯表仍引用該路徑時必須拒收。再用不含網站決策摘要的八條路徑測跨平臺差異。
+  assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /output_inconsistent/);
+  for (const asset of fewer.data_quality.traceability.assets)
+    asset.paths = asset.paths.filter(id => id !== removed.id);
+  delete fewer.executive_summary.decision;
   writeFileSync(bad, JSON.stringify(fewer));
   const modified = reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit);
   writeFileSync(join(dir, 'claude', 'quality.json'), JSON.stringify({ ...review, files: modified.files }));

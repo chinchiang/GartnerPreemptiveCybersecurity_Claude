@@ -82,6 +82,10 @@ try {
   };
   const original = await download('#dl-json');
   assert.match(confirmations.pop(), /完整技術報告/);
+  await page.locator('#decision-toggle').press('Enter');
+  assert.ok(await page.isVisible('#decision-lines'));
+  assert.deepEqual(await page.locator('#decision-lines p').allTextContents(), original.executive_summary.decision.lines);
+  await page.locator('#decision-toggle').press('Enter');
   const share = await download('#dl-safe');
   assert.match(confirmations.pop(), /去識別技術版/);
   assert.equal(share.format, 'deidentified-v1');
@@ -111,6 +115,7 @@ try {
   assert.match(confirmations.pop(), /改善試算/);
   assert.equal(trial.verified, false);
   assert.equal(trial.estimated.count, 13);
+  assert.equal((await download('#dl-json')).executive_summary.decision.remaining_funded, null);
   assert.deepEqual(trial.groups[0].members.map(m => m.finding_id), ['F001']);
   assert.equal(trial.planned.snapshot.count, 13);
   assert.match(await page.textContent('#comparison-result'), /整併後的改善作業/);
@@ -124,6 +129,30 @@ try {
   await page.check('[data-id="F001"] [data-evidence]');
   const reviewed = await download('#dl-comparison');
   assert.equal(reviewed.resources.balance_twd, -400);
+  const full = await download('#dl-json');
+  const decision = full.executive_summary.decision;
+  assert.equal(decision.remaining_funded, 8);
+  assert.equal(decision.reported, 1);
+  assert.equal(decision.remaining_reported, 7);
+  assert.equal(decision.spent, 0);
+  assert.equal(decision.cost, 2400);
+  assert.equal(decision.verified, null);
+  assert.equal(full.data_quality.traceability.reviews[0].state,'reviewed');
+  assert.deepEqual(await page.locator('#decision-lines p').allTextContents(),decision.lines);
+  // 攔截剪貼簿，三種瀏覽器都核對實際交付的內容。
+  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{
+    configurable:true, value:{writeText:async text => { window.lastCopy = text; }}
+  }));
+  await page.click('#copy-md');
+  const markdown = await page.evaluate(() => window.lastCopy);
+  assert.ok(decision.lines.every(line => markdown.includes(line)));
+  assert.match(markdown,/F001 · 人工回報已改善，證據待查/);
+  await page.click('#copy-summary');
+  const summary = await page.evaluate(() => window.lastCopy);
+  const redacted = await download('#dl-safe');
+  assert.equal(redacted.summary, summary);
+  assert.ok(decision.lines.slice(1).filter(line => !line.startsWith('人力經費')).every(line => summary.includes(line)));
+  assert.doesNotMatch(JSON.stringify(redacted), /2400|2000 元|F001|A01|traceability|evidence_ref/);
   assert.match(await page.textContent('#comparison-status'), /已知成本超出預算/);
   const tables = page.locator('#comparison-result [role="region"][tabindex="0"]');
   assert.equal(await tables.count(), 3);

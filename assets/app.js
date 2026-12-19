@@ -539,6 +539,15 @@
     else copyText(text);
   }
 
+  function renderDecision(R, el, expand) {
+    const panel = $('#decision-lines', el);
+    panel.innerHTML = R.report.executive_summary.decision.lines.map(line => `<p>${esc(line)}</p>`).join('');
+    if (expand) {
+      panel.hidden = false;
+      $('#decision-toggle', el).setAttribute('aria-expanded', 'true');
+    }
+  }
+
   function bindComparison(R, el) {
     const controls = $$('[data-remedy]', el);
     if (!controls.length) return;
@@ -578,6 +587,8 @@
       });
       const plan = window.DEMO.planRemediation(R, choices, { rate: number(rate), budget: number(budget) });
       comparison = plan?.error ? null : plan;
+      window.DEMO.applyDecision(R, comparison, choices.length > 0 && !comparison);
+      renderDecision(R, el, !!choices.length);
       clear.disabled = !controls.some(c => c.checked);
       save.disabled = !comparison;
       $('#comparison-status', el).textContent = comparison
@@ -760,8 +771,8 @@
       const inventory = window.DEMO.inventoryView(R.rows.assets, R.params.inventoryCompleteness).basis;
       $('#case-output').innerHTML = `
         <p id="inventory-summary">模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${inventory.authorized_assets} 筆，本次納入 ${inventory.analyzed_assets} 筆。${inventory.analyzed_assets ? '' : '沒有可分析的資產，無法判斷風險。'}</p>
-        <div class="card" id="decision-review"><strong>決策前複核</strong> ${esc(R.report.executive_summary.decision_note)}
-          <br>空白或停用 ${review.empty_or_disabled.map(key => categoryName[key]).join("、") || "無"}，連線期間不全 ${review.incomplete_periods} 筆。單項權重各調整 ±0.1，共 ${review.weight_trials} 次，僅比較優先級。</div>
+        <div class="card" id="decision-review"><button type="button" id="decision-toggle" aria-expanded="false" aria-controls="decision-lines" title="展開或收合決策依據、預算與驗收"><strong>決策前複核</strong></button> ${esc(R.report.executive_summary.decision_note)}
+          <br>空白或停用 ${review.empty_or_disabled.map(key => categoryName[key]).join("、") || "無"}，連線期間不全 ${review.incomplete_periods} 筆。單項權重各調整 ±0.1，共 ${review.weight_trials} 次，僅比較優先級。<div id="decision-lines" hidden></div></div>
         ${evidence.rejected_observations || evidence.ambiguous_pairs || evidence.conflicting_pairs ? `<p>觀測日不符 ${evidence.rejected_observations} 筆，缺獨立代碼或說明 ${evidence.ambiguous_pairs} 組，信任或同碼描述矛盾 ${evidence.conflicting_pairs} 組。請核對觀測日、連線代碼及原始紀錄。</p>` : ''}
         ${R.missingSummary.length ? `<div class="callout warn"><strong>資料缺漏影響：</strong>${R.missingSummary.map(esc).join('；')}。請依各筆發現的資料齊備程度判讀，輸出應視為「初步」。</div>` : '<div class="callout ok">仍須人工審查與授權驗證。</div>'}
         <div class="card"><h2 class="card-h">2. 曝險優先序（輸出 O1）</h2>
@@ -820,6 +831,12 @@
         wrap.before(controls);
         move(0);
       }
+      renderDecision(R, el, false);
+      $('#decision-toggle', el).onclick = event => {
+        const panel = $('#decision-lines', el);
+        panel.hidden = !panel.hidden;
+        event.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
+      };
       bindComparison(R, el);
     }
     function reportMd(R) {
@@ -828,7 +845,18 @@
       const ranks = new Map(review.rank_review.map(r => [r.finding_id,r]));
       const segmentNote = segmentNotes(evidence.segments);
       const trial = new Map(evidence.without_entry.map(f => [f.finding_id, f]));
-      return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n${R.report.executive_summary.decision_note}\n\n${window.DEMO.decisionBrief(review)}。詳見曝險優先序與路徑段次。\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map((f, i) => `| ${f.priority} | ${f.asset.name} | ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${[...f.factors, rankNote(ranks.get(f.finding_id)), calibrationNote(calibration[i]), auditNote(review.score_audit, i), ...(trial.has(f.finding_id) ? ['不計入口加分試算 ' + trial.get(f.finding_id).score + ' ' + trial.get(f.finding_id).priority] : []), ...R.report.exposure_priorities.items[i].weight_changes.map(changeLabel)].join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${R.hypotheses.map((h, i) => `${h.id}. ${R.report.attack_path_hypotheses.items[i].period_review} · ${evidence.path_basis[i]} · ${pathNote(path_checks[i])} · ${segmentNote(h)} · internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map((r, i) => `- ${r.finding_id} [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）。建議 ${follow_up[i].review_days} 天內複核，${follow_up[i].checkpoint}。${r.plan.dependency}。驗收方式為${r.verify}。${r.plan.residual}。`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
+      const trace = R.report.data_quality.traceability;
+      const states = {pending:'待驗證',partial:'部分改善',reviewed:'人工回報已改善，證據待查'};
+      const links = trace.assets.map(row => [
+        row.asset_id, '發現 ' + (row.findings.join('、') || '無'),
+        '假設 ' + (row.paths.join('、') || '無'), '措施 ' + (row.actions.join('、') || '無')
+      ].join(' · '));
+      const checks = (trace.reviews || []).map(row =>
+        row.finding_id + ' · ' + states[row.state] + (row.blocked ? ' · 前置受阻' : '') +
+        ' · 前置 ' + (row.after.join('、') || '無'));
+      const proposals = trace.proposals.map(row => row.path_id + ' · 驗證提案 ' + row.validation_id + '，尚未執行');
+      const crosswalk = [...links,...proposals,...checks].map(line => '- ' + line).join('\n');
+      return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n${R.report.executive_summary.decision.lines.join('\n\n')}\n\n${R.report.executive_summary.decision_note}\n\n${window.DEMO.decisionBrief(review)}。詳見曝險優先序與路徑段次。\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 技術追溯\n\n依同一資產關聯，不能據此推定因果。措施及驗收依發現編號核對。\n\n${crosswalk || '無可對照項目'}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map((f, i) => `| ${f.priority} | ${f.asset.name} | ${f.finding_id} · ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${[...f.factors, rankNote(ranks.get(f.finding_id)), calibrationNote(calibration[i]), auditNote(review.score_audit, i), ...(trial.has(f.finding_id) ? ['不計入口加分試算 ' + trial.get(f.finding_id).score + ' ' + trial.get(f.finding_id).priority] : []), ...R.report.exposure_priorities.items[i].weight_changes.map(changeLabel)].join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${R.hypotheses.map((h, i) => `${h.id}. ${R.report.attack_path_hypotheses.items[i].period_review} · ${evidence.path_basis[i]} · ${pathNote(path_checks[i])} · ${segmentNote(h)} · internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map((r, i) => `- ${r.finding_id} [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）。建議 ${follow_up[i].review_days} 天內複核，${follow_up[i].checkpoint}。${r.plan.dependency}。驗收方式為${r.verify}。${r.plan.residual}。`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
     }
     const setParamsFromUI = () => {
       $$('[data-input]', el).forEach(c => { params.inputs[c.dataset.input] = c.checked; });
@@ -848,7 +876,7 @@
       $$('[data-weight]', el).forEach(r => { r.value = def.weights[r.dataset.weight]; });
       setParamsFromUI(); draw(); toast('已重設為預設參數');
     });
-    const restricted = '完整技術報告含資產、弱點、網路關係與負責人。';
+    const restricted = '完整技術報告含資產、弱點、網路關係、負責人及所選方案的經費與回報狀態。';
     $('#dl-json').addEventListener('click', () => last && exportReport(last.report, 'preemptive-analysis-output.json', restricted));
     $('#copy-md').addEventListener('click', () => last && exportReport(reportMd(last), null, restricted));
     $('#dl-safe').addEventListener('click', () => last && exportReport(window.DEMO.shareReport(last, true),

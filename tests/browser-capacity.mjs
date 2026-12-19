@@ -103,9 +103,18 @@ try {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
   assert.ok(bytes.length < 16 * 1024 * 1024);
-  assert.equal(bytes.length, 13941987);
-  assert.equal(sha256, '5804d5d70c1a58ec2a381564cb80a17a7b2a1384b9ec1179f6724eaaf3b59b2d');
+  assert.equal(bytes.length, 14246938);
+  assert.equal(sha256, 'd82253293ed2ff0b2c5e70cb6269bb09d3c2167ae56a6096d116c2522d2dd5d0');
   const legacy = JSON.parse(bytes);
+  assert.equal(legacy.data_quality.traceability.assets.length, 1000);
+  assert.equal(legacy.data_quality.traceability.assets.flatMap(a => a.findings).length, 4000);
+  assert.equal(legacy.executive_summary.decision.status, 'unselected');
+  delete legacy.data_quality.traceability;
+  delete legacy.executive_summary.decision;
+  const prior = JSON.stringify(legacy, null, 2);
+  assert.equal(Buffer.byteLength(prior), 13941987);
+  assert.equal(createHash('sha256').update(prior).digest('hex'),
+    '5804d5d70c1a58ec2a381564cb80a17a7b2a1384b9ec1179f6724eaaf3b59b2d');
   const review = legacy.data_quality.decision_review;
   assert.equal(review.evidence.segments.rows.length, 1999);
   delete review.evidence.segments;

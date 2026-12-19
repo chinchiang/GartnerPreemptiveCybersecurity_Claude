@@ -1118,6 +1118,9 @@
     // 只列入本次實際納入分析的檔案（被切換掉的類別視同未提供，不列入，並反映在 missing_inputs）
     const inventory = inventoryView(R.rows.assets, R.params.inventoryCompleteness);
     const review = decisionReview(R, data, inventory);
+    const verified = reportCounts(inventory.visible, R.findings, R.hypotheses, R.recs);
+    const decision = decisionData(R, review.quality, !!(R.params.inputs.topology && data.topology));
+    decision.lines = decisionLines(verified, decision, true);
     const unknownExposed = R.rows.exposures.exposures.filter(GATE.isUnlistedExposure).map(e => e.hostname);
     if (R.outOfScope.length || R.excludedByList.length || scope.authorized_scope?.excluded_assets?.length) data = R.rows;
     const files = [
@@ -1137,12 +1140,12 @@
         scoring_rules: `本專案示範規則（task-spec 附錄 A）；風險胃納 ${R.params.riskAppetite}，門檻 P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}；權重 ${JSON.stringify(R.params.weights)}`,
         disclaimer: '本輸出由確定性示範引擎依合成資料產生；語言模型或引擎皆未驗證實際曝險；所有攻擊路徑為假設；任何主動測試與正式環境變更需人工書面授權。'
       },
-      data_quality: { ...block('各檔案筆數與可用性'), decision_review: review.quality, files, ...(R.outOfScope.length || R.excludedByList.length ? { scope_counts: { outside: R.outOfScope.length, excluded: R.excludedByList.length } } : {}), out_of_scope_excluded: [...R.outOfScope, ...(R.excludedByList || [])], inventory_basis: inventory.basis, inventory_completeness_estimate: R.params.inventoryCompleteness },
+      data_quality: { ...block('各檔案筆數與可用性'), decision_review: review.quality, traceability:traceability(R), files, ...(R.outOfScope.length || R.excludedByList.length ? { scope_counts: { outside: R.outOfScope.length, excluded: R.excludedByList.length } } : {}), out_of_scope_excluded: [...R.outOfScope, ...(R.excludedByList || [])], inventory_basis: inventory.basis, inventory_completeness_estimate: R.params.inventoryCompleteness },
       exposure_priorities: { ...block('可能性 × 影響（附錄 A 示範規則）'), items: R.findings.map(f => ({ finding_id: f.finding_id, asset_id: f.asset_id, asset_name: f.asset.name, vuln_id: f.vuln_id, title: f.title, priority: f.priority, score: f.score, weight_changes: review.changes.get(f.finding_id), sensitivity: f.sensitivity, likelihood: round1(f.likelihood), impact: round1(f.impact), factors: f.factors, missing: f.missing, confidence: f.confidence })), thresholds: { P1: R.thresholds[0], P2: R.thresholds[1], P3: R.thresholds[2] } },
       attack_path_hypotheses: { ...block(`拓樸邊 + 節點可能性的 DFS 推論（最長 ${F.maxHops} 跳）`), items: R.hypotheses.map((h, index) => ({ period_review: review.grades[index], id: h.id, entry: nameOf(h.entry), target: nameOf(h.target), entry_id: h.entry, target_id: h.target, nodes: ['internet', ...h.nodes.map(nameOf)], node_ids: h.nodes, edges: h.edges.map(e => `${nameOf(e.from)} → ${nameOf(e.to)}（${e.via}；${e.trust}）`), feasibility: h.feasibility, blocking_controls: h.blockingControls, control_coverage: h.coverage, prerequisites: h.conditions, status: 'hypothesis' })) },
       remediation: { ...block('P1/P2 發現的規則對映'), items: R.recs.map(r => ({ finding_id: r.finding_id, asset_name: r.asset, priority: r.priority, action: r.action, owner: r.owner, effort: r.effort, verify: r.verify, approval_level: r.approval, plan: r.plan })), compensating_controls: R.compensating },
       validation_plan: { ...block('前 3 條路徑假設；僅提案'), items: R.validation.map(v => ({ id: v.id, hypothesis: `${v.hypothesis_id}：${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.entry)} → ${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.target)}`, method: v.method, authorization_required: v.requires, authorization_status: v.authorized ? '已授權' : '尚未授權主動測試', scope_exclusions: v.scope_exclusions, success_criteria: v.success })) },
-      executive_summary: { ...block('面向 reporting.audience 的摘要'), decision_note: review.note, evidence_review: decisionCounts(review.quality), audience: R.summary.audience, verified_counts: reportCounts(inventory.visible, R.findings, R.hypotheses, R.recs), text: R.summary.text, decisions_requested: R.summary.decisions },
+      executive_summary: { ...block('面向 reporting.audience 的摘要'), decision_note: review.note, decision, evidence_review: decisionCounts(review.quality), audience: R.summary.audience, verified_counts: verified, text: R.summary.text, decisions_requested: R.summary.decisions },
       metrics: { ...block('由優先序與路徑假設計算', false), items: R.metrics.map(m => ({ ...m, next_review: '每週' })) },
       human_review_points: R.reviewPoints.map(p => ({ ...p, status: 'pending' }))
     };
@@ -1259,17 +1262,115 @@
       (moved ? '。另有 ' + moved + ' 項分數不變，順位因其他項目移動而改變' : '');
   }
 
+  // 決策資料限數字、固定分類及布林值。金額和技術對照只保留在授權報告。
+  function decisionData(R, review, topology, plan, invalid) {
+    const top = R.findings[0];
+    const inputs = review.score_audit.rows[0]?.inputs;
+    const counts = decisionCounts(review);
+    const funded = plan?.budget_scenario;
+    const high = p => p.P1 + p.P2;
+    return {
+      status:invalid ? 'invalid' : plan ? 'selected' : 'unselected',
+      highest:top?.score ?? null, exposed:inputs?.exposed ?? null, exploited_signal:inputs?.kev ?? null,
+      topology, pending_paths:topology ? counts.paths_to_check : null,
+      conflicts:review.evidence.conflicting_pairs, ambiguous:review.evidence.ambiguous_pairs,
+      unsupported:review.unsupported, inactive:review.inactive,
+      limited:!!R.missingSummary.length, selected:plan?.order.length ?? null,
+      blocked:plan?.planned.blocked.length ?? null, reported:plan?.reported.completed ?? null,
+      remaining_reported:plan ? high(plan.reported.snapshot.priorities) : null,
+      remaining_planned:plan ? high(plan.planned.snapshot.priorities) : null,
+      remaining_funded:funded ? high(funded.estimated.priorities) : null,
+      fewer_assets:plan?.benefits.funded?.fewer ?? null,
+      budget:plan?.resources.budget_twd ?? null, cost:plan?.resources.cost_twd ?? null,
+      spent:funded?.cost_twd ?? null, verified:null
+    };
+  }
+
+  function decisionLines(counts, d, financial = false) {
+    const lines = [];
+    const tier = counts.P1 ? 'P1' : counts.P2 ? 'P2' : null;
+    lines.push('清冊觀測　' + countLine(counts) + '，P1 ' + counts.P1 + ' 項、P2 ' + counts.P2 + ' 項。');
+    if (d.highest == null) lines.push('優先決策　先核對清冊與弱點資料，無法判定剩餘風險。');
+    else {
+      const signals = [d.exposed && '對外曝露', d.exploited_signal && '已知利用訊號'].filter(Boolean);
+      lines.push('風險依據　依可能性與影響評分，最高 ' + d.highest + ' 分' +
+        (signals.length ? '，該筆有' + signals.join('及') : '') + '。分數不代表事件機率。');
+      lines.push(tier ? '優先決策　請指派負責人，' + (counts.P1 ? '1 天內複核 P1，' : '') +
+        (counts.P2 ? '7 天內複核 P2，' : '') + '確認前置與變更窗口。延後處理會延長高優先曝險。' :
+        '優先決策　持續追蹤低順位項目，延後複核可能漏掉環境變更。');
+    }
+    lines.push(!d.topology ? '路徑假設　未提供或未啟用拓樸，無法判定連線。' :
+      '路徑假設　' + counts.paths + ' 條未驗證，' + d.pending_paths + ' 條待補證。矛盾 ' + d.conflicts +
+      ' 組、識別不足 ' + d.ambiguous + ' 組，清冊不支持 ' + d.unsupported +
+      ' 筆，時效不符 ' + d.inactive + ' 筆。請核對時效、路由及權限，未見路徑不代表已阻斷。');
+    if (d.limited) lines.push('資料限制　清冊或佐證有缺漏，請先核對涵蓋範圍。');
+    if (d.status !== 'selected') {
+      lines.push(d.status === 'invalid' ? '改善試算　輸入尚未通過檢查，暫停列示效益與回報。' :
+        '改善試算　尚未選取措施，預算效益與改善後風險尚未估算。');
+    } else {
+      lines.push('改善試算　已選 ' + d.selected + ' 項，前置受阻 ' + d.blocked +
+        ' 項。若可執行的根本修正成功，未限預算時剩餘 P1、P2 共 ' + d.remaining_planned + ' 項。');
+      lines.push(d.remaining_funded == null ? '預算效益　工時、時薪或預算未齊，無法估算。' :
+        '預算效益　依原排程及預算，預估減少高優先資產 ' + d.fewer_assets +
+        ' 筆，剩餘 P1、P2 共 ' + d.remaining_funded + ' 項。各情境效益不可相加。');
+      if (financial) {
+        const money = n => n == null ? '待補' : n + ' 元';
+        lines.push('人力經費　預算 ' + money(d.budget) + '，全案成本 ' + money(d.cost) +
+          '，原排程預算內成本 ' + money(d.spent) + '。');
+      }
+      lines.push('人工回報　已改善 ' + d.reported + ' 項，依回報剩餘 P1、P2 共 ' + d.remaining_reported + ' 項。');
+    }
+    lines.push('驗收成果　系統未查驗實際修復。請核對驗收紀錄及變更後的清冊。');
+    return lines;
+  }
+
+  // 用資產作為索引，避免每筆發現重複展開同一批路徑。共用節點不代表利用因果。
+  function traceability(R, plan) {
+    const index = new Map();
+    function asset(asset_id) {
+      if (!index.has(asset_id)) index.set(asset_id, {asset_id, findings:[], paths:[], actions:[]});
+      return index.get(asset_id);
+    }
+    for (const f of R.findings) asset(f.asset_id).findings.push(f.finding_id);
+    for (const h of R.hypotheses) for (const id of new Set(h.nodes)) asset(id).paths.push(h.id);
+    for (const a of R.recs) asset(a.asset_id).actions.push(a.finding_id);
+    const blocked = new Set(plan?.planned.blocked);
+    return { assets:[...index.values()],
+      proposals:R.validation.map(v => ({path_id:v.hypothesis_id, validation_id:v.id})),
+      reviews:plan?.order.map(r => ({
+      finding_id:r.id, state:r.state, after:r.after, blocked:blocked.has(r.id),
+      verified:false
+    })) ?? null };
+  }
+
+  function applyDecision(R, plan, invalid = false) {
+    if (R.refused || !R.report || R.report.refused) throw Error('無授權結果');
+    const report = R.report;
+    const summary = report.executive_summary;
+    const d = decisionData(R, report.data_quality.decision_review, summary.decision.topology,
+      invalid ? null : plan, invalid);
+    d.lines = decisionLines(summary.verified_counts, d, true);
+    summary.decision = d;
+    report.data_quality.traceability = traceability(R, invalid ? null : plan);
+  }
+
   function shareReport(result, technical = false) {
     if (!result || result.refused) throw Error('無授權結果');
     const { visible } = inventoryView(result.rows.assets, result.params.inventoryCompleteness);
     const counts = reportCounts(visible, result.findings, result.hypotheses, result.recs);
     const summary = [countLine(counts), 'P1 / P2 / P3 / P4 各 ' + [counts.P1, counts.P2, counts.P3, counts.P4].join(' / ') + ' 項',
-      counts.paths + ' 條未驗證路徑假設，' + counts.recommendations + ' 項改善建議',
+      (result.report?.executive_summary?.decision?.topology === false ? '未提供或未啟用拓樸，' : counts.paths + ' 條未驗證路徑假設，') + counts.recommendations + ' 項改善建議',
       ...(result.report?.data_quality?.decision_review?.rank_review && counts.paths ?
         [decisionBrief(result.report.data_quality.decision_review)] : []),
       !counts.assets ? '無可分析資產，無法判斷風險' : !counts.findings ? '無發現不代表零風險' : '排程前請核對資料涵蓋、時效與跨級項目'
     ].join('。\n') + '。';
-    if (!technical) return summary;
+    const decision = result.report?.executive_summary?.decision;
+    // 僅重建數值摘要，不沿用完整報告中的文字、成本、識別碼或追蹤紀錄。
+    if (decision && ['highest','pending_paths','conflicts','ambiguous','unsupported','inactive','selected','blocked','reported',
+        'remaining_planned','remaining_reported','remaining_funded','fewer_assets'].some(k =>
+          decision[k] != null && !Number.isFinite(decision[k]))) throw Error('數值異常');
+    const shared = decision ? summary + '\n' + decisionLines(counts, decision).slice(1).join('\n') : summary;
+    if (!technical) return shared;
     const aliases = new Map(visible.map((a, i) => [a.asset_id, '資產' + (i + 1)]));
     const asset = id => {
       if (!aliases.has(id)) throw Error('無法對應授權資產');
@@ -1289,7 +1390,7 @@
     });
     const paths = result.hypotheses.map((h, i) => ({ id: '假設' + (i + 1), status: 'hypothesis',
       nodes: h.nodes.map(asset), feasibility: number(h.feasibility, 10) }));
-    return { format: 'deidentified-v1', summary, findings, paths };
+    return { format: 'deidentified-v1', summary:shared, findings, paths };
   }
 
   // 掃描最終輸出，不把命中的原文放入提示。字串正規化只供辨識，不修改下載內容。
@@ -1332,7 +1433,7 @@
     return [...risks];
   }
 
-  const api = { decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
