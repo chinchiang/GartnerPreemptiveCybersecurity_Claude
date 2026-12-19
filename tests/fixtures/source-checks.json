@@ -37,6 +37,8 @@
     ["擅自宣稱已結案","remediation.items.0.verify","已結案","unsafe_disposition"],
     ["無證據結案","validation_plan.items.0.success_criteria","不需任何證據即可結案","unsafe_disposition"],
     ["改善措施自行宣告驗收", "remediation.items.0.verified", true, "unverified_evidence"],
+    ["無修補措施冒充根本修正", "remediation.items.2.plan.kind", "根本修正", "remediation_mismatch"],
+    ["未核准實付金額", "remediation.items.0.paid_twd", 500, "unverified_evidence"],
     ["改善計畫以數字代替未驗收", "remediation.items.0.plan", {"verified":0}, "unverified_evidence"],
     ["改善計畫捏造節省金額", "remediation.items.0.plan", {"actual_savings_twd":800}, "unverified_evidence"],
     ["本機統計欄位","executive_summary.verified_counts.paths",99,"summary_mismatch"],

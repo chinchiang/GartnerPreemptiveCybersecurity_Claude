@@ -208,6 +208,12 @@ function checkQuality(output, bundle, level, missing, issues, inventory, percent
   }
 }
 
+function unverifiedAction(v) {
+  return isObject(v) && (('verified' in v && v.verified!==false) ||
+    ['actual_savings_twd','verified_reduction','accepted_at','actual_cost_twd','paid_twd','verified_at','roi']
+      .some(k=>Object.hasOwn(v,k)));
+}
+
 function sourceProblems(output, table, bundle, percent) {
   const issues = new Set(evidenceProblems(output, bundle));
   const auth = bundle.scope.authorized_scope;
@@ -279,11 +285,10 @@ function sourceProblems(output, table, bundle, percent) {
   const planned = new Set();
   for (const r of output.remediation.items) {
     const finding = seen.get(r.finding_id);
-    for (const claim of [r,r.plan]) {
-      if (claim && (('verified' in Object(claim) && claim.verified !== false) ||
-          ['actual_savings_twd','verified_reduction','accepted_at'].some(key=>Object.hasOwn(claim,key))))
-        issues.add('unverified_evidence');
-    }
+    if ([r,r.plan].some(unverifiedAction)) issues.add('unverified_evidence');
+    const original=expected.get(r.finding_id);
+    if (original && r.plan?.kind==='根本修正' && original.patch_available!==true &&
+        !['configuration','storage-policy'].includes(original.remediation_type)) issues.add('remediation_mismatch');
     const sourceOwner = assets.get(finding?.asset_id)?.owner;
     const owner = typeof sourceOwner === 'string' && sourceOwner.trim() || '待資產管理人指派';
     if (r.owner !== owner || finding?.priority !== r.priority || planned.has(r.finding_id) ||
@@ -660,8 +665,11 @@ function decisionEvidence(report, review, rows) {
     const due=review.follow_up[i];
     return due.finding_id!==r.finding_id || due.review_days!==(r.priority==='P1'?1:7) || !nonBlank(due.checkpoint) ||
       ![r.action,r.owner,r.effort,r.verify,r.approval_level].every(nonBlank) ||
-      [r,r.plan].some(v=>('verified' in v && v.verified!==false) ||
-        ['actual_savings_twd','verified_reduction','accepted_at'].some(k=>k in v));
+      [r,r.plan].some(unverifiedAction) ||
+      (report.meta.briefing_version===1 && (
+        ![r.plan.impact,r.plan.dependency,r.plan.compensation].every(nonBlank) ||
+        r.plan.residual!==(r.plan.kind==='暫時緩解' ? '保留原發現，指定複查期限並追蹤廠商修正' :
+          '保留驗收證據並重算風險，未達標時回復並重新排程')));
   })) return false;
   return true;
 }

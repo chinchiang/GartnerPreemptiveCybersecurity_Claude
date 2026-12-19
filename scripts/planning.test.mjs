@@ -18,6 +18,11 @@ test('總預算邊際效益只在最後一筆高優先發現解除時計入，�
     [['F001',120,1,false],['F002',130,0,true]]);
   assert.deepEqual([r.scheduled.fewer_assets,r.reported.fewer_assets,r.reported.partial_assets],[1,0,1]);
   assert.equal(r.verified,false);
+  assert.match(demo.budgetDecisionNote(r),/仍有 0 筆.*可再解除 1 筆.*不得重複認列/);
+  assert.match(demo.budgetDecisionNote(review(rows,249)),/仍有 1 筆.*可再解除 0 筆/);
+  const done=review(rows.map(r=>({...r,state:"reviewed",checked:true})),250);
+  assert.equal(done.reported.fewer_assets,1);
+  assert.match(demo.budgetDecisionNote(done),/可再解除 0 筆/);
   assert.equal(review(rows,249).scheduled.fewer_assets,0);
   assert.equal(review(rows,null),null);
   assert.equal(review(rows,250,0).reported.p1,5);

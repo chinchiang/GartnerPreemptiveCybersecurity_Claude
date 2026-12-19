@@ -30,6 +30,34 @@ export function mixedDates() {
 
 export function* cases() {
   const clean = sample().report;
+  const swapped=structuredClone(clean);
+  const fixes=swapped.remediation.items;
+  const temp=fixes.find(r=>r.plan.kind==='暫時緩解');
+  [temp.plan.kind,fixes[0].plan.kind]=[fixes[0].plan.kind,temp.plan.kind];
+  yield ['互換改善類別保留總數',false,swapped];
+  const confirmed=sample();
+  demo.applyDecision(confirmed,demo.planRemediation(confirmed,[
+    {id:'F001',state:'reviewed',checked:true,after:[],hours:1,extra:0,fit:'yes'}
+  ],{rate:100,budget:100,totalBudget:null}));
+  yield ['適用已確認但尚未查驗',true,structuredClone(confirmed.report)];
+  const detail=confirmed.report.data_quality.traceability.allocation.assessment;
+  detail.fit[0]='unknown';
+  detail.outcomes[0]='unconfirmed';
+  yield ['未確認適用但回報已改善',false,confirmed.report];
+  for (const [name,edit] of [
+    ['暫時緩解冒充根本修正',a=>a.find(r=>r.plan.kind==='暫時緩解').plan.kind='根本修正'],
+    ['根本修正冒充緩解',a=>a[0].plan.kind='暫時緩解'],
+    ['漏列前置條件',a=>a[0].plan.dependency=' '],
+    ['漏列補償措施',a=>delete a[0].plan.compensation],
+    ['剩餘風險宣稱歸零',a=>a[0].plan.residual='已無剩餘風險'],
+    ['未核實的已付金額',a=>a[0].actual_cost_twd=300],
+    ['未核實的報酬率',a=>a[0].plan.roi=200],
+    ['驗收日期冒充實績',a=>a[0].verified_at='2026-09-08']
+  ]) {
+    const altered=structuredClone(clean);
+    edit(altered.remediation.items);
+    yield [name,false,altered];
+  }
   // 完整報告的分數正確也不能接受虛構的解釋。
   for (const [name,edit] of [
     ['訊號總和', (q,f)=>f.sensitivity.signal_sum++],

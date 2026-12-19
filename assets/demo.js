@@ -973,6 +973,12 @@
       alternative:{...alternative,status:option.status,included:option.included,labor_twd:option.hours*(rate??0)}};
   }
 
+  function budgetDecisionNote({scheduled,reported}) {
+    return '總預算內若全數驗收通過，仍有 '+scheduled.partial_assets+' 筆資產僅解除部分高優先發現，剩餘最高分 '+
+      (scheduled.highest??'無剩餘發現，仍須複查')+'。相較人工回報試算，預估可再解除 '+
+      (scheduled.fewer_assets-reported.fewer_assets)+' 筆資產的全部高優先發現。差額尚未查驗，不得重複認列。';
+  }
+
   function assessmentLine(a) {
     const e = a.estimate;
     const money = n=>n==null ? '待補' : n+' 元';
@@ -993,8 +999,8 @@
       return { error: '工時、時薪與預算請填 0 至 1,000,000 的整數，未知請留白。' };
     const detailed = Object.hasOwn(options,'totalBudget') || choices.some(c=>'fit' in c || 'extra' in c);
     if (!valid(options.totalBudget) || choices.some(c=>!valid(c.extra) ||
-        !['unknown','yes','no'].includes(c.fit??'unknown') || (c.fit==='no' && c.state==='reviewed')))
-      return {error:'請確認適用性。不適用不能回報已改善，其他費用與總預算限 0 至 1,000,000 的整數或留白。'};
+        !['unknown','yes','no'].includes(c.fit??'unknown') || (detailed && c.fit!=='yes' && c.state==='reviewed')))
+      return {error:'請確認適用性。未確認或不適用不能回報已改善，其他費用與總預算限 0 至 1,000,000 的整數或留白。'};
     const pending = new Map(choices.map(c => [c.id, c]));
     const order = [], completed = new Set();
     const recommendations = new Map(result.recs.map(r => [r.finding_id, r]));
@@ -1869,6 +1875,34 @@
     report.data_quality.traceability = traceability(R, invalid ? null : plan);
   }
 
+  // 只核對會影響分享決策的欄位。明細文字不進入分享報告。
+  function checkSharePlan(result,decision) {
+    const quality=result.report.data_quality;
+    const t=quality.traceability;
+    const a=t?.allocation?.assessment;
+    const invalid=()=>{throw Error('數值異常');};
+    if (!Array.isArray(t?.reviews) || !t.allocation ||
+        (a!=null && (![1,2].includes(a.version) || !Array.isArray(a.fit) || !Array.isArray(a.extra_twd)))) invalid();
+    const rows=t.reviews.map((r,i)=>{
+      if (!r || r.verified!==false || !Array.isArray(r.after)) invalid();
+      return {id:r.finding_id,hours:r.hours,state:r.state,after:r.after,checked:r.state==='reviewed',
+        ...(a && {fit:a.fit[i],extra:a.extra_twd[i]})};
+    });
+    const plan=planRemediation(result,rows,{rate:t.allocation.hourly_twd,budget:decision.budget,
+      ...(a && {totalBudget:a.cap_twd})});
+    if (!plan || plan.error) invalid();
+    const expected=decisionData(result,quality.decision_review,decision.topology,plan,false);
+    const blocked=new Set(plan.planned.blocked);
+    if (Object.keys(expected).some(k=>expected[k]!==decision[k]) ||
+        t.reviews.some((r,i)=>r.finding_id!==plan.order[i].id || r.blocked!==blocked.has(r.finding_id))) invalid();
+    if (a) {
+      const matches=(x,y)=>x===y || (x!=null && typeof x==='object' && y!=null && typeof y==='object' &&
+        Array.isArray(x)===Array.isArray(y) && Object.keys(x).length===Object.keys(y).length &&
+        Object.keys(x).every(k=>matches(x[k],y[k])));
+      if (!matches({...plan.assessment,version:a.version},a)) invalid();
+    }
+  }
+
   function shareReport(result, technical = false) {
     if (!result || result.refused) throw Error('無授權結果');
     const { visible } = inventoryView(result.rows.assets, result.params.inventoryCompleteness);
@@ -1893,6 +1927,7 @@
             .some(k=>!count(decision[k],high))) throw Error('數值異常');
     }
     const assessment = result.report?.data_quality?.traceability?.allocation?.assessment;
+    if (decision?.status==='selected') checkSharePlan(result,decision);
     const shared = decision ? summary + '\n' + managedLines(counts,decision,assessment,false).slice(1).join('\n') +
       (decision.status==='selected' && assessment?.version!==2 ? '\n人力方案未計入適用性與其他費用，請另核對完整報告。' : '') : summary;
     if (!technical) return shared;
@@ -1976,7 +2011,7 @@
     return [...risks];
   }
 
-  const api = { walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
