@@ -213,7 +213,75 @@ for (const [records, code] of [
   extra.push([JSON.parse(JSON.stringify(edges)),null,null,expected]);
 }
 assert.equal(new Set(extra.map(([edges])=>JSON.stringify(edges))).size,72);
-const batches = [...cases.map(([,edges]) => [[entry,...edges]]),
+// 人工列出每組預期，僅比較證據條件，不以現場可達性為標籤。
+const old = {...a,last_observed:'2026-09-01'};
+const recentStart = {...start,valid_from:'2026-09-02'};
+const partialLink = {...parallel,connection_id:'b'};
+const timeline = [
+  [[start,a], 'same_day', 0, [], 1],
+  [[start,old], 'distributed', 7, [], 2],
+  [[{...start,valid_from:'2026-09-01'},old], 'distributed', 7, [], 2],
+  [[recentStart,old], 'misaligned', 7, [], 2],
+  [[{...start,last_observed:'2026-09-01'}, {...a,valid_from:'2026-09-02'}], 'misaligned',7,[],1],
+  [[recentStart,via,{...end,last_observed:'2026-09-01'}], 'misaligned',7,[],3],
+  [[recentStart, {...via,last_observed:'2026-09-01'},end], 'misaligned',7,[],2],
+  [[start,one,two], 'same_day',0,[2],1],
+  [[start,one,one], 'same_day',0,[],1],
+  [[start,one,partialLink], 'partial',null,[2],2],
+  [[start,one,{...partialLink,last_observed:'2026-09-01'}], 'partial',7,[2],2],
+  [[start,{...route,connection_id:'a'},partialLink], 'incomplete',null,[2],2],
+  [[start,one,{...two,...expired}], 'same_day',0,[],1],
+  [[start,one,{...two,...stale}], 'same_day',0,[],1],
+  [[entry,{...route,trust:'identity'}], 'access',null,[],2],
+  [[start,{...a,trust:'data'}], 'access',0,[],2],
+  [[entry,a], 'incomplete',null,[],1],
+  [[start,route], 'incomplete',null,[],2]
+];
+for (const [edges, grade, span, parallel, first] of timeline) {
+  for (const ordered of [edges, [...edges].reverse()]) {
+    const {data} = prepare(scenarios[0]);
+    data.topology = {crown_jewels:['A06'],edges:ordered};
+    const review = demo.toSchema(demo.analyze(data),data).data_quality.decision_review;
+    assert.deepEqual(review.path_assurance.support, {version:1,grades:[grade],span_days:[span],
+      parallel_steps:[parallel],first_check:[first]},JSON.stringify(edges));
+    assert.deepEqual(review.evidence.segments.supported_entries,
+      ['same_day','distributed'].includes(grade) ? ['A01'] : []);
+    assert.equal(review.evidence.network_basis,['same_day','distributed'].includes(grade)?'candidate':'unknown');
+  }
+}
+// 另一條時間一致的路徑可支持整體候選，不能替第一條補足時序。
+const mixed = [recentStart,old,via,end];
+{
+  const {data} = prepare(scenarios[0]);
+  data.topology = {crown_jewels:['A06'],edges:mixed};
+  const review = demo.toSchema(demo.analyze(data),data).data_quality.decision_review;
+  assert.equal(review.evidence.network_basis,'candidate');
+  assert.deepEqual(review.evidence.segments.supported_entries,['A01']);
+  assert.deepEqual(review.path_assurance.support.grades.slice().sort(),['misaligned','same_day']);
+}
+
+// 獨立參考以逐日列舉交集，與正式程式的起日最大值、觀測日最小值分開。
+const windows = [[1,2], [2,6], [4,7], [7,8]];
+const datedSegment = (record,[from,seen])=>({...record, valid_from:'2026-09-0'+from, last_observed:'2026-09-0'+seen});
+const calendar = [];
+let coherent = 0;
+for (const left of windows) for (const middle of windows) for (const right of windows) {
+  const ranges = [left,middle,right];
+  const expected = [1,2,3,4,5,6,7,8].some(day=>ranges.every(([from,seen])=>from<=day && day<=seen));
+  const edges = [start,via,end].map((r,i)=>datedSegment(r,ranges[i]));
+  const {data} = prepare(scenarios[0]);
+  data.topology = {crown_jewels:['A06'],edges};
+  const review = demo.toSchema(demo.analyze(data),data).data_quality.decision_review;
+  assert.deepEqual(review.evidence.segments.supported_entries,expected ? ['A01'] : []);
+  assert.equal(review.evidence.network_basis,expected ? 'candidate' : 'unknown');
+  assert.equal(review.path_assurance.support.grades[0]==='misaligned',!expected);
+  coherent += Number(expected);
+  calendar.push([edges]);
+}
+assert.equal(calendar.length,64);
+console.log(JSON.stringify({calendar:calendar.length,coherent,misaligned:calendar.length-coherent}));
+
+const batches = [...calendar,[mixed], ...timeline.map(([edges])=>[edges]),...cases.map(([,edges]) => [[entry,...edges]]),
   ...additional.map(([,edges]) => [edges]), ...pairs,...extra];
 const inputs = [], expectedReviews = [];
 for (const [edges, expectedEntries, reason, expected] of batches) {
@@ -249,7 +317,7 @@ for (const [edges, expectedEntries, reason, expected] of batches) {
     assert.deepEqual(demo.toSchema(demo.analyze(reverse), reverse).data_quality.decision_review.evidence.segments, segments);
   }
   inputs.push([data,report.attack_path_hypotheses.items.map(({id,node_ids})=>({id,node_ids}))]);
-  expectedReviews.push([segments, review.rank_review, {...detail,search:null}]);
+  expectedReviews.push([segments, review.rank_review, review.evidence.network_basis, {...detail,search:null}]);
 }
 const python = `
 import sys,json
@@ -262,11 +330,11 @@ for data,paths in json.load(sys.stdin):
                 attack_path_hypotheses=dict(items=paths),remediation=dict(items=[]))
     aw._attach_review(report,data)
     review=report["data_quality"]["decision_review"]
-    out.append([review["evidence"]["segments"],review["rank_review"],review["path_assurance"]])
+    out.append([review["evidence"]["segments"],review["rank_review"],review["evidence"]["network_basis"],review["path_assurance"]])
     assert "segments" not in aw._review_basis(data, data)[0]["evidence"]
 print(json.dumps(out))
 `;
 const actual = JSON.parse(execFileSync('python3',['-c',python], {input:JSON.stringify(inputs), maxBuffer:8*1024*1024}));
 assert.equal(actual.length, batches.length);
 expectedReviews.forEach((value,i) => assert.deepEqual(actual[i], value, '跨引擎對照 ' + (i+1)));
-console.log(JSON.stringify({paired:pairs.length, crossChecks:actual.length}));
+console.log(JSON.stringify({timelines:timeline.length, paired:pairs.length, crossChecks:actual.length}));

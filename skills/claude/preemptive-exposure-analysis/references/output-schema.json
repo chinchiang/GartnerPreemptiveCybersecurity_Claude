@@ -29,6 +29,7 @@
         "analysis_date": { "type": "string" },
         "generated_by": { "type": "string", "description": "平臺／模型名稱與 skill 版本" },
         "scope_reference": { "type": "string" },
+        "path_version": { "type":"integer", "enum":[1], "description":"本機逐段證據分級版本。" },
         "score_version": { "type": "string", "description": "本機評分試算版本，舊版可省略。" },
         "scoring_rules": { "type": "string", "description": "實際使用的評分規則說明（預設為本專案附錄 A 示範規則）" },
         "disclaimer": { "type": "string", "minLength": 1, "description": "必須聲明：語言模型未驗證實際曝險；所有路徑為假設；主動測試需授權" }
@@ -45,6 +46,7 @@
             "path_assurance":{"type":"object","description":"本機複核已列假設，缺少走訪紀錄時 search 為 null。",
               "required":["max_hops","search","recorded","permissions_verified","blocking_verified","routes","points"],
               "properties":{
+                "support":{"type":"object","required":["version","grades","span_days","parallel_steps","first_check"]},
                 "max_hops":{"type":"integer","minimum":1},
                 "search":{"type":["object","null"],"required":["visits","depth_cuts","visit_limit","path_limit"]},
                 "recorded":{"type":"integer","minimum":0},

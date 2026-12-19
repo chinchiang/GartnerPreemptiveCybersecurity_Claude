@@ -95,14 +95,14 @@ function checkSelectedReports() {
       const json = JSON.stringify(r.report,null,2);
       assert.ok(Buffer.byteLength(json) <= 16*1024*1024);
       if (day==='2026-10-16') {
-        assert.equal(Buffer.byteLength(json),16393318);
+        assert.equal(Buffer.byteLength(json),16468548);
         assert.equal(createHash('sha256').update(json).digest('hex'),
-          'c7eac8c3a95cd35c056b8fe51645b44ef32abecd83a4cd8d8a42a410179b9ab9');
+          '05dd034b825e5ece32db7c24a8654c7b56420f0c63d3c63d79fe829d4127a347');
       }
       if (day==='2026-10-17') {
-        assert.equal(Buffer.byteLength(json),16533265);
+        assert.equal(Buffer.byteLength(json),16608495);
         assert.equal(createHash('sha256').update(json).digest('hex'),
-          '932dcc9e7fe7f3cb41a68fc9840ee16246f369d56a38161befb332559ea245d2');
+          'b2061e5cc7dca3d7c3920c1df365dcd762aefa2c6fbc9dbd035e077f2e4f9c6c');
         assert.ok(r.report.data_quality.decision_review.score_audit.rows.every(row=>row.inputs.consequences==='4--'));
         continue;
       }
@@ -132,7 +132,7 @@ new['meta']['scope_reference'] = ''
 rejected()
 `,folder],{encoding:'utf8',timeout:120000});
     if (result.status!==0) throw result.error || Error(result.stderr);
-    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16393318}));
+    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16468548}));
   } finally {
     rmSync(folder,{recursive:true,force:true});
   }

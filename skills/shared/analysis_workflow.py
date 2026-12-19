@@ -2127,6 +2127,22 @@ def _consistent_decision(report):
     q, s = report.get("data_quality", {}), report.get("executive_summary", {})
     version = report.get("meta", {}).get("decision_version")
     review = q.get("decision_review", {})
+    versioned_paths = "path_version" in report.get("meta", {})
+    if versioned_paths or "support" in review.get("path_assurance", {}):
+        details = review["path_assurance"]
+        if (not _matches(report["meta"].get("path_version"), 1) or not report["meta"].get("analysis_date")
+                or not _matches(details, _path_assurance(review, report["attack_path_hypotheses"]["items"],
+                                report["exposure_priorities"]["items"], details["search"], report["meta"]["analysis_date"]))):
+            return False
+        grades = details["support"]["grades"]
+        if details["search"] is not None:
+            entries = {p["node_ids"][0] for p,g in zip(report["attack_path_hypotheses"]["items"], grades, strict=True)
+                       if g in ("same_day", "distributed")}
+            if sorted(entries, key=lambda k: k.encode("utf-16-be")) != review["evidence"]["segments"]["supported_entries"]:
+                return False
+        if grades and review["evidence"]["network_basis"] != (
+                "candidate" if set(grades) & {"same_day", "distributed"} else "unknown"):
+            return False
     if "score_version" in report.get("meta", {}) or "precision" in review:
         th = report["exposure_priorities"]["thresholds"]
         if report["meta"].get("score_version") != SCORE_VERSION or not _matches(
@@ -2221,7 +2237,7 @@ def _consistent_decision(report):
             [v["path_id"] for v in proposals] != [h["id"] for h in paths[:3]] or
             t["assets"] != list(index.values()) or proposals != t["proposals"]):
         return False
-    if "path_assurance" in review:
+    if "path_assurance" in review and not versioned_paths:
         details = review["path_assurance"]
         if not _matches(details, _path_assurance(review, paths, rows, details["search"])):
             return False
@@ -2353,6 +2369,15 @@ def local_markdown(report, summary, review):
     if detail:
         notes.append(f"- 全段有近期網路紀錄 {detail['recorded']} 條。仍須逐段核對路由、身分授權與控制實效。"
                      "本機模型沒有走訪統計，未列出不代表已阻斷。共用節點的條數不可相加。")
+        support = detail["support"]
+        labels = dict(access="另查存取條件", incomplete="日期不足", partial="平行紀錄不全",
+                      misaligned="觀測早於共同有效期", distributed="跨日觀測", same_day="同日觀測")
+        for i, grade in enumerate(support["grades"]):
+            span = support["span_days"][i]
+            parallel = "、".join(map(str, support["parallel_steps"][i])) or "無"
+            notes.append(f"- 路徑假設 {i+1}　{labels[grade]}，觀測跨度"
+                         f"{'未知' if span is None else str(span)+' 天'}，平行段次 {parallel}，"
+                         f"先核對第 {support['first_check'][i]} 段。未證實端到端可達。")
         for n, point in enumerate(detail["points"], 1):
             coverage = point["coverage"]
             state = ("缺少控制評分資料" if coverage is None else
@@ -2446,7 +2471,64 @@ def _segment_review(records, day, assets, targets, conflicts):
         r, ensure_ascii=False, separators=(",", ":")).encode("utf-16-be")))
 
 
-def _path_assurance(review, paths, findings, search=None):
+def _route_evidence(review, paths, day):
+    """依同向段次彙整期間，不將不同來源拼接成完整紀錄。"""
+    pairs = {}
+    for row in review["evidence"]["segments"]["rows"]:
+        if row["reason"] not in ("日期齊備", "待補日期"):
+            continue
+        key = row["from"], row["to"]
+        state = pairs.setdefault(key, dict(ids=set(), period=False, unseen=False, network=False, identity=False,
+                                           earliest=date.max, latest=date.min, start=date.min))
+        period = not row["valid_from"] or not row["valid_until"]
+        unseen = not row["last_observed"]
+        edge = {k: row[k] for k in ("valid_from", "valid_until", "last_observed") if row[k] is not None}
+        if (not _current_edge(edge, day) or (period or unseen) != (row["reason"] == "待補日期")
+                or ((period or unseen) and row["network"] == "有紀錄")):
+            raise ValueError("逐段日期不一致")
+        if row["connection_id"]:
+            state["ids"].add(row["connection_id"])
+        state["period"] |= period
+        state["unseen"] |= unseen
+        state["network"] |= row["network"] == "有紀錄"
+        state["identity"] |= row["identity"] == "有關聯，待核實"
+        if row["valid_from"]:
+            state["start"] = max(state["start"], date.fromisoformat(row["valid_from"]))
+        if row["last_observed"]:
+            observed = date.fromisoformat(row["last_observed"])
+            state["earliest"] = min(state["earliest"], observed)
+            state["latest"] = max(state["latest"], observed)
+    grades, spans, parallel, first = [], [], [], []
+    for path, check in zip(paths, review["path_checks"], strict=True):
+        nodes = path["node_ids"]
+        rows = [pairs[pair] for pair in zip(["internet"] + nodes, nodes)]
+        for field, name in (("period", "missing_period"), ("unseen", "missing_observation")):
+            if not _matches(check[name], [j for j, r in enumerate(rows, 1) if r[field]]):
+                raise ValueError("段次日期缺口不符")
+        access = check["non_network"]
+        if (not _matches(access, [j for j in range(1, len(rows)+1) if j in access])
+                or any(r["identity"] and j not in access for j, r in enumerate(rows, 1))):
+            raise ValueError("非網路段次不符")
+        missing = [j for j, r in enumerate(rows, 1) if r["period"] or r["unseen"]]
+        earliest = min(r["earliest"] for r in rows)
+        latest = max(r["latest"] for r in rows)
+        start = max(r["start"] for r in rows)
+        span = None if any(r["unseen"] for r in rows) else (latest-earliest).days
+        parallel.append([j for j, r in enumerate(rows, 1) if len(r["ids"]) > 1])
+        partial = any(j in missing and rows[j-1]["network"] for j in parallel[-1])
+        if access:
+            grade = "access"
+        elif missing:
+            grade = "partial" if partial else "incomplete"
+        else:
+            grade = "misaligned" if earliest < start else "distributed" if span else "same_day"
+        grades.append(grade)
+        spans.append(span)
+        first.append((access or missing or [next(j for j, r in enumerate(rows, 1) if r["earliest"] == earliest)])[0])
+    return dict(version=1, grades=grades, span_days=spans, parallel_steps=parallel, first_check=first)
+
+
+def _path_assurance(review, paths, findings, search=None, day=None):
     """只依報告中的節點序列及有效紀錄核對。模型沒有網站走訪統計。"""
     maximum = load_scoring_rules()["feasibility"]["maxHops"]
     if search is not None:
@@ -2490,7 +2572,8 @@ def _path_assurance(review, paths, findings, search=None):
                                coverage=row.get("control_basis") if row else None,
                                gaps=row["inputs"]["gaps"] if row else None))
     return dict(max_hops=maximum, search=search, recorded=sum(all(s == "record" for s in r["steps"]) for r in routes),
-                permissions_verified=False, blocking_verified=False, routes=routes, points=points)
+                permissions_verified=False, blocking_verified=False, routes=routes, points=points,
+                **(dict(support=_route_evidence(review, paths, day)) if day is not None else {}))
 
 
 SCORE_VERSION = "precision-1"
@@ -2619,8 +2702,15 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
         complete = bool(edge.get("valid_from") and edge.get("valid_until"))
         undated += not complete
         evidence["observation_gaps"] += not edge.get("last_observed")
-        old = periods.get(pair, (True, None, True))
-        periods[pair] = (complete and old[0], edge.get("trust"), bool(edge.get("last_observed")) and old[2])
+        # 本機暫存相對日數，不將觀測日期寫入去識別報告。
+        old = periods.get(pair, (True, None, True, -90, 0))
+        start_day, seen_day = old[3:]
+        if complete and edge.get("last_observed"):
+            today = date.fromisoformat(day)
+            start_day = max(start_day, (date.fromisoformat(edge["valid_from"])-today).days)
+            seen_day = min(seen_day, (date.fromisoformat(edge["last_observed"])-today).days)
+        periods[pair] = (complete and old[0], edge.get("trust"), bool(edge.get("last_observed")) and old[2],
+                         start_day, seen_day)
     for pair, group in groups.items():
         if _parallel(group) is not None:
             continue
@@ -2643,13 +2733,17 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
     rules = load_scoring_rules()
     audit = []
     trials = 0
-    def complete_network(edge):
-        start = edge["from"]
-        complete, trust, seen = periods[(names[start], names[edge["to"]])]
-        return complete and seen and (trust == "network" or (start == "internet" and trust == "exposed"))
-
-    supported = reachable_entries([e for e in edges if complete_network(e)], topo["crown_jewels"],
-                                  rules["feasibility"]["maxHops"])
+    # 若有共同時點，必包含某段最早觀測日。最多檢查 91 個日期，無須窮舉路徑。
+    windows = []
+    for edge in edges:
+        src = edge["from"]
+        complete, trust, seen, start_day, seen_day = periods[(names[src], names[edge["to"]])]
+        if complete and seen and (trust == "network" or (src == "internet" and trust == "exposed")):
+            windows.append((edge, start_day, seen_day))
+    supported = set()
+    for instant in {end for _, _, end in windows}:
+        eligible = [e for e, start, end in windows if start <= instant <= end]
+        supported.update(reachable_entries(eligible, topo["crown_jewels"], rules["feasibility"]["maxHops"]))
     if projected is None and not source.get("_projected"):
         evidence["segments"] = _segment_review(records, day, assets, topo["crown_jewels"], conflicts)
         evidence["segments"]["supported_entries"] = sorted(supported)
@@ -2782,6 +2876,8 @@ def _attach_review(data, bundle):
             basis.append("含非網路關係，須另查存取條件")
         elif not links or check["missing_period"] or check["missing_observation"]:
             basis.append("觀測或期間不足，請更新連線紀錄")
+        elif max(p[3] for p in links) > min(p[4] for p in links):
+            basis.append("觀測早於共同有效期，須補查同一期間的紀錄")
         else:
             basis.append("近期網路紀錄支持假設，仍須核對現況")
             quality["evidence"]["network_basis"] = "candidate"
@@ -2791,7 +2887,8 @@ def _attach_review(data, bundle):
                                  else "期間齊備，待核對權限" if identity
                                  else "期間齊備，待核對可達性")
     if "segments" in quality["evidence"]:
-        quality["path_assurance"] = _path_assurance(quality, listed, findings)
+        data.setdefault("meta", {})["path_version"] = 1
+        quality["path_assurance"] = _path_assurance(quality, listed, findings, day=bundle["scope"]["analysis_date"])
     data.setdefault("meta", {})["score_version"] = SCORE_VERSION
     data["data_quality"]["decision_review"] = quality
     data["executive_summary"]["evidence_review"] = {

@@ -131,6 +131,7 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   writeFileSync(bad, JSON.stringify(fewer));
   assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /output_inconsistent/);
   delete fewer.meta.decision_version;
+  delete fewer.meta.path_version;
   delete fewer.meta.score_version;
   delete fewer.data_quality.traceability;
   delete fewer.data_quality.decision_review;  // 模型草稿沒有本機逐段複核表

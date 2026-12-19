@@ -34,6 +34,7 @@ export function* cases() {
     delete row.stability;
   }
   delete old.data_quality.decision_review.path_assurance;
+  delete old.meta.path_version;
   delete old.meta.score_version;
   delete old.data_quality.decision_review.precision;
   delete old.meta.decision_version;
@@ -87,6 +88,13 @@ export function* cases() {
     統計: x=>x.executive_summary.verified_counts.P1=0,
     順序: x=>x.exposure_priorities.items.reverse(),
     訊號: x=>x.data_quality.decision_review.score_audit.rows[0].inputs.kev=false,
+    證據等級: x=>x.data_quality.decision_review.path_assurance.support.grades[0]='same_day',
+    觀測跨度: x=>x.data_quality.decision_review.path_assurance.support.span_days[0]=999,
+    缺段次日期: x=>x.data_quality.decision_review.path_checks[0].missing_period=[],
+    虛構入口: x=>x.data_quality.decision_review.evidence.segments.supported_entries=['A01'],
+    虛構候選: x=>x.data_quality.decision_review.evidence.network_basis='candidate',
+    假平行: x=>x.data_quality.decision_review.path_assurance.support.parallel_steps[0]=[1],
+    遺漏分級: x=>delete x.data_quality.decision_review.path_assurance.support,
     誤認阻斷: x=>x.data_quality.decision_review.path_assurance.blocking_verified=true,
     段次: x=>x.data_quality.decision_review.path_assurance.routes[0].steps[0]='record',
     共用筆數: x=>x.data_quality.decision_review.path_assurance.points[0].paths=999,

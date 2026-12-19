@@ -81,6 +81,8 @@ def path_sequences(report):
     review = quality.get("decision_review", {})
     assurance = review.get("path_assurance")
     if assurance is not None:
+        if isinstance(assurance, dict) and "misaligned" in assurance.get("support", {}).get("grades", []):
+            return None
         search = assurance.get("search") if isinstance(assurance, dict) else None
         if not isinstance(search, dict) or search.get("depth_cuts") != 0:
             return None
@@ -165,7 +167,8 @@ def compare(previous, current):
             "分數上升": sum(new[k][3] > old[k][3] for k in common),
             "分數下降": sum(new[k][3] < old[k][3] for k in common)}
     before, after = path_sequences(previous), path_sequences(current)
-    if basis != next_basis or before is None or after is None:
+    if (basis != next_basis or before is None or after is None
+            or previous["meta"].get("path_version") != current["meta"].get("path_version")):
         result["路徑比較限制"] = "基準、清冊、拓樸、走訪範圍或有效期間無法確認，暫停比較路徑假設。"
     else:
         result["路徑假設"] = {

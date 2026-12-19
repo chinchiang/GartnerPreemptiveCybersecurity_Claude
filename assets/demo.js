@@ -1098,8 +1098,59 @@
     return results.map(r=>({...r,rank:ranks.get(r.combined)}));
   }
 
+  // 只對已列假設分級。不同日期或不同連線的欄位不可拼成單筆證據。
+  function routeEvidence(review, paths, day) {
+    const pairs = new Map();
+    for (const r of review.evidence.segments.rows) {
+      if (!['日期齊備','待補日期'].includes(r.reason)) continue;
+      const key = JSON.stringify([r.from,r.to]);
+      const state = pairs.get(key) ?? {ids:new Set(), period:false, unseen:false, network:false, identity:false,
+        earliest:Infinity, latest:-Infinity, start:-Infinity};
+      const period = !r.valid_from || !r.valid_until, unseen = !r.last_observed;
+      const edge = Object.fromEntries(['valid_from','valid_until','last_observed'].filter(k=>r[k]!==null).map(k=>[k,r[k]]));
+      if (!currentEdge(edge,day) || (period || unseen)!==(r.reason==='待補日期') ||
+          ((period || unseen) && r.network==='有紀錄')) throw Error('逐段日期不一致');
+      if (r.connection_id) state.ids.add(r.connection_id);
+      state.period ||= period;
+      state.unseen ||= unseen;
+      state.network ||= r.network==='有紀錄';
+      state.identity ||= r.identity==='有關聯，待核實';
+      if (r.valid_from) state.start=Math.max(state.start,Date.parse(r.valid_from));
+      if (r.last_observed) {
+        state.earliest=Math.min(state.earliest,Date.parse(r.last_observed));
+        state.latest=Math.max(state.latest,Date.parse(r.last_observed));
+      }
+      pairs.set(key,state);
+    }
+    const grades = [], span_days = [], parallel_steps = [], first_check = [];
+    paths.forEach(({node_ids:nodes},i)=>{
+      const rows = nodes.map((to,j)=>pairs.get(JSON.stringify([j ? nodes[j-1] : 'internet',to])));
+      const check = review.path_checks[i];
+      const steps = pred=>rows.flatMap((r,j)=>pred(r) ? [j+1] : []);
+      for (const [field,name] of [['period','missing_period'],['unseen','missing_observation']]) {
+        if (JSON.stringify(steps(r=>r[field]))!==JSON.stringify(check[name])) throw Error('段次日期缺口不符');
+      }
+      const access = check.non_network;
+      if (!Array.isArray(access) || JSON.stringify(rows.map((_,j)=>j+1).filter(j=>access.includes(j)))!==JSON.stringify(access) ||
+          rows.some((r,j)=>r.identity && !access.includes(j+1))) throw Error('非網路段次不符');
+      const missing = steps(r=>r.period || r.unseen);
+      const earliest = Math.min(...rows.map(r=>r.earliest));
+      const latest = Math.max(...rows.map(r=>r.latest));
+      const start = Math.max(...rows.map(r=>r.start));
+      const span = rows.some(r=>r.unseen) ? null : (latest-earliest)/86400000;
+      const parallel = steps(r=>r.ids.size>1);
+      const partial = steps(r=>r.ids.size>1 && r.network && (r.period || r.unseen));
+      grades.push(access.length ? 'access' : missing.length ? (partial.length ? 'partial' : 'incomplete') :
+        earliest<start ? 'misaligned' : span ? 'distributed' : 'same_day');
+      span_days.push(span);
+      parallel_steps.push(parallel);
+      first_check.push(access[0] ?? missing[0] ?? rows.findIndex(r=>r.earliest===earliest)+1);
+    });
+    return {version:1, grades, span_days, parallel_steps, first_check};
+  }
+
   // 只複核報告已列的假設。相同入口的另一條路徑不可替本段補證。
-  function pathAssurance(review, paths, findings, search) {
+  function pathAssurance(review, paths, findings, search, day) {
     if (search !== null && (!Number.isInteger(search.visits) || !Number.isInteger(search.depth_cuts) ||
         search.visits < paths.length || search.visits > PATH_VISITS || paths.length > PATH_COUNT ||
         search.depth_cuts < 0 || search.depth_cuts > search.visits)) throw Error('路徑範圍不符');
@@ -1146,7 +1197,8 @@
     return {max_hops:F.maxHops, search:search===null ? null : {
       visits:search.visits,depth_cuts:search.depth_cuts,visit_limit:PATH_VISITS,path_limit:PATH_COUNT},
       recorded:routes.filter(r=>r.steps.every(s=>s==='record')).length,
-      permissions_verified:false,blocking_verified:false,routes,points};
+      permissions_verified:false,blocking_verified:false,routes,points,
+      ...(day!==undefined && {support:routeEvidence(review,paths,day)})};
   }
 
   function decisionReview(R, data, inventory) {
@@ -1179,7 +1231,6 @@
     }
     if (R.edgeReview.conflict) indexPathEdges(current, evidence, conflicts);
     evidence.segments = segmentReview(records, data.scope.analysis_date, inventory, R.rows.topology.crown_jewels, conflicts);
-    let supported = false;
     const path_checks = R.hypotheses.map(h => {
       const check = { missing_period: [], missing_observation: [], non_network: [] };
       h.edges.forEach((edge, i) => {
@@ -1190,16 +1241,20 @@
       });
       return check;
     });
+    const sequences = R.hypotheses.map(h=>({id:h.id,node_ids:h.nodes}));
+    const support = routeEvidence({evidence,path_checks},sequences,data.scope.analysis_date);
     evidence.path_basis = R.hypotheses.map((h, i) => {
       const check = path_checks[i];
       if (h.edges.some(e => e.trust === 'identity')) return '身分信任不能證明網路可達，請另核對權限及路由';
       if (check.non_network.length) return '含非網路關係，須另查存取條件';
       if (check.missing_period.length || check.missing_observation.length) return '觀測或期間不足，請更新連線紀錄';
-      supported = true;
+      if (support.grades[i]==='misaligned') return '觀測早於共同有效期，須補查同一期間的紀錄';
       return '近期網路紀錄支持假設，仍須核對現況';
     });
     // 只判斷清冊是否支持至少一條網路假設。未找到也不能推論現場已阻斷。
-    evidence.network_basis = supported ? 'candidate' :
+    const supportedEntries = new Set(R.hypotheses.filter((_,i)=>
+      ['same_day','distributed'].includes(support.grades[i])).map(h=>h.entry));
+    evidence.network_basis = supportedEntries.size ? 'candidate' :
       (!current.length || R.search.depth_cuts || R.hypotheses.length || R.edgeReview.conflict || R.edgeReview.unsupported ||
         evidence.rejected_observations || evidence.observation_gaps || undated || inventory.hidden.length ||
         !R.rows.topology.crown_jewels.length) ? 'unknown' : 'not_found';
@@ -1236,8 +1291,6 @@
       .map(({ finding_id, score, priority }) => ({ finding_id, score, priority }));
     quality.evidence = evidence;
     // 一條完整替代路線即可保留該入口加分，不把其他入口的證據移用到此處。
-    const supportedEntries = new Set(R.hypotheses.filter((_, i) =>
-      Object.values(path_checks[i]).every(gap => !gap.length)).map(h => h.entry));
     evidence.segments.supported_entries = [...supportedEntries].sort(compareId);
     quality.rank_review = evidenceRanking(R.findings, evidence.without_entry, supportedEntries);
     const withoutEntry = new Map(evidence.without_entry.map(r => [r.finding_id, r.score]));
@@ -1268,8 +1321,8 @@
     quality.score_audit.rows.forEach((row,i)=>{ row.stability = stability[i]; });
     evidence.without_entry.forEach(include);
     quality.path_checks = path_checks;
-    quality.path_assurance = pathAssurance(quality, R.hypotheses.map(h=>({id:h.id,node_ids:h.nodes})),
-      R.findings, enabled.topology && data.topology ? R.search : null);
+    quality.path_assurance = {...pathAssurance(quality, sequences, R.findings,
+      enabled.topology && data.topology ? R.search : null), support};
     quality.calibration = R.findings.map(f => {
       const { low, high } = bounds.get(f.finding_id);
       return { finding_id: f.finding_id, low, high,
@@ -1319,7 +1372,7 @@
     ].filter(Boolean).map(f => ({ missing_fields: [], anomalies: [], ...f }));
     return {
       meta: {
-        decision_version: 2, score_version:SCORE_VERSION, organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
+        decision_version: 2, score_version:SCORE_VERSION, path_version:1, organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
         scope_reference: scope.authorized_scope?.authorization_reference || '',
         scoring_rules: `本專案示範規則（task-spec 附錄 A）；風險胃納 ${R.params.riskAppetite}，門檻 P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}；權重 ${JSON.stringify(R.params.weights)}`,
         disclaimer: '本輸出由確定性示範引擎依合成資料產生；語言模型或引擎皆未驗證實際曝險；所有攻擊路徑為假設；任何主動測試與正式環境變更需人工書面授權。'

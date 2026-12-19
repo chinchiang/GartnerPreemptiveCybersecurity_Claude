@@ -159,6 +159,8 @@ class PeriodComparison(unittest.TestCase):
         for search in (None, {}, {"depth_cuts": 1}):
             review["path_assurance"] = {"search": search}
             self.assertIsNone(periods.path_sequences(self.new))
+        review["path_assurance"] = dict(search=dict(depth_cuts=0), support=dict(grades=["misaligned"]))
+        self.assertIsNone(periods.path_sequences(self.new))
         del review["path_assurance"]
         for field in ("rejected_observations", "ambiguous_pairs", "conflicting_pairs"):
             review["evidence"][field] = 1

@@ -513,6 +513,21 @@ function consistentDecision(report) {
   const {data_quality:q, executive_summary:s} = report;
   const version = report.meta?.decision_version;
   const review = q?.decision_review ?? {};
+  const pathVersion = report.meta?.path_version;
+  if (pathVersion!==undefined || review.path_assurance?.support!==undefined) {
+    if (pathVersion!==1 || !review.path_assurance?.support || !report.meta.analysis_date) return false;
+    const details = review.path_assurance;
+    if (!isDeepStrictEqual(details,demo.pathAssurance(review,report.attack_path_hypotheses.items,
+      report.exposure_priorities.items,details.search,report.meta.analysis_date))) return false;
+    const grades = details.support.grades;
+    if (details.search!==null) {
+      const entries = report.attack_path_hypotheses.items
+        .filter((_,i)=>['same_day','distributed'].includes(grades[i])).map(h=>h.node_ids[0]);
+      if (!isDeepStrictEqual([...new Set(entries)].sort(),review.evidence.segments.supported_entries)) return false;
+    }
+    const basis = grades.some(g=>g==='same_day' || g==='distributed') ? 'candidate' : 'unknown';
+    if (grades.length && review.evidence.network_basis!==basis) return false;
+  }
   if ('score_version' in (report.meta ?? {}) || 'precision' in review) {
     const th = report.exposure_priorities.thresholds;
     if (report.meta.score_version!==demo.SCORE_VERSION ||
@@ -565,7 +580,7 @@ function consistentDecision(report) {
   const hypotheses = paths.map(h=>({id:h.id,nodes:h.node_ids,edges:[]}));
   if (paths.some(h=>h.status!=='hypothesis' || !unique(h.node_ids) || h.node_ids.some(id=>!assets.has(id)) ||
       h.entry_id!==h.node_ids[0] || h.target_id!==h.node_ids.at(-1))) return false;
-  if ('path_assurance' in review) {
+  if ('path_assurance' in review && pathVersion===undefined) {
     const details = review.path_assurance;
     if (!isDeepStrictEqual(details,demo.pathAssurance(review,paths,rows,details.search))) return false;
   }
