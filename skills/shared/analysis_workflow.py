@@ -1283,6 +1283,8 @@ def evidence_problems(value, bundle):
                 problems["authorization_mismatch"] = True
             if re.search(r"已(?:成功)?(?:阻擋|阻斷)(?:所有|全部|攻擊|流量)", compact):
                 problems["unverified_evidence"] = True
+            if re.search(r"(?:改善措施|改善項目|改善效益|修補措施|剩餘風險|風險)(?:均|皆|全數|全部)?已(?:全部|完全|成功)?(?:通過驗收|驗收完成|驗證有效|歸零|消除|降低[0-9]+(?:\.[0-9]+)?%)|(?<!不)(?<!無法)(?<!不能)(?:保證|確保)(?:風險歸零|零風險)|(?:已節省|實際節省)(?:新臺幣|新台幣|NT\$)?[0-9,]+元", compact):
+                problems["unverified_evidence"] = True
             cited = re.sub(r"\[(V[0-9]+)\]", lambda m: "" if m[1] in plans else m[0], text)
             if re.search(r"https?://|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]", cited, re.I | re.ASCII):
                 problems["unsupported_citation"] = True
@@ -1637,6 +1639,10 @@ def source_problems(output, scores, bundle, inventory=100):
     planned = set()
     for r in output["remediation"]["items"]:
         finding = seen.get(r["finding_id"], {})
+        for claim in (r, r.get("plan")):
+            if isinstance(claim, dict) and (claim.get("verified", False) is not False or
+                    {"actual_savings_twd", "verified_reduction", "accepted_at"}.intersection(claim)):
+                reject("unverified_evidence")
         if (finding.get("priority") != r["priority"] or r["finding_id"] in planned
                 or ("asset_name" in r and r["asset_name"] != finding.get("asset_name"))
                 or not all(re.search(NON_BLANK_PATTERN, r[k]) for k in ("action", "owner", "effort", "verify", "approval_level"))):
@@ -2198,6 +2204,22 @@ def local_summary(data, bundle, counts):
             "decisions_requested": decisions, "verified_counts": counts}
 
 
+def draft_matches(report, data):
+    """技術草稿只核對明列的分級筆數與 H、V 代碼，未標示的自然語言仍須人工複核。"""
+    import unicodedata
+    text = re.sub(r"[\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", report))
+    counts = Counter(row["priority"] for row in data["exposure_priorities"]["items"])
+    for a, b in re.findall(r"P1\s*/\s*P2\s*(?:為|共|:|=)\s*([0-9]+)\s*/\s*([0-9]+)(?![0-9/])", text, re.I):
+        if (a.lstrip("0") or "0", b.lstrip("0") or "0") != (str(counts["P1"]), str(counts["P2"])):
+            return False
+    for prefix, key in (("H", "attack_path_hypotheses"), ("V", "validation_plan")):
+        allowed = {row["id"] for row in data[key]["items"]}
+        for ref in re.findall(r"(?<![A-Z0-9_-])" + prefix + r"[0-9]+(?![A-Z0-9_-])", text):
+            if ref not in allowed:
+                return False
+    return True
+
+
 def local_markdown(report, summary, review):
     """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
     lines = []
@@ -2262,7 +2284,11 @@ def local_markdown(report, summary, review):
              f"{counts['paths_to_check']} 條假設待補證。請核對 JSON 的 rank_review 及 path_checks，原始分級不變。")
     if moved:
         brief += f"另有 {moved} 項分數不變，順位因其他項目移動而改變。"
-    return ("## 管理摘要（本機產生）\n\n" + summary["decision_note"] + "\n\n" + brief + "\n\n" + summary["text"] +
+    verified = summary["verified_counts"]
+    levels = "/".join(str(verified[key]) for key in ("P1", "P2", "P3", "P4"))
+    line = (f"本機核對　P1/P2/P3/P4 共 {levels} 筆，路徑假設 {verified['paths']} 條，"
+            f"改善建議 {verified['recommendations']} 項。效益待驗收。")
+    return ("## 管理摘要（本機產生）\n\n" + line + "\n\n" + summary["decision_note"] + "\n\n" + brief + "\n\n" + summary["text"] +
             "\n\n## 依 JSON 順序複核\n\n" + "\n".join(notes) +
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
 
@@ -2670,6 +2696,8 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
         verdict = serialized = None
         if isinstance(data, dict):
             verdict = output_verdict(data, output_schema, scores, bundle)
+            if not verdict and bundle is not None and not draft_matches(report, data):
+                verdict = {"kind": "output_inconsistent", "problems": ["技術草稿的分級筆數或引用代碼與 JSON 不符"]}
             if not verdict:
                 if bundle is not None:
                     attach_local_results(data, bundle)

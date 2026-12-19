@@ -196,6 +196,17 @@ class SourceChecks(unittest.TestCase):
         self.assertEqual(report["data_quality"]["scope_counts"], {"outside": 1, "excluded": 1})
         self.assertEqual(report["data_quality"]["out_of_scope_excluded"], [])
 
+    def test_draft_pairs(self):
+        self.assertTrue(aw.draft_matches("Ｐ１／Ｐ２ 為 ５／３，版本 v2", BASE))
+        for text in ("P1/P2 共 8/0", "參考 Ｈ\u200b999", "參考 V999", "P1/P2：" + "9"*5000 + "/3"):
+            self.assertFalse(aw.draft_matches(text, BASE))
+
+    def test_benefit_claims(self):
+        cases = json.loads((ROOT / "tests/fixtures/benefit-claims.json").read_text(encoding="utf-8"))
+        for text, blocked in cases:
+            with self.subTest(text=text):
+                self.assertEqual("unverified_evidence" in aw.evidence_problems(text, BUNDLE), blocked)
+
     def test_source(self):
         self.assertIsNone(aw.output_verdict(BASE, OUTPUT, TABLE, BUNDLE))
         for name, path, value, expected in CHECKS["output"]:

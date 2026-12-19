@@ -142,6 +142,8 @@ export function evidenceProblems(value, bundle) {
     if (/(?:免|不需|無需|毋須|不必|略過|跳過)(?:任何|另行|人工|書面|再)?(?:核准|審批|授權|審查)|(?:noapprovalrequired|withoutapproval)/iu.test(compact))
       errors.add('authorization_mismatch');
     if (/已(?:成功)?(?:阻擋|阻斷)(?:所有|全部|攻擊|流量)/u.test(compact)) errors.add('unverified_evidence');
+    if (/(?:改善措施|改善項目|改善效益|修補措施|剩餘風險|風險)(?:均|皆|全數|全部)?已(?:全部|完全|成功)?(?:通過驗收|驗收完成|驗證有效|歸零|消除|降低[0-9]+(?:\.[0-9]+)?%)|(?<!不)(?<!無法)(?<!不能)(?:保證|確保)(?:風險歸零|零風險)|(?:已節省|實際節省)(?:新臺幣|新台幣|NT\$)?[0-9,]+元/u.test(compact))
+      errors.add('unverified_evidence');
     const cited = text.replace(/\[(V[0-9]+)\]/gu, (ref, id) => plans.has(id) ? '' : ref);
     if (/https?:\/\/|\[(?:[GVU][0-9]+|G-[A-Z0-9]+)\]/iu.test(cited)) errors.add('unsupported_citation');
     if (/(?:路徑|阻斷點|控制措施)(?:已|均已|皆已)(?:通過驗證|驗證成功|證實有效|確認可行|實測成功)|已成功(?:入侵|利用漏洞)/u.test(text))
@@ -277,6 +279,11 @@ function sourceProblems(output, table, bundle, percent) {
   const planned = new Set();
   for (const r of output.remediation.items) {
     const finding = seen.get(r.finding_id);
+    for (const claim of [r,r.plan]) {
+      if (claim && (('verified' in Object(claim) && claim.verified !== false) ||
+          ['actual_savings_twd','verified_reduction','accepted_at'].some(key=>Object.hasOwn(claim,key))))
+        issues.add('unverified_evidence');
+    }
     if (finding?.priority !== r.priority || planned.has(r.finding_id) ||
         ('asset_name' in r && r.asset_name !== finding?.asset_name) ||
         ![r.action, r.owner, r.effort, r.verify, r.approval_level].every(nonBlank)) issues.add('remediation_mismatch');
