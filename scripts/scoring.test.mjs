@@ -134,7 +134,10 @@ test('分數＝可能性×影響，取到小數一位（十進位四捨五入，
 });
 
 test('資料齊備程度：缺 0 類為高、1–2 類為中、3 類以上為低；清冊完整度 < 80% 為低', () => {
-  const confidenceOf = (params) => findingF1(caseWith(), params).confidence;
+  assert.equal(findingF1(caseWith()).confidence, '低'); // 空清單無法證明資料已齊備
+  const supplied = caseWith({identities:[identity(1)], misconfigurations:failing(1), controls:covering(1),
+    actors:[actor(1,'low')], exposures:[EASM_ISSUE], edges:pathAtoB()});
+  const confidenceOf = (params) => findingF1(supplied, params).confidence;
   const off = (...names) => ({ inputs: Object.fromEntries(names.map(n => [n, false])) });
   assert.equal(confidenceOf(), '高');
   assert.equal(confidenceOf(off('threatIntel')), '中');

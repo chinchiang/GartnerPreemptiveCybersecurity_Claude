@@ -125,10 +125,12 @@
       group.gap ||= Array.isArray(c.gaps) && c.gaps.includes(id);
       group.eligible &&= name === group.name && ['basic', 'partial', 'managed', 'optimized'].includes(c.maturity) &&
         (c.mode === undefined || c.mode === 'preventive') && !detectionOnly(c);
+      if (name < group.name) group.name = name;
       groups.set(key, group);
     }
     const credit = [], gaps = [], conflicts = [], basis = {};
-    for (const g of groups.values()) {
+    for (const key of [...groups.keys()].sort(compareId)) {
+      const g = groups.get(key);
       if (g.gap) gaps.push(g.name);
       if (g.covered && g.gap) conflicts.push(g.name);
       if (!g.covered) continue;
@@ -153,6 +155,59 @@
 
   // 不依作業系統語系。同分仍並列，次排序只固定呈現順序。
   const compareId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+  // 分組只用於計分，不覆寫授權範圍內的原始紀錄。衝突時保留一次風險訊號。
+  function evidenceIndex(rows, enabled, day) {
+    const index = new Map();
+    function entry(id) {
+      if (!index.has(id)) index.set(id, { identities:new Map(), configs:new Map(),
+        services:new Map(), issues:new Set(), warnings:new Set() });
+      return index.get(id);
+    }
+    const text = s => typeof s === 'string' ? s.trim() : '';
+    function observe(e, groups, key, risk, label) {
+      const state = (groups.get(key) || 0) | (risk ? 1 : 2);
+      if (state === 3) e.warnings.add(label + '紀錄衝突，待複核');
+      groups.set(key, state);
+    }
+    if (enabled.identities) for (const i of rows.identities) {
+      const risk = i.mfa_enabled === false || i.mfa_enabled === 'partial' ||
+        Number(i.last_login_days) > RULES.identityIssue.staleLoginDays;
+      for (const id of GATE.linkedAssets(i)) {
+        const e = entry(id), code = text(i.identity_id);
+        if (!code) e.warnings.add('身分識別碼缺漏，待複核');
+        observe(e,e.identities,code ? 'id:'+code : 'account:'+text(i.account),risk,'身分');
+      }
+    }
+    if (enabled.misconfig) for (const m of rows.misconfigurations) {
+      const e = entry(m.asset_id), code = text(m.config_id);
+      if (!code) e.warnings.add('設定識別碼缺漏，待複核');
+      observe(e,e.configs,code || JSON.stringify([text(m.benchmark),text(m.control)]),m.status === 'fail','設定');
+    }
+    if (enabled.exposures) for (const x of rows.exposures.exposures) {
+      if (typeof x.asset_id !== 'string') continue;
+      const e = entry(x.asset_id);
+      if (!currentEdge(x,day) || !Array.isArray(x.issues) || !x.issues.every(i=>text(i))) {
+        e.warnings.add('外部曝險議題或期間無效，待補證');
+        continue;
+      }
+      const ports = Array.isArray(x.ports) ? [...new Set(x.ports.filter(Number.isInteger))].sort((a,b)=>a-b) : [];
+      observe(e,e.services,JSON.stringify([text(x.hostname),text(x.ip),ports]),x.issues.length>0,'外部曝險');
+      const labels = [...new Set(x.issues.map(text))];
+      e.first ??= JSON.stringify(labels);
+      e.varied ||= e.first !== JSON.stringify(labels);
+      for (const issue of labels) e.issues.add(issue);
+    }
+    const risks = map => [...map.values()].filter(state=>state & 1);
+    for (const e of index.values()) {
+      e.idIss = risks(e.identities);
+      e.mc = risks(e.configs);
+      e.labels = [...e.issues];
+      if (e.varied) e.labels.sort(compareId);
+      e.notes = [...e.warnings].sort(compareId);
+    }
+    return index;
+  }
 
   function scoring(data, params = DEFAULTS, effects = new Map(), audit = false) {
     const P = { ...DEFAULTS, ...params, inputs: { ...DEFAULTS.inputs, ...(params.inputs || {}) }, weights: { ...DEFAULTS.weights, ...(params.weights || {}) } };
@@ -195,9 +250,7 @@
     const assets = new Map(scopedAssets.map(a => [a.asset_id, a]));
 
     const controlRows = rows.controls.controls;
-    const identityRows = rows.identities, misconfigRows = rows.misconfigurations;
     const assetList = (v) => Array.isArray(v) ? v : []; // coverage_assets、gaps 不是陣列時當成空的，不做子字串比對
-    const identityIssues = (id) => P.inputs.identities ? identityRows.filter(i => GATE.linkedAssets(i).includes(id) && (i.mfa_enabled === false || i.mfa_enabled === 'partial' || Number(i.last_login_days) > RULES.identityIssue.staleLoginDays)) : [];
     // 形狀不對的情資當成沒有命中（#237）：Python 核心的 score_findings 照同一條規則，由共用案例守住
     // （actors 已是資料列，exploits_vuln_ids 不是陣列的這一筆不計）
     const intelActors = rows.threatIntel.actors.filter(a => Array.isArray(a.exploits_vuln_ids));
@@ -205,11 +258,12 @@
     // confidence 不是規則裡的字串（缺少、陣列等）時以 low 計，因子寫「未標信心」（#237；Python 核心照同一條規則）
     const confidenceOf = (a) => typeof a.confidence === 'string' ? a.confidence : '未標信心';
     const intelWeight = (a) => typeof a.confidence === 'string' && Object.hasOwn(L.intel, a.confidence) ? L.intel[a.confidence] : L.intel.low;
-    const misconfigs = (id) => P.inputs.misconfig ? misconfigRows.filter(m => m.asset_id === id && m.status === 'fail') : [];
-    // 同一資產保留第一筆，與原本的 find 一致。
-    const exposures = new Map();
-    if (P.inputs.exposures) for (const e of rows.exposures.exposures)
-      if (!exposures.has(e.asset_id)) exposures.set(e.asset_id, e);
+    const evidence = evidenceIndex(rows,P.inputs,data.scope.analysis_date);
+    const enabled = {...P.inputs};
+    for (const [key,shape] of Object.entries(ROW_SHAPES)) {
+      const source = shape === 'rows' ? rows[key] : rows[key][shape.rows];
+      if (!source.length) enabled[key==='misconfigurations'?'misconfig':key] = false;
+    }
     const crownJewels = P.inputs.topology ? rows.topology.crown_jewels : []; // 不是陣列時當成沒有，不做子字串比對（#243）
 
     // 模擬資產清冊不完整：依完整度隱藏排序靠後的資產（示範用）
@@ -240,12 +294,11 @@
       const exposed = a.internet_exposed === true;
       const exposure = exposed ? L.exposed * P.weights.exposure : 0;
       if (exposed) { likelihood += exposure; f.factors.push('對外曝露'); }
-      const ex = exposures.get(v.asset_id);
-      // issues 不是「每項都是字串的陣列」時當成沒有 EASM 議題（#237，Python 核心照同一條規則）
-      const hasIssues = ex && Array.isArray(ex.issues) && ex.issues.length && ex.issues.every(i => typeof i === 'string');
+      const {labels,notes,idIss,mc} = evidence.get(v.asset_id) || {labels:[],notes:[],idIss:[],mc:[]};
+      const hasIssues = labels.length > 0;
       const easm = hasIssues ? L.easmIssues * P.weights.exposure : 0;
-      if (hasIssues) { likelihood += easm; f.factors.push(`EASM 議題：${ex.issues.join('、')}`); }
-      if (!P.inputs.exposures) f.missing.push('外部曝險資料');
+      if (hasIssues) { likelihood += easm; f.factors.push(`EASM 議題：${labels.join('、')}`); }
+      if (!enabled.exposures) f.missing.push('外部曝險資料');
       // 2. 利用可能性（合成資料欄位 epss_sim／kev_sim 視同 epss／kev，皆為模擬值）
       const epss = Number(v.epss ?? v.epss_sim ?? 0), kev = (v.kev ?? v.kev_sim) === true;
       const signals = [v.exploit_public === true ? L.exploitPublic * P.weights.exploit : 0];
@@ -263,17 +316,16 @@
       else if (!known) f.missing.push('KEV（未知）');
       // 3. 身分弱點（MFA 未啟用／部分啟用，或超過 RULES.identityIssue.staleLoginDays 天未登入）
       if (!effects.has(v.asset_id)) effects.set(v.asset_id, {
-        idIss: identityIssues(v.asset_id), mc: misconfigs(v.asset_id),
         controls: controlEffects(P.inputs.controls ? controlRows : [], v.asset_id, data.scope.analysis_date)
       });
-      const { idIss, mc, controls } = effects.get(v.asset_id);
+      const { controls } = effects.get(v.asset_id);
       const identity = Math.min(L.identity.cap, idIss.length) * P.weights.identity;
       if (idIss.length) { likelihood += identity; f.factors.push(`身分弱點 ×${idIss.length}`); }
-      if (!P.inputs.identities) f.missing.push('身分與權限資料');
+      if (!enabled.identities) f.missing.push('身分與權限資料');
       // 4. 設定偏差
       const config = Math.min(L.misconfig.cap, mc.length * L.misconfig.perItem) * P.weights.control;
       if (mc.length) { likelihood += config; f.factors.push(`設定偏差 ×${mc.length}`); }
-      if (!P.inputs.misconfig) f.missing.push('設定基準資料');
+      if (!enabled.misconfig) f.missing.push('設定基準資料');
       // 5. 既有控制（降低）與缺口（提高）
       const { credit: ctl, gaps, conflicts } = controls;
       if (conflicts.length) f.factors.push('控制涵蓋與缺口衝突，僅計缺口：' + conflicts.join('、'));
@@ -281,7 +333,7 @@
       if (ctl.length) { likelihood -= credit; f.factors.push(`既有控制：${ctl.join('、')}`); }
       const gap = Math.min(L.gaps.cap, gaps.length * L.gaps.perItem) * P.weights.control;
       if (gaps.length) { likelihood += gap; f.factors.push(`控制缺口：${gaps.join('、')}`); }
-      if (!P.inputs.controls) f.missing.push('既有控制措施');
+      if (!enabled.controls) f.missing.push('既有控制措施');
       // 6. 威脅情資
       const hits = intelHits([v.vuln_id]);
       if (hits.length) {
@@ -290,8 +342,8 @@
         likelihood += intel;
         f.factors.push(`威脅情資命中：${hits.map(h => `${h.name}（${confidenceOf(h)}）`).join('、')}`);
       }
-      if (!P.inputs.threatIntel) f.missing.push('威脅情資');
-      if (!P.inputs.topology) f.missing.push('網路拓樸／信任關係');
+      if (!enabled.threatIntel) f.missing.push('威脅情資');
+      if (!enabled.topology) f.missing.push('網路拓樸／信任關係');
       f.likelihood = clamp(likelihood, ...L.range);
       // 影響
       const dataW = Object.hasOwn(I.dataWeight, a.data_classification) ? I.dataWeight[a.data_classification] : I.dataWeight.Internal; // 未標資料等級時以 Internal 計
@@ -319,6 +371,8 @@
             entry:entryNodes.has(v.asset_id) ? I.entry * P.weights.impact : 0 }
         };
       }
+      f.missing.push(...notes);
+      if (conflicts.length) f.missing.push('控制涵蓋與缺口衝突，待複核');
       // 兩個獨立情境都從截斷前的值重算，避免上限掩蓋差異。
       const scenario = raw => {
         const score = round1(clamp(raw, ...L.range) * f.impact);
@@ -600,7 +654,7 @@
       { name: '可達 crown jewel 的攻擊路徑假設數', value: hypotheses.length },
       { name: '資料齊備程度為高的比例', value: findings.length ? (findings.filter(f => f.confidence === '高').length / findings.length * 100).toFixed(0) + '% 為高' : '-' },
       { name: '資產清冊完整度（模擬）', value: `${P.inventoryCompleteness}%` },
-      { name: '未納入清冊的對外資產', value: P.inputs.exposures ? rows.exposures.exposures.filter(GATE.isUnlistedExposure).length : '未知' }
+      { name: '未納入清冊的對外資產', value: P.inputs.exposures && rows.exposures.exposures.length ? rows.exposures.exposures.filter(GATE.isUnlistedExposure).length : '未知' }
     ].map(m => ({ ...m, target: METRIC_TARGETS[m.name], status: metricStatus(m.name, m.value, findings) }));
     const reviewPoints = [
       { stage: '範圍確認', who: 'CISO / 系統擁有者', what: '確認授權範圍、排除項與是否允許任何主動測試' },
