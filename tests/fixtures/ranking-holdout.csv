@@ -1,0 +1,7 @@
+group,context,criticality,classification,external,outage,safety,recovery,priorities,reason
+HA,抽水站警報,3,Internal,0,5,5,3,433111,失去警報危及現場人員且無即時替代
+HB,展覽場次查詢,2,Public,1,2,1,1,443333,可換用紙本時刻表且無個人資料
+HC,外送派工,4,Internal,1,4,2,4,432212,可短期改人工派工但大量訂單中斷須優先處理
+HD,醫療影像備份,5,Restricted,0,3,2,5,433112,敏感資料且重建緩慢但尚有線上主機
+HE,零件出貨覆核,3,Confidential,0,3,2,3,443223,僅內部使用且有第二套覆核程序
+HF,緊急安置登記,5,Confidential,1,5,5,3,321111,災時對外且登記失效影響避難者安全
