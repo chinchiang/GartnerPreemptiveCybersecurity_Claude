@@ -32,6 +32,7 @@
     confidence: { lowMissing: 3, inventoryThreshold: 80 }, // 缺 lowMissing 類以上或清冊完整度 < inventoryThreshold% → 低
     weights: { exposure: 1.0, exploit: 1.0, identity: 0.8, control: 0.8, intel: 1.0, impact: 1.0 }
   });
+  const PATH_VISITS = 100000, PATH_COUNT = 5000;
   const L = RULES.likelihood, I = RULES.impact, F = RULES.feasibility;
   // 檔案筆數（data_quality.files）：物件包著清單的檔案，清單存在但不是陣列時算 0，不是字串長度（#238）。
   // Python 核心的 count_records 照同一條規則，由共用案例 tests/fixtures/record-count-cases.json 守住
@@ -483,7 +484,7 @@
 
     // S4 攻擊路徑：從 internet 出發，沿 S3 用的同一組邊到 crown jewels（簡單 DFS，跳數上限見 F.maxHops）。
     // 限制搜尋工作量與結果數，超過任一上限就停止整份報告。分數表不經過這裡。
-    let visits = 0;
+    let visits = 0, depthCuts = 0;
     const paths = [];
     const byFrom = new Map();
     for (const e of edges) {
@@ -491,9 +492,13 @@
       byFrom.get(e.from).push(e);
     }
     const dfs = (node, trail, seen) => {
-      if (trail.length >= F.maxHops) return; // trail 已有 maxHops 條邊就不再延伸
+      if (trail.length >= F.maxHops) {
+        // 只計仍有後續紀錄的前綴，不宣稱未列路徑的數量。
+        if (byFrom.has(node)) depthCuts++;
+        return;
+      }
       for (const e of byFrom.get(node) || []) {
-        if (++visits > 100000 || (paths.length >= 5000 && crownJewels.includes(e.to) && !seen.has(e.to))) {
+        if (++visits > PATH_VISITS || (paths.length >= PATH_COUNT && crownJewels.includes(e.to) && !seen.has(e.to))) {
           const error = new RangeError('拓樸超過路徑分析容量，請縮小分析範圍。未產生報告。');
           error.code = 'PATH_LIMIT';
           throw error;
@@ -646,7 +651,7 @@
     while ([...summaryText].length > SUMMARY_MAX && summaryLevel < 4) summaryText = composeSummary(++summaryLevel);
     const summary = { audience, header: summaryHeader, text: summaryText, decisions, masked: maskIds, length: [...summaryText].length, compaction: summaryLevel };
 
-    return { edgeReview: { inactive: S.inactiveEdges, unsupported: S.excludedEdges, conflict: S.edgeConflict },
+    return { search:{visits,depth_cuts:depthCuts}, edgeReview: { inactive: S.inactiveEdges, unsupported: S.excludedEdges, conflict: S.edgeConflict },
       params: P, rows, findings, hypotheses, recs, compensating, validation, metrics, reviewPoints, missingSummary, hidden, outOfScope, excludedByList, thresholds: th, summary, authorization: { active: activeOK, external: externalOK } };
   }
 
@@ -998,6 +1003,57 @@
     return results.map(r=>({...r,rank:ranks.get(r.combined)}));
   }
 
+  // 只複核報告已列的假設。相同入口的另一條路徑不可替本段補證。
+  function pathAssurance(review, paths, findings, search) {
+    if (search !== null && (!Number.isInteger(search.visits) || !Number.isInteger(search.depth_cuts) ||
+        search.visits < paths.length || search.visits > PATH_VISITS || paths.length > PATH_COUNT ||
+        search.depth_cuts < 0 || search.depth_cuts > search.visits)) throw Error('路徑範圍不符');
+    const observations = new Map();
+    for (const row of review.evidence.segments.rows) {
+      if (!['日期齊備','待補日期'].includes(row.reason)) continue;
+      const key = JSON.stringify([row.from,row.to]);
+      const state = observations.get(key) || {dates:true,network:true};
+      state.dates &&= row.reason === '日期齊備';
+      state.network &&= row.network === '有紀錄';
+      observations.set(key,state);
+    }
+    const counts = new Map(), unique = new Set();
+    const routes = paths.map(({id,node_ids:nodes},i)=>{
+      const check = review.path_checks[i], sequence = JSON.stringify(nodes);
+      if (!nodes.length || nodes.length > F.maxHops || unique.has(sequence) ||
+          new Set(nodes).size !== nodes.length) throw Error('路徑重複或長度不符');
+      unique.add(sequence);
+      const steps = nodes.map((to,j)=>{
+        const state = observations.get(JSON.stringify([j ? nodes[j-1] : 'internet',to]));
+        if (!state) throw Error('找不到有效的逐段紀錄');
+        const missing = check.missing_period.includes(j+1) || check.missing_observation.includes(j+1);
+        const access = check.non_network.includes(j+1);
+        if (state.dates === missing || (!missing && state.network === access)) throw Error('段次佐證相互矛盾');
+        return missing ? (access ? 'both' : 'dates') : access ? 'access' : 'record';
+      });
+      const complete = steps.every(s=>s==='record');
+      for (const asset_id of nodes) {
+        const item = counts.get(asset_id) || {asset_id,paths:0,recorded:0};
+        item.paths++;
+        if (complete) item.recorded++;
+        counts.set(asset_id,item);
+      }
+      return {id,steps};
+    });
+    const audit = new Map(review.score_audit.rows.map(r=>[r.finding_id,r]));
+    const controls = new Map();
+    for (const f of findings) controls.set(f.asset_id,audit.get(f.finding_id));
+    const points = [...counts.values()].filter(p=>p.paths>1).sort((a,b)=>
+      b.paths-a.paths || compareId(a.asset_id,b.asset_id)).map(p=>{
+      const row = controls.get(p.asset_id);
+      return {...p,coverage:row?.control_basis ?? null,gaps:row?.inputs.gaps ?? null};
+    });
+    return {max_hops:F.maxHops, search:search===null ? null : {
+      visits:search.visits,depth_cuts:search.depth_cuts,visit_limit:PATH_VISITS,path_limit:PATH_COUNT},
+      recorded:routes.filter(r=>r.steps.every(s=>s==='record')).length,
+      permissions_verified:false,blocking_verified:false,routes,points};
+  }
+
   function decisionReview(R, data, inventory) {
     const visible = new Set(inventory.visible.map(a => a.asset_id));
     const enabled = R.params.inputs;
@@ -1049,7 +1105,7 @@
     });
     // 只判斷清冊是否支持至少一條網路假設。未找到也不能推論現場已阻斷。
     evidence.network_basis = supported ? 'candidate' :
-      (!current.length || R.hypotheses.length || R.edgeReview.conflict || R.edgeReview.unsupported ||
+      (!current.length || R.search.depth_cuts || R.hypotheses.length || R.edgeReview.conflict || R.edgeReview.unsupported ||
         evidence.rejected_observations || evidence.observation_gaps || undated || inventory.hidden.length ||
         !R.rows.topology.crown_jewels.length) ? 'unknown' : 'not_found';
     const grades = R.hypotheses.map(h => {
@@ -1126,6 +1182,8 @@
     quality.score_audit.rows.forEach((row,i)=>{ row.stability = stability[i]; });
     evidence.without_entry.forEach(include);
     quality.path_checks = path_checks;
+    quality.path_assurance = pathAssurance(quality, R.hypotheses.map(h=>({id:h.id,node_ids:h.nodes})),
+      R.findings, enabled.topology && data.topology ? R.search : null);
     quality.calibration = R.findings.map(f => {
       const { low, high } = bounds.get(f.finding_id);
       return { finding_id: f.finding_id, low, high,
@@ -1481,7 +1539,7 @@
     return [...risks];
   }
 
-  const api = { stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

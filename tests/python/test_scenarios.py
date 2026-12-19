@@ -110,6 +110,10 @@ class Scenarios(unittest.TestCase):
                 saved = json.loads((out / "test-output.json").read_bytes())
                 summary = saved["executive_summary"]
                 self.assertEqual(summary["verified_counts"], report["executive_summary"]["verified_counts"])
+                detail = saved["data_quality"]["decision_review"]["path_assurance"]
+                self.assertIsNone(detail["search"])
+                report = json.loads(json.dumps(report))
+                report["data_quality"]["decision_review"]["path_assurance"]["search"] = None
                 self.assertEqual(saved, {**report, "executive_summary": summary})
                 self.assertIsNone(aw.output_verdict(saved, self.output_schema, scores, bundle))
                 self.assertIn(summary["text"], (out / "test-report.md").read_text(encoding="utf-8"))

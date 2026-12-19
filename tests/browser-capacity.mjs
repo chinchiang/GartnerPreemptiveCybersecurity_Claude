@@ -103,9 +103,14 @@ try {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
   assert.ok(bytes.length < 16 * 1024 * 1024);
-  assert.equal(bytes.length, 15686028);
-  assert.equal(sha256, '2f16f304c349ce05469b8ff09f5b0c38ae2db3173167bf147ad989517620f27e');
+  assert.equal(bytes.length, 15819459);
+  assert.equal(sha256, '9fc62e6c7bee32cb92e9a70cf1f1683fcb8d2158f624504b8e385c45f601b2ca');
   const legacy = JSON.parse(bytes);
+  assert.equal(legacy.data_quality.decision_review.path_assurance.routes.length, 1000);
+  delete legacy.data_quality.decision_review.path_assurance;
+  const second = JSON.stringify(legacy, null, 2);
+  assert.equal(Buffer.byteLength(second), 15686028);
+  assert.equal(createHash('sha256').update(second).digest('hex'), '2f16f304c349ce05469b8ff09f5b0c38ae2db3173167bf147ad989517620f27e');
   for (const row of legacy.data_quality.decision_review.score_audit.rows) {
     assert.ok(row.control_basis && row.stability.rank >= 1);
     delete row.control_basis;

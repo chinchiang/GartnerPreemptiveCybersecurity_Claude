@@ -469,6 +469,10 @@ function consistentDecision(report) {
   const hypotheses = paths.map(h=>({id:h.id,nodes:h.node_ids,edges:[]}));
   if (paths.some(h=>h.status!=='hypothesis' || !unique(h.node_ids) || h.node_ids.some(id=>!assets.has(id)) ||
       h.entry_id!==h.node_ids[0] || h.target_id!==h.node_ids.at(-1))) return false;
+  if ('path_assurance' in review) {
+    const details = review.path_assurance;
+    if (!isDeepStrictEqual(details,demo.pathAssurance(review,paths,rows,details.search))) return false;
+  }
   const validation = report.validation_plan.items.map(v=>({id:v.id,hypothesis_id:v.hypothesis.split('：')[0]}));
   if (!unique(validation.map(v=>v.id)) ||
       !isDeepStrictEqual(validation.map(v=>v.hypothesis_id),paths.slice(0,3).map(h=>h.id))) return false;

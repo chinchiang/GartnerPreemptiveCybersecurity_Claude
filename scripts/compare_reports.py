@@ -79,6 +79,11 @@ def path_sequences(report):
     inventory = quality["inventory_basis"]
     topology = [item for item in quality["files"] if item["name"] == "topology.json"]
     review = quality.get("decision_review", {})
+    assurance = review.get("path_assurance")
+    if assurance is not None:
+        search = assurance.get("search") if isinstance(assurance, dict) else None
+        if not isinstance(search, dict) or search.get("depth_cuts") != 0:
+            return None
     gaps = review.get("empty_or_disabled")
     if "evidence" in review:
         evidence = review["evidence"]
@@ -160,7 +165,7 @@ def compare(previous, current):
             "分數下降": sum(new[k][3] < old[k][3] for k in common)}
     before, after = path_sequences(previous), path_sequences(current)
     if basis != next_basis or before is None or after is None:
-        result["路徑比較限制"] = "基準、清冊、拓樸或有效期間無法確認，暫停比較路徑假設。"
+        result["路徑比較限制"] = "基準、清冊、拓樸、走訪範圍或有效期間無法確認，暫停比較路徑假設。"
     else:
         result["路徑假設"] = {
             "本期新增序列": len(after - before), "本期未見序列": len(before - after),

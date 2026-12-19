@@ -40,6 +40,19 @@
         "decision_review": {
           "type":"object","description":"本機產生的清冊、計分稽核及逐段複核資訊。早期版本可能只有部分欄位。",
           "properties":{
+            "path_assurance":{"type":"object","description":"本機複核已列假設，缺少走訪紀錄時 search 為 null。",
+              "required":["max_hops","search","recorded","permissions_verified","blocking_verified","routes","points"],
+              "properties":{
+                "max_hops":{"type":"integer","minimum":1},
+                "search":{"type":["object","null"],"required":["visits","depth_cuts","visit_limit","path_limit"]},
+                "recorded":{"type":"integer","minimum":0},
+                "permissions_verified":{"type":"boolean","enum":[false]},
+                "blocking_verified":{"type":"boolean","enum":[false]},
+                "routes":{"type":"array","items":{"type":"object","required":["id","steps"],"properties":{
+                  "steps":{"type":"array","minItems":1,"items":{"type":"string","enum":["record","dates","access","both"]}}
+                }}},
+                "points":{"type":"array","items":{"type":"object","required":["asset_id","paths","recorded","coverage","gaps"]}}
+              }},
             "score_audit":{"type":"object","required":["weights","rows"],"properties":{
               "weights":{"type":"object"},
               "rows":{"type":"array","items":{"type":"object","required":["finding_id","inputs","likelihood","impact","rank"],"properties":{

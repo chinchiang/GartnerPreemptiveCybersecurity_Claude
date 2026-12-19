@@ -15,6 +15,7 @@ test('移除新增決策與追溯欄位後，八種報告摘要符合 2212ea7', 
       delete row.stability;
       delete row.control_basis;
     }
+    if (report.data_quality.decision_review) delete report.data_quality.decision_review.path_assurance;
     delete report.meta.decision_version;
     delete report.executive_summary.decision;
     delete report.data_quality.traceability;
