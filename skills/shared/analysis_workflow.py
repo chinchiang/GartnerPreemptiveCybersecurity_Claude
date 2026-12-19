@@ -2031,6 +2031,8 @@ def _attach_review(data, bundle):
     findings = data["exposure_priorities"]["items"]
     paths = data["attack_path_hypotheses"]["items"]
     assets = object_list(bundle.get("assets"))
+    if not bundle.get("_projected"):
+        quality["inventory_ids"] = [a["asset_id"] for a in assets]
     aliases = {a.get("name"): a["asset_id"] for a in assets}
     aliases.update({a["asset_id"]: a["asset_id"] for a in assets})
     for finding in findings:

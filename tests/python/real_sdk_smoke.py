@@ -143,6 +143,7 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             other = "含非網路關係，須另查存取條件"
             gap = "觀測或期間不足，請更新連線紀錄"
             review = expected["data_quality"]["decision_review"]
+            review["inventory_ids"] = [f"A{i:02d}" for i in range(1, 13)]
             review["rank_review"] = [
                 {"finding_id": k, "from": start, "to": end, "score": score, "priority": tier,
                  "crosses": k in ("F003", "F012", "F005")}

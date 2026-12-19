@@ -101,9 +101,13 @@ try {
   assert.ok(download < 30000);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
-  assert.equal(sha256, 'ec5192d8703add24aea5f02862a50986d666985209f8c6a0c431e115acfcbaa7');
+  assert.equal(sha256, '0301dd341c1b966c2be5c59597fb69d5caacf10f7366054ebc02f567d2de39d9');
   const legacy = JSON.parse(bytes);
   const review = legacy.data_quality.decision_review;
+  assert.deepEqual(review.inventory_ids, data.assets.map(a => a.asset_id));
+  delete review.inventory_ids;
+  assert.equal(createHash('sha256').update(JSON.stringify(legacy, null, 2)).digest('hex'),
+    'ec5192d8703add24aea5f02862a50986d666985209f8c6a0c431e115acfcbaa7');
   assert.equal(legacy.executive_summary.evidence_review.paths_to_check, review.path_checks.length);
   assert.equal(legacy.executive_summary.evidence_review.priority_changes, review.rank_review.filter(r => r.crosses).length);
   delete legacy.executive_summary.evidence_review;

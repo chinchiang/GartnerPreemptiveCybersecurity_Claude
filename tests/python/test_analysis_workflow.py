@@ -1053,6 +1053,7 @@ class WorkflowRunTest(unittest.TestCase):
             metric["status"] = expected
         before_failure = json.loads(saved.read_text(encoding="utf-8"))
         actual = json.loads(saved.read_text(encoding="utf-8"))
+        self.assertNotIn("inventory_ids", actual["data_quality"]["decision_review"])
         self.check_review(actual)
         self.assertNotIn("decision_review", str(adapter.calls))
         self.assertEqual(actual, result)
