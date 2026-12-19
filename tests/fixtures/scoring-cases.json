@@ -22,10 +22,10 @@
       { "identity_id": "U4", "mfa_enabled": true, "last_login_days": 10, "linked_assets": "A03" }
     ],
     "misconfigurations": [
-      { "asset_id": "A03", "status": "fail" },
-      { "asset_id": "A03", "status": "fail" },
-      { "asset_id": "A03", "status": "fail" },
-      { "asset_id": "A03", "status": "pass" }
+      { "asset_id": "A03", "config_id":"C01", "status": "fail" },
+      { "asset_id": "A03", "config_id":"C02", "status": "fail" },
+      { "asset_id": "A03", "config_id":"C03", "status": "fail" },
+      { "asset_id": "A03", "config_id":"C04", "status": "pass" }
     ],
     "controls": { "controls": [
       { "name": "EDR", "maturity": "managed", "coverage_assets": ["A02"], "gaps": [] },
@@ -643,7 +643,7 @@
     {
       "name": "misconfigurations 裡有 null 與不是物件的項目：那一項跳過，其餘照算（#250）",
       "inputs": {},
-      "data": { "misconfigurations": [null,5,"x",{"asset_id":"A03","status":"fail"},{"asset_id":"A03","status":"fail"},{"asset_id":"A03","status":"fail"},{"asset_id":"A03","status":"pass"}] },
+      "data": { "misconfigurations": [null,5,"x",{"asset_id":"A03","config_id":"C01","status":"fail"},{"asset_id":"A03","config_id":"C02","status":"fail"},{"asset_id":"A03","config_id":"C03","status":"fail"},{"asset_id":"A03","config_id":"C04","status":"pass"}] },
       "why": { "全部": "null、5、\"x\" 不是物件，跳過；其餘項目同 baseData，結果同第一案「全部輸入齊全」" },
       "expected": [
         {"finding_id":"F1","likelihood":10,"impact":8.6,"score":86,"priority":"P1","factors":["對外曝露","EASM 議題：old-tls","公開利用程式","模擬 EPSS 0.5","模擬 KEV（已知遭利用）","威脅情資命中：GROUP-A（medium）","可達 crown jewel 之入口（blast radius）"]},

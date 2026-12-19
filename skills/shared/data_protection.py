@@ -253,7 +253,7 @@ def project(bundle, scores):
     }
     if "vulnerabilities" in bundle:
         projected["vulnerabilities"] = rows
-    if "exposures" in bundle:
+    if "exposures" in bundle and bundle["exposures"]["exposures"]:
         projected["unlisted_count"] = sum(e.get("asset_id") is None for e in bundle["exposures"]["exposures"])
     if "topology" in bundle:
         topo = bundle["topology"]

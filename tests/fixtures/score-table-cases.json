@@ -134,18 +134,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -420,18 +424,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -658,18 +666,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -841,18 +853,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -1058,18 +1074,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -1275,18 +1295,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -1724,18 +1748,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -2014,18 +2042,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],
@@ -2264,18 +2296,22 @@
         "misconfigurations": [
           {
             "asset_id": "A03",
+            "config_id":"C01",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C02",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C03",
             "status": "fail"
           },
           {
             "asset_id": "A03",
+            "config_id":"C04",
             "status": "pass"
           }
         ],

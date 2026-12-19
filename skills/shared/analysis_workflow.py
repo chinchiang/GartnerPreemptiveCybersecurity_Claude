@@ -1789,7 +1789,7 @@ def source_problems(output, scores, bundle, inventory=100):
         "可達 crown jewel 的攻擊路徑假設數": str(len(paths)),
         "資料齊備程度為高的比例": f"{ratio}%為高" if details else "-",
         "資產清冊完整度（模擬）": "未知" if percent is None else f"{percent}%",
-        "未納入清冊的對外資產": str(bundle.get("unlisted_count", unlisted if "exposures" in bundle else "未知")),
+        "未納入清冊的對外資產": str(bundle.get("unlisted_count", unlisted if _records(bundle, "exposures", "exposures") else "未知")),
     }
     for metric in output["metrics"]["items"]:
         name, value = metric["name"], metric["value"]
@@ -3350,6 +3350,74 @@ def reachable_entries(edges: list, crown_jewels: list, max_hops: int) -> set:
     return {e.get("to") for e in edges if e.get("from") == "internet" and e.get("to") in reached}
 
 
+def _utf16(text):
+    return text.encode("utf-16-be", "surrogatepass")
+
+
+def _evidence_index(rows, on, day, stale):
+    """與 demo.js 的 evidenceIndex 共用驗收案例。每項衝突保留一次風險訊號。"""
+    index = {}
+
+    def entry(asset):
+        if asset not in index:
+            index[asset] = dict(identities={}, configs={}, services={}, issues=set(), warnings=set())
+        return index[asset]
+
+    def text(value):
+        return value.strip() if isinstance(value, str) else ""
+
+    def observe(e, groups, key, risk, label):
+        state = groups.get(key, 0) | (1 if risk else 2)
+        if state == 3:
+            e["warnings"].add(label + "紀錄衝突，待複核")
+        groups[key] = state
+
+    if on["identities"]:
+        for i in rows["identities"]:
+            risk = (i.get("mfa_enabled") is False or i.get("mfa_enabled") == "partial"
+                    or _js_num(i.get("last_login_days", _UNDEFINED)) > stale)
+            for asset in linked_asset_ids(i):
+                e, code = entry(asset), text(i.get("identity_id"))
+                if not code:
+                    e["warnings"].add("身分識別碼缺漏，待複核")
+                key = "id:" + code if code else "account:" + text(i.get("account"))
+                observe(e, e["identities"], key, risk, "身分")
+    if on["misconfig"]:
+        for m in rows["misconfigurations"]:
+            if not isinstance(m.get("asset_id"), str):
+                continue
+            e, code = entry(m["asset_id"]), text(m.get("config_id"))
+            if not code:
+                e["warnings"].add("設定識別碼缺漏，待複核")
+            key = code or (text(m.get("benchmark")), text(m.get("control")))
+            observe(e, e["configs"], key, m.get("status") == "fail", "設定")
+    if on["exposures"]:
+        for x in rows["exposures"]["exposures"]:
+            if not isinstance(x.get("asset_id"), str):
+                continue
+            e, issues = entry(x["asset_id"]), x.get("issues")
+            if not _current_edge(x, day) or not _is_string_list(issues) or not all(map(text, issues)):
+                e["warnings"].add("外部曝險議題或期間無效，待補證")
+                continue
+            ports = x.get("ports")
+            ports = frozenset(n for n in ports if _is_js_number(n) and n % 1 == 0) if isinstance(ports, list) else frozenset()
+            key = (text(x.get("hostname")), text(x.get("ip")), ports)
+            observe(e, e["services"], key, bool(issues), "外部曝險")
+            for issue in issues:
+                e["issues"].add(text(issue))
+            labels = list(dict.fromkeys(map(text, issues)))
+            if e.setdefault("first", labels) != labels:
+                e["varied"] = True
+    result = {}
+    for asset, e in index.items():
+        labels = e.get("first", [])
+        if e.get("varied"):
+            labels = sorted(e["issues"], key=_utf16)
+        result[asset] = ([v for v in e["identities"].values() if v & 1],
+                         [v for v in e["configs"].values() if v & 1], labels, sorted(e["warnings"], key=_utf16))
+    return result
+
+
 def control_effects(controls, asset, day=None):
     """與示範引擎 controlEffects 同步，按代碼去重，涵蓋與缺口衝突時只計缺口。"""
     groups = {}
@@ -3372,6 +3440,8 @@ def control_effects(controls, asset, day=None):
         g["eligible"] &= (name == g["name"] and c.get("maturity") in ("basic", "partial", "managed", "optimized")
                           and c.get("mode", "preventive") == "preventive"
                           and not re.search("僅偵測|未啟用阻擋|detect[-_ ]only", str(c.get("notes")), re.I))
+        g["name"] = min(g["name"], name, key=_utf16)
+    groups = dict(sorted(groups.items(), key=lambda pair: _utf16(pair[0][0] + ":" + pair[0][1])))
     basis, credited = Counter(), []
     for g in groups.values():
         if not g["covered"]:
@@ -3410,16 +3480,13 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
     assets = {a.get("asset_id"): a for a in assets_list}
     visible = {a.get("asset_id") for a in inventory_view(assets_list, inventory)[0]}
     controls = rows["controls"]["controls"]
-    identity_rows, misconfig_rows = rows["identities"], rows["misconfigurations"]
-
-    def identity_issues(asset_id):
-        if not on["identities"]:
-            return []
-        stale = rules["identityIssue"]["staleLoginDays"]
-        return [i for i in identity_rows
-                if asset_id in linked_asset_ids(i)
-                and (i.get("mfa_enabled", _UNDEFINED) is False or i.get("mfa_enabled") == "partial"
-                     or _js_num(i.get("last_login_days", _UNDEFINED)) > stale)]
+    evidence = _evidence_index(rows, on, data.get("scope", {}).get("analysis_date"), rules["identityIssue"]["staleLoginDays"])
+    missing_sources = []
+    for key, label in MISSING_LABELS.items():
+        shape = SCORING_ROW_SHAPES[key]
+        records = rows[key] if shape == "rows" else rows[key][shape["rows"]]
+        if not records or not on["misconfig" if key == "misconfigurations" else key]:
+            missing_sources.append(label)
 
     # 形狀不對的情資當成沒有命中（#237）：示範引擎的 intelHits 照同一條規則，由共用案例守住
     intel_actors = [a for a in rows["threatIntel"]["actors"] if _actor_counts(a)]
@@ -3428,15 +3495,6 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
         if not on["threatIntel"]:
             return []
         return [a for a in intel_actors if vuln_id in a["exploits_vuln_ids"]]
-
-    def misconfigs(asset_id):
-        return [m for m in misconfig_rows if m.get("asset_id") == asset_id and m.get("status") == "fail"] if on["misconfig"] else []
-
-    exposures = {}
-    if on["exposures"]:
-        for row in rows["exposures"]["exposures"]:
-            if isinstance(row.get("asset_id"), str):
-                exposures.setdefault(row["asset_id"], row)
 
     crown_jewels = rows["topology"]["crown_jewels"] if on["topology"] else []
     candidates = rows["topology"]["edges"] if on["topology"] else []
@@ -3452,9 +3510,7 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
         if a.get("internet_exposed") is True:
             likelihood += exposure
             factors.append("對外曝露")
-        ex = exposures.get(v.get("asset_id"))
-        # issues 不是「每項都是字串的陣列」時當成沒有 EASM 議題（#237，示範引擎照同一條規則）
-        issues = ex.get("issues") if ex else None
+        ids, mc, issues, notes = evidence.get(v.get("asset_id"), ([], [], [], []))
         easm = 0
         if issues and _is_string_list(issues):
             easm = L["easmIssues"] * W["exposure"]
@@ -3470,7 +3526,13 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
             factors.append("公開利用程式")
         known = on["epss"] and isinstance(raw_kev, bool)
         direct = on["epss"] and _is_js_number(raw_epss) and math.isfinite(epss) and 0 <= epss <= 1
-        absent = [label for key, label in MISSING_LABELS.items() if key not in data]
+        asset_id = v["asset_id"]
+        if asset_id not in effects:
+            effects[asset_id] = control_effects(controls if on["controls"] else [], asset_id, data.get("scope", {}).get("analysis_date"))
+        ctl, gaps, conflicts, control_basis = effects[asset_id]
+        absent = missing_sources + notes
+        if conflicts:
+            absent.append("控制涵蓋與缺口衝突，待複核")
         if not direct:
             absent.append("EPSS（改用 CVSS 近似）" if known else "EPSS/KEV（改用 CVSS 近似）")
         elif not known:
@@ -3491,11 +3553,6 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
             if raw_kev:
                 likelihood += signals[2]
                 factors.append("模擬 KEV（已知遭利用）")
-        asset_id = v["asset_id"]
-        if asset_id not in effects:
-            effects[asset_id] = (identity_issues(asset_id), misconfigs(asset_id),
-                                 control_effects(controls if on["controls"] else [], asset_id, data.get("scope", {}).get("analysis_date")))
-        ids, mc, (ctl, gaps, conflicts, control_basis) = effects[asset_id]
         identity = min(L["identity"]["cap"], len(ids)) * W["identity"]
         config = min(L["misconfig"]["cap"], len(mc) * L["misconfig"]["perItem"]) * W["control"]
         gap = min(L["gaps"]["cap"], len(gaps) * L["gaps"]["perItem"]) * W["control"]

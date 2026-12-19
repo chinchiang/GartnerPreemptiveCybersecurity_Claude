@@ -26,10 +26,10 @@ test('toSchema 的 data_quality.files 用 recordCount：actors 是字串時 thre
   assert.equal(fileOf(schemaOf({ ...CASE, threatIntel: { ...CASE.threatIntel, actors: 'GROUP-A' } }), 'threat-intel.json').records, 0);
 });
 
-test('toSchema：exposures 是字串時 exposures.json 寫 0 筆、沒有未納入清冊的對外資產（controls、topology 的清單不是陣列時 analyze 會先出錯，只能由共用案例守）', () => {
+test('toSchema：exposures 是字串時 exposures.json 寫 0 筆、未納入清冊的對外資產數未知', () => {
   const schema = schemaOf({ ...CASE, exposures: { ...CASE.exposures, exposures: 'abc' } });
   assert.equal(fileOf(schema, 'exposures.json').records, 0);
-  assert.equal(unlistedMetric(schema), 0);
+  assert.equal(unlistedMetric(schema), '未知');
 });
 
 test('exposures 清單裡的 null 與陣列不算成未納入清冊的對外資產（#238、#241）：指標與資料品質的異常都只算合成資料原本那一筆', () => {

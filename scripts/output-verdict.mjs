@@ -402,7 +402,7 @@ function sourceProblems(output, table, bundle, percent) {
     ['可達 crown jewel 的攻擊路徑假設數', String(paths.length)],
     ['資料齊備程度為高的比例', details.size ? (high / details.size * 100).toFixed(0) + '%為高' : '-'],
     ['資產清冊完整度（模擬）', percent + '%'],
-    ['未納入清冊的對外資產', 'exposures' in bundle ? String(rows(bundle.exposures?.exposures).filter(gate.isUnlistedExposure).length) : '未知']
+    ['未納入清冊的對外資產', rows(bundle.exposures?.exposures).length ? String(rows(bundle.exposures?.exposures).filter(gate.isUnlistedExposure).length) : '未知']
   ]);
   for (const metric of output.metrics.items) {
     const { name, value, target, next_review } = metric;
