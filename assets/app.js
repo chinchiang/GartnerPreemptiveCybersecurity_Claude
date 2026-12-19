@@ -534,6 +534,7 @@
     const id = key=>/^[A-Za-z0-9_-]+$/.test(key) ? key : '請核對試算 JSON';
     const lines = [
       '總預算內逐項試算，依排程假定根本修正成功。僅最後一筆高優先發現解除時，才計入一筆資產效益。',
+      window.DEMO.budgetDecisionNote(review),
       ...marginal.map(m=>id(m.finding_id)+' · '+m.cost_twd+' 元 · 預估減少一筆 '+m.priority+
         (m.remaining_on_asset ? '，同資產仍有 '+m.remaining_on_asset+' 筆高優先發現。' : '，該資產不再有 P1 或 P2。')),
       '方案內僅依人工回報試算，剩餘 P1 '+reported.p1+' 筆、P2 '+reported.p2+' 筆。部分改善 '+

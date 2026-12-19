@@ -96,6 +96,34 @@ test('主要效益排除不適用、未確認、暫時緩解、受阻與缺成�
   }
 });
 
+test('詳細試算未確認適用性不得回報已改善，既有人力模式保留',()=>{
+  const r=sample(), row={id:'F001',after:[],hours:1,state:'reviewed',checked:true};
+  for (const fit of [undefined,'unknown','no'])
+    assert.match(demo.planRemediation(r,[{...row,fit}],{totalBudget:100}).error,/適用/);
+  assert.equal(demo.planRemediation(r,[row]).reported.completed,1);
+  assert.equal(demo.planRemediation(r,[{...row,fit:'yes'}],{totalBudget:0}).reported.completed,1);
+});
+
+test('分享前重算效益，範圍內的假數字和偷換前置條件仍須拒絕',()=>{
+  for (const edit of [
+    (d,a)=>{a.estimate.p1++;a.estimate.p2--;},
+    (d,a)=>a.estimate.fewer_assets=0,
+    (d,a)=>a.fit[0]='no',
+    (d,a)=>a.extra_twd[0]++,
+    (d,a,t)=>t.reviews[0].after=['F002'],
+    (d,a)=>a.verified=true,
+    d=>d.remaining_reported--,
+    d=>d.fewer_assets=0
+  ]) {
+    const r=sample();
+    const rows=['F001','F002'].map((id,i)=>({id,fit:'yes',hours:1,extra:10,after:i?['F001']:[],state:'pending'}));
+    demo.applyDecision(r,demo.planRemediation(r,rows,{rate:100,budget:200,totalBudget:220}));
+    const trace=r.report.data_quality.traceability;
+    edit(r.report.executive_summary.decision,trace.allocation.assessment,trace);
+    for (const mode of [false,true]) assert.throws(()=>demo.shareReport(r,mode),/數值異常/);
+  }
+});
+
 test('重大衝擊依發現序號複核，含 P3、P4，正式分數與分享遮罩不變',()=>{
   for (const field of ['safety_impact','outage_impact','recovery_impact']) {
     const {data}=prepare(scenarios[0]);

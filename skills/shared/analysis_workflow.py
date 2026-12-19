@@ -1520,6 +1520,12 @@ def quality_facts(bundle, details, assets):
     return files, missing
 
 
+def _unverified_action(v):
+    return isinstance(v, dict) and (v.get("verified", False) is not False or bool(
+        {"actual_savings_twd", "verified_reduction", "accepted_at", "actual_cost_twd", "paid_twd",
+         "verified_at", "roi"}.intersection(v)))
+
+
 def source_problems(output, scores, bundle, inventory=100):
     """以送出前保留的資料核對完整報告，對應 scripts/output-verdict.mjs 的 sourceProblems。"""
     issues = {}
@@ -1646,10 +1652,13 @@ def source_problems(output, scores, bundle, inventory=100):
     planned = set()
     for r in output["remediation"]["items"]:
         finding = seen.get(r["finding_id"], {})
-        for claim in (r, r.get("plan")):
-            if isinstance(claim, dict) and (claim.get("verified", False) is not False or
-                    {"actual_savings_twd", "verified_reduction", "accepted_at"}.intersection(claim)):
-                reject("unverified_evidence")
+        if any(map(_unverified_action, (r, r.get("plan")))):
+            reject("unverified_evidence")
+        original = expected.get(r["finding_id"])
+        if (original and not bundle.get("_projected") and isinstance(r.get("plan"), dict)
+                and r["plan"].get("kind") == "根本修正" and original.get("patch_available") is not True
+                and original.get("remediation_type") not in ("configuration", "storage-policy")):
+            reject("remediation_mismatch")
         if (finding.get("priority") != r["priority"] or r["finding_id"] in planned
                 or ("asset_name" in r and r["asset_name"] != finding.get("asset_name"))
                 or not all(re.search(NON_BLANK_PATTERN, r[k]) for k in ("action", "owner", "effort", "verify", "approval_level"))):
@@ -1918,7 +1927,7 @@ def _assessment(a, rows, items, actions, rate, budget):
     known = missing = spent = labor = 0
     for row, applicable, extra in zip(rows, fit, extras, strict=True):
         key = row["finding_id"]
-        if applicable not in ("yes", "no", "unknown") or (applicable == "no" and row["state"] == "reviewed"):
+        if applicable not in ("yes", "no", "unknown") or (applicable != "yes" and row["state"] == "reviewed"):
             raise ValueError
         wages = None if rate is None or row["hours"] is None else rate*row["hours"]
         amount = (wages or 0)+(extra or 0)
@@ -2401,9 +2410,15 @@ def _decision_evidence(report, review, rows):
         if (due["finding_id"] != r["finding_id"] or not _matches(due["review_days"], 1 if r["priority"] == "P1" else 7)
                 or not isinstance(due["checkpoint"], str) or not due["checkpoint"].strip()
                 or not all(isinstance(r[k], str) and r[k].strip() for k in ("action","owner","effort","verify","approval_level"))
-                or any(v.get("verified", False) is not False or {"actual_savings_twd","verified_reduction","accepted_at"} & v.keys()
-                       for v in (r,r["plan"]))):
+                or any(map(_unverified_action, (r, r["plan"])))):
             return False
+        if report["meta"].get("briefing_version") == 1:
+            plan = r["plan"]
+            residual = ("保留原發現，指定複查期限並追蹤廠商修正" if plan["kind"] == "暫時緩解"
+                        else "保留驗收證據並重算風險，未達標時回復並重新排程")
+            if (plan["residual"] != residual or not all(isinstance(plan[k], str) and plan[k].strip()
+                    for k in ("impact", "dependency", "compensation"))):
+                return False
     return True
 
 
