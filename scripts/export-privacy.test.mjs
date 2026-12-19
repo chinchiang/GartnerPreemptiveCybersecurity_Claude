@@ -40,6 +40,18 @@ test('分享版不沿用識別資訊、自由文字或關閉遮罩的摘要，�
   assert.throws(() => demo.shareReport(demo.analyze(data)), /授權/);
 });
 
+test('精簡門檻按 UTF-8 位元組判斷，保留字串空白與尾端機敏資訊檢查', () => {
+  assert.equal(demo.exportLimit,16*1024*1024);
+  for (const delta of [-1,0,1]) {
+    const value = {note:'臺  灣\n',tail:'密碼\t=合成資料'};
+    value.note += ' '.repeat(4*1024*1024 + delta - Buffer.byteLength(JSON.stringify(value)));
+    const raw = demo.exportJSON(value);
+    assert.equal(raw,JSON.stringify(value,null,delta<0 ? 2 : 0));
+    assert.deepEqual(JSON.parse(raw),value);
+    assert.deepEqual(demo.exportRisks(raw),['憑證']);
+  }
+});
+
 test('匯出檢查與 Python 共用分類案例，警告不含比對原文', () => {
   const labels = { credential: '憑證', tw_id: '身分證號', phone: '聯絡資訊', email: '聯絡資訊',
     ip: '網路或雲端識別資訊', host: '網路或雲端識別資訊', cloud: '網路或雲端識別資訊', partner: '客戶或廠商識別資訊' };

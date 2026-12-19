@@ -1,5 +1,6 @@
 """在本機比對兩份完整 JSON 報告，僅輸出統計，不傳輸資料。"""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import re
@@ -139,6 +140,18 @@ def inventory_limit(previous, current):
     return None if members[0] == members[1] else "兩期資產清冊成員不同"
 
 
+def identity_review(old, new):
+    """同組合仍在另一期間出現時，差異編號留待查核，不依序號強行配對。"""
+    before = Counter(row[:2] for row in old.values())
+    after = Counter(row[:2] for row in new.values())
+    unseen = Counter(old[k][:2] for k in old.keys() - new.keys())
+    added = Counter(new[k][:2] for k in new.keys() - old.keys())
+    pending = (unseen.keys() | added.keys()) & before.keys() & after.keys()
+    unique = sum(before[p] == after[p] == 1 for p in pending)
+    return {"疑似重編組合": unique, "多筆難以配對組合": len(pending) - unique,
+            "前期待查": sum(unseen[p] for p in pending), "本期待查": sum(added[p] for p in pending)}
+
+
 def compare(previous, current):
     scope, start, basis, old = snapshot(previous)
     other, end, next_basis, new = snapshot(current)
@@ -147,10 +160,15 @@ def compare(previous, current):
     common = old.keys() & new.keys()
     if any(old[key][:2] != new[key][:2] for key in common):
         raise ValueError
+    review = identity_review(old, new)
     result = {"查核範圍": "僅核對報告內可重算的資料。未核實來源或現場修復，舊版缺欄不回推。",
               "前期": start, "本期": end, "前期發現": len(old), "本期發現": len(new),
-              "本期新增": len(new) - len(common), "本期未見": len(old) - len(common), "持續出現": len(common),
+              "本期新增": len(new) - len(common) - review["本期待查"],
+              "本期未見": len(old) - len(common) - review["前期待查"],
+              "持續出現": len(common), "發現編號複核": review,
               "提醒": "本期未見須核對清冊與驗收證據，不能據此認定已修復。"}
+    if review["前期待查"] or review["本期待查"]:
+        result["提醒"] += "同資產代碼與弱點的異動編號另列待查，不計入新增、未見或持續變化。請核對設備與原始發現。"
     limit = inventory_limit(previous, current)
     if limit:
         result["清冊限制"] = limit + "，新增與未見僅表示發現編號差異，不能據此認列改善。"
@@ -288,7 +306,7 @@ if __name__ == "__main__":
         check = device_review(reports, hashes, load(args.devices) if args.devices else None)
         result["設備識別複核"] = check
         if check["需人工核對"]:
-            result["提醒"] = "各期配對僅按清冊代碼。請人工核對設備，不得認列修復。"
+            result["提醒"] += "各期配對僅按清冊代碼。請人工核對設備，不得認列修復。"
             if args.devices:
                 result.pop("持續項目變化", None)
                 result.pop("路徑假設", None)

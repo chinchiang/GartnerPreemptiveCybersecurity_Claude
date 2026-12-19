@@ -1743,6 +1743,15 @@
   }
 
   // 掃描最終輸出，不把命中的原文放入提示。字串正規化只供辨識，不修改下載內容。
+  // 大型匯出只移除排版空白。小型檔案若縮排後超限，仍使用同一套匯出檢查核對無縮排格式。
+  const exportLimit = 16 * 1024 * 1024;
+  function exportJSON(value) {
+    const compact = JSON.stringify(value);
+    if (new Blob([compact]).size >= exportLimit / 4) return compact;
+    const pretty = JSON.stringify(value, null, 2);
+    return new Blob([pretty]).size > exportLimit ? compact : pretty;
+  }
+
   function exportRisks(text) {
     const risks = new Set();
     const normalize = s => s.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
@@ -1770,6 +1779,7 @@
         return point <= 0x10ffff ? String.fromCodePoint(point) : original;
       })
       .replace(/&equals;/g, '=').replace(/&colon;/g, ':').replace(/&commat;/g, '@')
+      .replace(/\\[nrt]/g, ' ')
       .replace(/\\u([a-f\d]{4})/ig, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
     let decoded = plain;
     for (let layer = 0; layer < 2; layer++) {
@@ -1790,7 +1800,7 @@
     return [...risks];
   }
 
-  const api = { reportBrief, briefLinks, assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { reportBrief, briefLinks, assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

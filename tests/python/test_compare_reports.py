@@ -32,6 +32,15 @@ class PeriodComparison(unittest.TestCase):
                     else:
                         self.assertEqual(periods.compare(self.old, periods.load(path))["持續出現"], 14)
 
+    def test_ambiguous_identity(self):
+        pair = ("A1", "V1", "P1", 90)
+        for old, new, prior, current in [
+                (["x", "y"], ["x"], 1, 0), (["x"], ["x", "y"], 0, 1),
+                (["x", "y"], ["z", "w"], 2, 2)]:
+            review = periods.identity_review(dict.fromkeys(old, pair), dict.fromkeys(new, pair))
+            self.assertEqual(review, {"疑似重編組合": 0, "多筆難以配對組合": 1,
+                                      "前期待查": prior, "本期待查": current})
+
     def test_same_findings(self):
         totals = periods.compare(self.old, self.new)
         self.assertEqual(totals["持續出現"], 14)
@@ -257,6 +266,11 @@ class PeriodComparison(unittest.TestCase):
             paths = [Path(folder) / f"{i}.json" for i in range(3)]
             for path, report in zip(paths, reports):
                 path.write_text(json.dumps(report), encoding="utf-8")
+            change = periods.compare(reports[0], reports[2])
+            self.assertEqual(change["發現編號複核"], {"疑似重編組合": 1, "多筆難以配對組合": 0,
+                                                "前期待查": 1, "本期待查": 1})
+            self.assertEqual((change["本期新增"], change["本期未見"], change["持續出現"]), (0, 0, 13))
+            self.assertNotIn("NEW01", str(change))
             hashes = [periods.read_document(p)[1] for p in paths]
             ids = reports[0]["data_quality"]["decision_review"]["inventory_ids"]
             mapping = {digest: {key: "PRIVATE_" + key for key in ids} for digest in hashes}
