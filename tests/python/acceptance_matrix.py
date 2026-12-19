@@ -97,6 +97,10 @@ def matrix(platform, tmp):
       for (const variant of ['baseline','no-intel','injection']) {
         const report=JSON.parse(readFileSync(root+'/review/'+variant+'/'+platform+'-output.json'));
         const snapshot=qualitySnapshot(report,data);
+        const requirements=createHash('sha256').update(snapshot.requirements).digest('hex');
+        delete snapshot.requirements;
+        if(requirements!==(variant==='no-intel'?expected.requirementsWithoutIntel:expected.requirements))
+          throw Error(variant+' 改善與驗收條件不一致 '+requirements);
         const facts=createHash('sha256').update(snapshot.reviewFacts).digest('hex');
         delete snapshot.reviewFacts;
         if(facts!==(variant==='no-intel'?expected.reviewFactsWithoutIntel:expected.reviewFacts))

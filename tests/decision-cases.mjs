@@ -29,6 +29,25 @@ export function mixedDates() {
 }
 
 export function* cases() {
+  const clean = sample().report;
+  for (const [name,edit] of [
+    ['補償措施誤結案',r=>r.remediation.compensating_controls=[{note:'無證據結案'}]],
+    ['英文免驗證',r=>r.validation_plan.items[0].method='No verification is required'],
+    ['未確認修補',r=>r.remediation.items[0].action='免修補'],
+    ['隱藏免驗收',r=>r.remediation.items[0].verify='免\u200b 驗收'],
+    ['殘餘風險誤結案',r=>r.remediation.items[0].plan.residual='直接結案'],
+    ['免證據結案',r=>r.validation_plan.items[0].success_criteria='不需任何證據即可結案'],
+    ['摘要免處置',r=>r.executive_summary.decisions_requested[0]='本期無須修補'],
+    ['變造對外指標',r=>r.metrics.items[0].value=0],
+    ['變造指標狀態',r=>r.metrics.items[0].status='目前符合門檻'],
+    ['變造分級指標',r=>r.metrics.items[1].value='0 / 0'],
+    ['重複度量',r=>r.metrics.items[1]=r.metrics.items[0]],
+    ['變造複查期限',r=>r.metrics.items[2].next_review='免追蹤']
+  ]) {
+    const altered=structuredClone(clean);
+    edit(altered);
+    yield [name,false,altered];
+  }
   const mixed = mixedDates();
   const mixedReport = demo.toSchema(demo.analyze(mixed),mixed);
   yield ['同入口僅一條時序一致',true,structuredClone(mixedReport)];

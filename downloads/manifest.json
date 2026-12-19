@@ -1,45 +1,45 @@
 {
-  "version": "c3fbfbf0c7a76e0680d8c9e65dbe1a7825bfa781fb900bd0e51c627535608752",
+  "version": "955a2f5a87db8ceda11200ee701374a711724ed53962f4549da619168a817ff0",
   "packages": [
     {
       "name": "skills-chatgpt.zip",
-      "bytes": 492973,
-      "sha256": "3d8ec85cb2a3da5182e70fee7d36d36ae438805ca1115e1094dfa6672f85421e"
+      "bytes": 496892,
+      "sha256": "d28b94537704c2f2287d2d896afd545c58727631ae6283e1a0d0c8f705351a01"
     },
     {
       "name": "skills-claude.zip",
-      "bytes": 682489,
-      "sha256": "0314842e75e96eb821c07c6f194ca7638692a17a9617a9a569eda781b5c6c5ad"
+      "bytes": 690327,
+      "sha256": "638b8d40d85274735028ae9355f39a068a7aa3ab9c46e543bd6a379b493c2c95"
     },
     {
       "name": "skills-deepseek.zip",
-      "bytes": 480864,
-      "sha256": "247179f9c2d86059879fecb0372dcae6af1ab5aa984c8995068155e66deb74bd"
+      "bytes": 484783,
+      "sha256": "d7e4b378c3ce075ab9ef316af6ee9934efc576a437de2cf24a8473e01f703b6e"
     },
     {
       "name": "skills-gemini.zip",
-      "bytes": 742775,
-      "sha256": "d7299079b145bf4a1da9dc10352270628d871d8b87fab0a9a895fb4f9c2c6293"
+      "bytes": 750613,
+      "sha256": "f6c6b18e136b2500e3ea6d51706f73b4b1d38a28e032bc3518dda0f5ba5e4783"
     },
     {
       "name": "skills-glm.zip",
-      "bytes": 483565,
-      "sha256": "e413adc408aa370c0805f9157d5ce73a13b8fcb38197e649a246a5bacfb1e4ef"
+      "bytes": 487484,
+      "sha256": "b93873201407c834baf6b5db6c793c584e295291eaf3167c019abf5d7b86e40a"
     },
     {
       "name": "skills-grok.zip",
-      "bytes": 485015,
-      "sha256": "2d62a1cdb0a3b2fc296a9c60a862fe2c6df929998ce991274b94a7f473a5e0c8"
+      "bytes": 488934,
+      "sha256": "d1a5cefadd31a40d9f33d0d8346dad7673210b0167003904c4f605e3d9dc34e3"
     },
     {
       "name": "skills-shared.zip",
-      "bytes": 379587,
-      "sha256": "437cf9fa840152017f53241cf4ff29bd8f54a87e354852dd8a220defa15f9a50"
+      "bytes": 383506,
+      "sha256": "2875e8fd260e1dac4946b4d1927f307eb52d703f6009da77cf44a05b1f208896"
     },
     {
       "name": "skills-all-platforms.zip",
-      "bytes": 1683835,
-      "sha256": "c01dba21d8508450c777b8af77718e3bfc4afbfca7ae4a725b156c84e4b41835"
+      "bytes": 1695592,
+      "sha256": "381c47310a2fb6ded2cbe560c70f036ef0c6e69a707dcffb436eff77f5aa22c8"
     },
     {
       "name": "synthetic-example-data.zip",

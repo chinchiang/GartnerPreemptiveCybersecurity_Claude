@@ -1034,6 +1034,10 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertNotEqual(approved_run(FakeAdapter(["# 合成", json.dumps(result)]))[0], 0)
         self.assertFalse(self.out.exists())
         result["exposure_priorities"]["confidence"] = "低"
+        bad = copy.deepcopy(result)
+        bad["remediation"]["items"][0]["owner"] = "另一單位"
+        self.assertNotEqual(approved_run(FakeAdapter(["# 合成", json.dumps(bad)]))[0], 0)
+        self.assertFalse(self.out.exists())
         adapter = FakeAdapter(["# 合成", json.dumps(result)])
         code, out, err = approved_run(adapter)
         self.assertEqual(code, 0, err)
