@@ -1161,11 +1161,22 @@
   }
 
   // 只對已列假設分級。不同日期或不同連線的欄位不可拼成單筆證據。
-  function routeEvidence(review, paths, day) {
+  function routeEvidence(review, paths, day, summaries) {
     const pairs = new Map();
+    const blocked = new Map();
+    let rejected = 0, gaps = 0;
     for (const r of review.evidence.segments.rows) {
-      if (!['日期齊備','待補日期'].includes(r.reason)) continue;
       const key = JSON.stringify([r.from,r.to]);
+      if (r.reason==='觀測無效、逾九十天或超出時序') rejected++;
+      else if (r.reason!=='期間無效或不適用' && !r.last_observed) gaps++;
+      if (!['日期齊備','待補日期'].includes(r.reason)) {
+        if (r.network==='有紀錄') throw Error('排除紀錄不可支持網路假設');
+        if (['信任類型或同代碼描述矛盾','平行連線識別不足'].includes(r.reason)) {
+          if (blocked.has(key) && blocked.get(key)!==r.reason) throw Error('同向排除原因不一致');
+          blocked.set(key,r.reason);
+        }
+        continue;
+      }
       const state = pairs.get(key) ?? {ids:new Set(), period:false, unseen:false, network:false, identity:false,
         earliest:Infinity, latest:-Infinity, start:-Infinity};
       const period = !r.valid_from || !r.valid_until, unseen = !r.last_observed;
@@ -1184,6 +1195,11 @@
       }
       pairs.set(key,state);
     }
+    for (const key of blocked.keys()) if (pairs.has(key)) throw Error('同向紀錄同時有效與衝突');
+    const conflicts = [...blocked.values()].filter(v=>v==='信任類型或同代碼描述矛盾').length;
+    if (review.evidence.conflicting_pairs!==conflicts || review.evidence.ambiguous_pairs!==blocked.size-conflicts ||
+        review.evidence.observation_gaps!==gaps || review.evidence.rejected_observations!==rejected)
+      throw Error('逐段證據統計不符');
     const grades = [], span_days = [], parallel_steps = [], first_check = [];
     paths.forEach(({node_ids:nodes},i)=>{
       const rows = nodes.map((to,j)=>pairs.get(JSON.stringify([j ? nodes[j-1] : 'internet',to])));
@@ -1204,6 +1220,16 @@
       const partial = steps(r=>r.ids.size>1 && r.network && (r.period || r.unseen));
       grades.push(access.length ? 'access' : missing.length ? (partial.length ? 'partial' : 'incomplete') :
         earliest<start ? 'misaligned' : span ? 'distributed' : 'same_day');
+      const identity = rows.some(r=>r.identity);
+      const basis = identity ? '身分信任不能證明網路可達，請另核對權限及路由' :
+        access.length ? '含非網路關係，須另查存取條件' :
+        missing.length ? '觀測或期間不足，請更新連線紀錄' :
+        earliest<start ? '觀測早於共同有效期，須補查同一期間的紀錄' : '近期網路紀錄支持假設，仍須核對現況';
+      const period = check.missing_period.length ? '期間不全，待補證' :
+        identity ? '期間齊備，待核對權限' : '期間齊備，待核對可達性';
+      if (summaries) summaries.push({basis,period});
+      else if (review.evidence.path_basis[i]!==basis ||
+        ('period_review' in paths[i] && paths[i].period_review!==period)) throw Error('路徑複核說明不符');
       span_days.push(span);
       parallel_steps.push(parallel);
       first_check.push(access[0] ?? missing[0] ?? rows.findIndex(r=>r.earliest===earliest)+1);
@@ -1304,15 +1330,9 @@
       return check;
     });
     const sequences = R.hypotheses.map(h=>({id:h.id,node_ids:h.nodes}));
-    const support = routeEvidence({evidence,path_checks},sequences,data.scope.analysis_date);
-    evidence.path_basis = R.hypotheses.map((h, i) => {
-      const check = path_checks[i];
-      if (h.edges.some(e => e.trust === 'identity')) return '身分信任不能證明網路可達，請另核對權限及路由';
-      if (check.non_network.length) return '含非網路關係，須另查存取條件';
-      if (check.missing_period.length || check.missing_observation.length) return '觀測或期間不足，請更新連線紀錄';
-      if (support.grades[i]==='misaligned') return '觀測早於共同有效期，須補查同一期間的紀錄';
-      return '近期網路紀錄支持假設，仍須核對現況';
-    });
+    const summaries = [];
+    const support = routeEvidence({evidence,path_checks},sequences,data.scope.analysis_date,summaries);
+    evidence.path_basis = summaries.map(s=>s.basis);
     // 只判斷清冊是否支持至少一條網路假設。未找到也不能推論現場已阻斷。
     const supportedEntries = new Set(R.hypotheses.filter((_,i)=>
       ['same_day','distributed'].includes(support.grades[i])).map(h=>h.entry));
@@ -1320,11 +1340,7 @@
       (!current.length || R.search.depth_cuts || R.hypotheses.length || R.edgeReview.conflict || R.edgeReview.unsupported ||
         evidence.rejected_observations || evidence.observation_gaps || undated || inventory.hidden.length ||
         !R.rows.topology.crown_jewels.length) ? 'unknown' : 'not_found';
-    const grades = R.hypotheses.map(h => {
-      if (h.edges.some(e => !dated.get(JSON.stringify([e.from, e.to])))) return '期間不全，待補證';
-      if (h.edges.some(e => e.trust === 'identity')) return '期間齊備，待核對權限';
-      return '期間齊備，待核對可達性';
-    });
+    const grades = summaries.map(s=>s.period);
     // 各情境只改變一項假設。保留未跨級或未換順位的分數，避免低估變動範圍。
     const bounds = new Map(R.findings.map(f => [f.finding_id, {
       low: Math.min(f.score, f.sensitivity.strongest_only.score),

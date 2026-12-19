@@ -480,11 +480,13 @@
         .map(note => '第 ' + (i+1) + ' 段 ' + note))].join('。');
   }
 
-  function pathScopeNotes({max_hops,search,recorded,routes,points}) {
+  function pathScopeNotes({max_hops,search,recorded,routes,points,support}) {
+    const conflicts = support.grades.filter(g=>g==='misaligned').length;
     const scope = search
       ? `最多 ${max_hops} 跳，走訪 ${search.visits}/${search.visit_limit} 次，列出 ${routes.length}/${search.path_limit} 條假設。因跳數限制停止延伸 ${search.depth_cuts} 次，次數不等於漏列條數。`
       : '缺少走訪統計，無法確認涵蓋範圍。';
     return [scope, `全段有近期網路紀錄 ${recorded} 條。仍須逐段核對路由、身分授權與控制實效，未列出不代表已阻斷。共用節點的條數不可相加。`,
+      ...(conflicts ? [`其中 ${conflicts} 條觀測早於共同有效期，僅 ${recorded-conflicts} 條符合網路紀錄與時序條件。時序不符者須補證。`] : []),
       ...points.map(({asset_id,paths,recorded,coverage,gaps})=>{
         const state = coverage ? `回報有效 ${coverage.verified||0}、已部署 ${coverage.deployed||0}、部分 ${coverage.partial||0}、失效 ${coverage.failed||0}、待查 ${coverage.unknown||0}、缺口 ${gaps}` : '缺少控制評分資料';
         const id = /^[a-zA-Z0-9-]+$/.test(asset_id) ? asset_id : '請依序對照完整 JSON';

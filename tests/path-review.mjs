@@ -288,7 +288,35 @@ for (const left of windows) for (const middle of windows) for (const right of wi
 assert.equal(calendar.length,64);
 console.log(JSON.stringify({calendar:calendar.length,coherent,misaligned:calendar.length-coherent}));
 
-const batches = [...calendar,[mixed], ...timeline.map(([edges])=>[edges]),...cases.map(([,edges]) => [[entry,...edges]]),
+// 一筆過期觀測只影響該筆。衝突以同向節點對計數，重複輸入不得增加假設或候選入口。
+const limit = {...one,last_observed:'2026-06-10'};
+const beyond = {...two,...stale};
+const mismatch = {...two,connection_id:'a'};
+const boundaries = [
+  [[start,limit,beyond], ['distributed'],1,0,0],
+  [[start,limit,limit,beyond,beyond], ['distributed'],2,0,0],
+  [[recentStart,limit,beyond,via,end], ['misaligned','same_day'],1,0,0],
+  [[start,one,mismatch,mismatch,beyond], [],1,1,0],
+  [[start,a,b,b,beyond,via,end], ['same_day'],1,0,1],
+  [[start,one,{...two,last_observed:'2026-09-09'}], ['same_day'],1,0,0],
+  [[start,beyond,beyond], [],2,0,0],
+  [[start,one,{...two,...expired},mismatch], [],0,1,0],
+];
+const permutations = [];
+for (const [list, grades, rejected, conflicts, ambiguous] of boundaries) {
+  for (const edges of [list,[...list].reverse()]) {
+    const {data}=prepare(scenarios[0]);
+    data.topology={crown_jewels:['A06'],edges};
+    const report=demo.toSchema(demo.analyze(data),data);
+    const {evidence:e,path_assurance:d}=report.data_quality.decision_review;
+    assert.deepEqual(d.support.grades.slice().sort(),grades);
+    assert.deepEqual([e.rejected_observations,e.conflicting_pairs,e.ambiguous_pairs],[rejected,conflicts,ambiguous]);
+    assert.deepEqual(e.segments.supported_entries,grades.length ? ['A01'] : []);
+    assert.equal(report.executive_summary.evidence_review.paths_to_check,grades.includes('misaligned') ? 1 : 0);
+    permutations.push([edges]);
+  }
+}
+const batches = [...permutations,...calendar,[mixed], ...timeline.map(([edges])=>[edges]),...cases.map(([,edges]) => [[entry,...edges]]),
   ...additional.map(([,edges]) => [edges]), ...pairs,...extra];
 const inputs = [], expectedReviews = [];
 for (const [edges, expectedEntries, reason, expected] of batches) {
@@ -324,7 +352,8 @@ for (const [edges, expectedEntries, reason, expected] of batches) {
     assert.deepEqual(demo.toSchema(demo.analyze(reverse), reverse).data_quality.decision_review.evidence.segments, segments);
   }
   inputs.push([data,report.attack_path_hypotheses.items.map(({id,node_ids})=>({id,node_ids}))]);
-  expectedReviews.push([demo.decisionCounts(review),segments, review.rank_review, review.evidence.network_basis, {...detail,search:null}]);
+  expectedReviews.push([demo.decisionCounts(review),segments, review.rank_review, review.evidence.network_basis, {...detail,search:null},
+    review.evidence.path_basis,report.attack_path_hypotheses.items.map(p=>p.period_review)]);
 }
 const python = `
 import sys,json
@@ -338,6 +367,7 @@ for data,paths in json.load(sys.stdin):
     aw._attach_review(report,data)
     review=report["data_quality"]["decision_review"]
     out.append([report["executive_summary"]["evidence_review"],review["evidence"]["segments"],review["rank_review"],review["evidence"]["network_basis"],review["path_assurance"]])
+    out[-1].extend([review["evidence"]["path_basis"],[p["period_review"] for p in paths]])
     local = aw._review_basis(data, data)
     assert "segments" not in local[0]["evidence"]
     projected = dict(data, _projected=True, _local_review=local)

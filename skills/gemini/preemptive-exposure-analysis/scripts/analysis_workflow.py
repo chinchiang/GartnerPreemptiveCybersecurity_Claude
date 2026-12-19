@@ -2227,6 +2227,12 @@ def _consistent_decision(report):
                                 report["exposure_priorities"]["items"], details["search"], report["meta"]["analysis_date"]))):
             return False
         grades = details["support"]["grades"]
+        basis = review["evidence"]["path_basis"]
+        if (not isinstance(basis, list) or len(basis) != len(grades)
+                or any(not p.get("period_review") for p in report["attack_path_hypotheses"]["items"])):
+            return False
+        if not grades and review["evidence"]["network_basis"] not in ("unknown", "not_found"):
+            return False
         if details["search"] is not None:
             entries = {p["node_ids"][0] for p,g in zip(report["attack_path_hypotheses"]["items"], grades, strict=True)
                        if g in ("same_day", "distributed")}
@@ -2528,6 +2534,9 @@ def local_markdown(report, summary, review):
         notes.append(f"- 全段有近期網路紀錄 {detail['recorded']} 條。仍須逐段核對路由、身分授權與控制實效。"
                      "本機模型沒有走訪統計，未列出不代表已阻斷。共用節點的條數不可相加。")
         support = detail["support"]
+        conflicts = support["grades"].count("misaligned")
+        if conflicts:
+            notes.append(f"- 其中 {conflicts} 條觀測早於共同有效期，僅 {detail['recorded']-conflicts} 條符合網路紀錄與時序條件。時序不符者須補證。")
         labels = dict(access="另查存取條件", incomplete="日期不足", partial="平行紀錄不全",
                       misaligned="觀測早於共同有效期", distributed="跨日觀測", same_day="同日觀測")
         for i, grade in enumerate(support["grades"]):
@@ -2632,13 +2641,38 @@ def _segment_review(records, day, assets, targets, conflicts):
         r, ensure_ascii=False, separators=(",", ":")).encode("utf-16-be")))
 
 
+def _route_notes(check, identity, misaligned):
+    period = ("期間不全，待補證" if check["missing_period"] else
+              "期間齊備，待核對權限" if identity else "期間齊備，待核對可達性")
+    if identity:
+        return "身分信任不能證明網路可達，請另核對權限及路由", period
+    if check["non_network"]:
+        return "含非網路關係，須另查存取條件", period
+    if check["missing_period"] or check["missing_observation"]:
+        return "觀測或期間不足，請更新連線紀錄", period
+    if misaligned:
+        return "觀測早於共同有效期，須補查同一期間的紀錄", period
+    return "近期網路紀錄支持假設，仍須核對現況", period
+
+
 def _route_evidence(review, paths, day):
     """依同向段次彙整期間，不將不同來源拼接成完整紀錄。"""
     pairs = {}
+    blocked = {}
+    rejected = gaps = 0
     for row in review["evidence"]["segments"]["rows"]:
-        if row["reason"] not in ("日期齊備", "待補日期"):
-            continue
         key = row["from"], row["to"]
+        if row["reason"] == "觀測無效、逾九十天或超出時序":
+            rejected += 1
+        elif row["reason"] != "期間無效或不適用" and not row["last_observed"]:
+            gaps += 1
+        if row["reason"] not in ("日期齊備", "待補日期"):
+            if row["network"] == "有紀錄":
+                raise ValueError("排除紀錄不可支持網路假設")
+            if row["reason"] in ("信任類型或同代碼描述矛盾", "平行連線識別不足"):
+                if blocked.setdefault(key, row["reason"]) != row["reason"]:
+                    raise ValueError("同向排除原因不一致")
+            continue
         state = pairs.setdefault(key, dict(ids=set(), period=False, unseen=False, network=False, identity=False,
                                            earliest=date.max, latest=date.min, start=date.min))
         period = not row["valid_from"] or not row["valid_until"]
@@ -2659,6 +2693,13 @@ def _route_evidence(review, paths, day):
             observed = date.fromisoformat(row["last_observed"])
             state["earliest"] = min(state["earliest"], observed)
             state["latest"] = max(state["latest"], observed)
+    if blocked.keys() & pairs.keys():
+        raise ValueError("同向紀錄同時有效與衝突")
+    conflicts = sum(reason == "信任類型或同代碼描述矛盾" for reason in blocked.values())
+    counts = dict(conflicting_pairs=conflicts, ambiguous_pairs=len(blocked)-conflicts,
+                  observation_gaps=gaps, rejected_observations=rejected)
+    if not _matches({k: review["evidence"][k] for k in counts}, counts):
+        raise ValueError("逐段證據統計不符")
     grades, spans, parallel, first = [], [], [], []
     for path, check in zip(paths, review["path_checks"], strict=True):
         nodes = path["node_ids"]
@@ -2683,6 +2724,10 @@ def _route_evidence(review, paths, day):
             grade = "partial" if partial else "incomplete"
         else:
             grade = "misaligned" if earliest < start else "distributed" if span else "same_day"
+        note, period = _route_notes(check, any(r["identity"] for r in rows), grade == "misaligned")
+        if (review["evidence"]["path_basis"][len(grades)] != note or
+                path.get("period_review", period) != period):
+            raise ValueError("路徑複核說明不符")
         grades.append(grade)
         spans.append(span)
         first.append((access or missing or [next(j for j, r in enumerate(rows, 1) if r["earliest"] == earliest)])[0])
@@ -3031,25 +3076,17 @@ def _attach_review(data, bundle):
                      non_network=[i for i, p in enumerate(links, 1)
                                   if p[1] != "network" and not (i == 1 and p[1] == "exposed")])
         quality["path_checks"].append(check)
-        if identity:
-            basis.append("身分信任不能證明網路可達，請另核對權限及路由")
-        elif check["non_network"]:
-            basis.append("含非網路關係，須另查存取條件")
-        elif not links or check["missing_period"] or check["missing_observation"]:
-            basis.append("觀測或期間不足，請更新連線紀錄")
-        elif max(p[3] for p in links) > min(p[4] for p in links):
-            if "segments" not in quality["evidence"]:
-                # 投影不保留逐段日期與代碼，只保留須補查的判定。
-                check["misaligned"] = True
-            basis.append("觀測早於共同有效期，須補查同一期間的紀錄")
-        else:
-            basis.append("近期網路紀錄支持假設，仍須核對現況")
+        complete = bool(links) and not any(check.values())
+        misaligned = complete and max(p[3] for p in links) > min(p[4] for p in links)
+        if misaligned and "segments" not in quality["evidence"]:
+            check["misaligned"] = True
+        note, period = _route_notes(check, identity, misaligned)
+        basis.append(note if links else "觀測或期間不足，請更新連線紀錄")
+        if complete and not misaligned:
             quality["evidence"]["network_basis"] = "candidate"
-        if quality["evidence"]["network_basis"] == "not_found":
+        elif quality["evidence"]["network_basis"] == "not_found":
             quality["evidence"]["network_basis"] = "unknown"
-        path["period_review"] = ("期間不全，待補證" if not links or not all(p[0] for p in links)
-                                 else "期間齊備，待核對權限" if identity
-                                 else "期間齊備，待核對可達性")
+        path["period_review"] = period if links else "期間不全，待補證"
     if "segments" in quality["evidence"]:
         data.setdefault("meta", {})["path_version"] = 1
         quality["path_assurance"] = _path_assurance(quality, listed, findings, day=bundle["scope"]["analysis_date"])

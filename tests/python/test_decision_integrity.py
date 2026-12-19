@@ -28,6 +28,13 @@ class DecisionIntegrity(unittest.TestCase):
                 verdict = periods.workflow.output_verdict(report, periods.SCHEMA)
                 self.assertEqual(verdict, expected)
                 self.assertEqual(verdict is None, valid)
+                if name == "同入口僅一條時序一致":
+                    review = report["data_quality"]["decision_review"]
+                    summary = report["executive_summary"]
+                    self.assertEqual(summary["evidence_review"]["paths_to_check"], 1)
+                    markdown = periods.workflow.local_markdown("", summary, review)
+                    self.assertIn("全段有近期網路紀錄 2 條", markdown)
+                    self.assertIn("其中 1 條觀測早於共同有效期，僅 1 條符合網路紀錄與時序條件", markdown)
                 # 0% 是有效的空報告，但不能做跨期比較。
                 if valid and not name.startswith("0%"):
                     periods.snapshot(report)
