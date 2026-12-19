@@ -106,26 +106,36 @@
   const detectionOnly = c => c.mode === 'detect_only' || /僅偵測|未啟用阻擋|detect[-_ ]only/i.test(c.notes);
 
   // 每個控制代碼只計一次。缺口優先，同碼異名或部署資訊不一致時不採計減分。
-  function controlEffects(controls, id) {
+  function controlEffects(controls, id, day) {
     const groups = new Map();
     for (const c of controls) {
       const name = typeof c.name === 'string' ? c.name.trim() : '';
       if (!name) continue;
       const key = typeof c.control_id === 'string' && c.control_id.trim() ? 'id:' + c.control_id.trim() : 'name:' + name;
-      const group = groups.get(key) || { name, covered: false, gap: false, eligible: true };
-      group.covered ||= Array.isArray(c.coverage_assets) && c.coverage_assets.includes(id);
+      const group = groups.get(key) || { name, covered: false, gap: false, eligible: true, states:new Set() };
+      if (Array.isArray(c.coverage_assets) && c.coverage_assets.includes(id)) {
+        group.covered = true;
+        let state = Object.hasOwn(c,'effectiveness') ? c.effectiveness : 'deployed';
+        if (!['deployed','verified','partial','failed'].includes(state) ||
+            (state === 'verified' && (c.mode !== 'preventive' ||
+             !recentObservation({last_observed:c.assessed_on},day)))) state = 'unknown';
+        group.states.add(state);
+      }
       group.gap ||= Array.isArray(c.gaps) && c.gaps.includes(id);
       group.eligible &&= name === group.name && ['basic', 'partial', 'managed', 'optimized'].includes(c.maturity) &&
         (c.mode === undefined || c.mode === 'preventive') && !detectionOnly(c);
       groups.set(key, group);
     }
-    const credit = [], gaps = [], conflicts = [];
+    const credit = [], gaps = [], conflicts = [], basis = {};
     for (const g of groups.values()) {
       if (g.gap) gaps.push(g.name);
       if (g.covered && g.gap) conflicts.push(g.name);
-      if (g.covered && !g.gap && g.eligible) credit.push(g.name);
+      if (!g.covered) continue;
+      const state = g.gap || !g.eligible || g.states.size !== 1 ? 'unknown' : [...g.states][0];
+      basis[state] = (basis[state] || 0) + 1;
+      if (state === 'verified' || state === 'deployed') credit.push(g.name);
     }
-    return { credit, gaps, conflicts };
+    return { credit, gaps, conflicts, basis };
   }
 
   function inventoryView(assets, percent) {
@@ -252,7 +262,7 @@
       // 3. 身分弱點（MFA 未啟用／部分啟用，或超過 RULES.identityIssue.staleLoginDays 天未登入）
       if (!effects.has(v.asset_id)) effects.set(v.asset_id, {
         idIss: identityIssues(v.asset_id), mc: misconfigs(v.asset_id),
-        controls: controlEffects(P.inputs.controls ? controlRows : [], v.asset_id)
+        controls: controlEffects(P.inputs.controls ? controlRows : [], v.asset_id, data.scope.analysis_date)
       });
       const { idIss, mc, controls } = effects.get(v.asset_id);
       const identity = Math.min(L.identity.cap, idIss.length) * P.weights.identity;
@@ -295,6 +305,7 @@
       if (audit) {
         // 保留原加總順序及完整精度，僅在本機完整報告附上數值與固定分類。
         f.calculation = {
+          control_basis:controls.basis,
           inputs: { criticality:Number(a.business_criticality), exposed, easm:Boolean(hasIssues),
             exploit:v.exploit_public === true, ...(direct ? { epss, kev } : { cvss:Number(v.cvss_base) }),
             identities:idIss.length, configs:mc.length, controls:ctl.length, gaps:gaps.length,
@@ -962,6 +973,31 @@
     return { source:'topology.json', rows:rows.sort((a,b) => compareId(JSON.stringify(a), JSON.stringify(b))) };
   }
 
+  // 由未捨入的加權明細重算，兩種保守假設方向相反，不得把分差直接相加。
+  function stabilityReview(audit, thresholds) {
+    const controls = RULES.likelihood.controls;
+    const sum = obj => Object.values(obj).reduce((a,b)=>a+b,0);
+    const results = audit.rows.map(row => {
+      const parts = row.likelihood, states = row.control_basis;
+      const signals = ['exploit','epss','kev','cvss','intel'].map(k=>parts[k] ?? 0);
+      const excess = sum(signals) - Math.max(...signals);
+      const discount = Math.min(controls.cap,(states.verified || 0)*controls.perItem)*audit.weights.control;
+      const raw = sum(parts), impact = clamp(sum(row.impact),0,10);
+      const score = x => round1(clamp(x,0,10)*impact);
+      const baseline = score(raw);
+      const adjusted = raw - parts.credit - discount;
+      const combined = score(adjusted - excess);
+      return { signals:signals.filter(v=>v>0).length, overlap:round1(excess),
+        verified_only:score(adjusted), combined, priority:tier(combined,thresholds),
+        capped:raw>=10, near:thresholds.some(t=>Math.abs(t-baseline)<=1) };
+    });
+    const ranks = new Map();
+    results.map(r=>r.combined).sort((a,b)=>b-a).forEach((n,i)=>{
+      if (!ranks.has(n)) ranks.set(n,i+1);
+    });
+    return results.map(r=>({...r,rank:ranks.get(r.combined)}));
+  }
+
   function decisionReview(R, data, inventory) {
     const visible = new Set(inventory.visible.map(a => a.asset_id));
     const enabled = R.params.inputs;
@@ -1086,6 +1122,8 @@
       return { finding_id:f.finding_id, ...f.calculation, rank, solo_rank:solo, adjusted_rank:adjusted,
         tied:ties.get(f.score), adjusted_tied:adjustedTies.get(next), drivers, cause };
     }) };
+    const stability = stabilityReview(quality.score_audit, R.thresholds);
+    quality.score_audit.rows.forEach((row,i)=>{ row.stability = stability[i]; });
     evidence.without_entry.forEach(include);
     quality.path_checks = path_checks;
     quality.calibration = R.findings.map(f => {
@@ -1443,7 +1481,7 @@
     return [...risks];
   }
 
-  const api = { decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

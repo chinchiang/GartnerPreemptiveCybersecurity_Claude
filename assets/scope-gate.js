@@ -318,7 +318,10 @@
         const mixed = [c.coverage_assets, c.gaps].some(ids => Array.isArray(ids) && ids.some(id => !inScope(id)));
         if (limited || mixed) {
           const detect = /僅偵測|未啟用阻擋|detect[-_ ]only/i.test(c.notes);
-          c = keep(c, ['control_id', 'name', 'maturity', 'mode']);
+          c = keep(c, ['control_id', 'name', 'maturity', 'mode', 'effectiveness', 'assessed_on']);
+          if ('effectiveness' in c && !['deployed','verified','partial','failed','unknown'].includes(c.effectiveness))
+            c.effectiveness = 'unknown';
+          if (typeof c.assessed_on !== 'string' || !isFullDate(c.assessed_on)) delete c.assessed_on;
           if (detect) c.mode = 'detect_only';
         }
         return [{ ...c, coverage_assets, gaps }];

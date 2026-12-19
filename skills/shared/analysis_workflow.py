@@ -787,7 +787,11 @@ def scoped_files(inputs: Inputs) -> list:
                 mixed = any(not in_scope(k) for ids in (coverage, gaps) if isinstance(ids, list) for k in ids)
                 if limited or mixed:
                     detect = re.search("僅偵測|未啟用阻擋|detect[-_ ]only", str(row.get("notes")), re.I)
-                    row = {k: v for k, v in row.items() if k in ("control_id", "name", "maturity", "mode")}
+                    row = {k: v for k, v in row.items() if k in ("control_id", "name", "maturity", "mode", "effectiveness", "assessed_on")}
+                    if "effectiveness" in row and row["effectiveness"] not in ("deployed", "verified", "partial", "failed", "unknown"):
+                        row["effectiveness"] = "unknown"
+                    if not isinstance(row.get("assessed_on"), str) or not _is_full_date(row["assessed_on"]):
+                        row.pop("assessed_on", None)
                     if detect:
                         row["mode"] = "detect_only"
                 row["coverage_assets"] = refs(coverage)
@@ -1990,6 +1994,17 @@ def _consistent_decision(report):
 
     items = {r["finding_id"]: r for r in rows}
     audit = review["score_audit"]["rows"]
+    if any("stability" in r or "control_basis" in r for r in audit):
+        th = report["exposure_priorities"]["thresholds"]
+        controls = load_scoring_rules()["likelihood"]["controls"]
+        trials = _stability_review(review["score_audit"], [th["P1"], th["P2"], th["P3"]], controls)
+        for a, trial in zip(audit, trials):
+            b = a["control_basis"]
+            if (not b.keys() <= {"deployed", "verified", "partial", "failed", "unknown"}
+                    or any(type(v) is not int or not 1 <= v <= 9007199254740991 for v in b.values())
+                    or not _matches(a["inputs"]["controls"], b.get("verified", 0)+b.get("deployed", 0))
+                    or not _matches(a["stability"], trial)):
+                return False
     if len(audit) != len(rows) or len(review["path_checks"]) != len(paths):
         return False
     for i, (r, a) in enumerate(zip(rows, audit)):
@@ -2177,6 +2192,14 @@ def local_markdown(report, summary, review):
                      f"影響為業務與資料加權 {impact['base']:.12g}{fallback} ＋ 關鍵資產 {impact['crown']:.12g} "
                      f"＋ 入口 {impact['entry']:.12g}。距門檻 {interval['margin']} 分，試算 {interval['low']} 至 "
                      f"{interval['high']} 分，跨級因素為{'、'.join(row['drivers']) or '無'}。")
+        t, b = row["stability"], row["control_basis"]
+        notes.append(f"  - 正加分訊號 {t['signals']} 項，僅留最強訊號時截斷前減少 {t['overlap']:g} 點。"
+                     f"控制部署 {b.get('deployed',0)}、近期回報有效 {b.get('verified',0)}、部分有效 {b.get('partial',0)}、"
+                     f"失效 {b.get('failed',0)}、不明或不適用 {b.get('unknown',0)}。"
+                     f"僅折抵近期回報有效的控制為 {t['verified_only']:g} 分，再只留最強訊號為 "
+                     f"{t['combined']:g} 分（{t['priority']}），第 {row['rank']} → {t['rank']} 名。"
+                     + ("可能性達上限。" if t["capped"] else "") + ("距門檻不超過 1 分。" if t["near"] else "")
+                     + "試算不變更基準，須另查控制證據。")
     brief = (f"僅保留證據齊備的網路入口加分後，{counts['priority_changes']} 項可能跨級。"
              f"{counts['paths_to_check']} 條假設待補證。請核對 JSON 的 rank_review 及 path_checks，原始分級不變。")
     if moved:
@@ -2214,6 +2237,34 @@ def _segment_review(records, day, assets, targets, conflicts):
                      "permission": "待核對授權範圍"})
     return dict(source="topology.json", rows=sorted(rows, key=lambda r: json.dumps(
         r, ensure_ascii=False, separators=(",", ":")).encode("utf-16-be")))
+
+
+def _stability_review(audit, thresholds, controls):
+    """使用全部項目重排名次。同分並列，不以代碼破同分。"""
+    results = []
+    for row in audit["rows"]:
+        terms = row["likelihood"]
+        signals = [terms.get(k, 0) for k in ("exploit", "epss", "kev", "cvss", "intel")]
+        excess = sum(signals) - max(signals)
+        tested = row["control_basis"].get("verified", 0)
+        discount = min(controls["cap"], tested * controls["perItem"]) * audit["weights"]["control"]
+        raw = sum(terms.values())
+        impact = min(10, max(0, sum(row["impact"].values())))
+
+        def score(n):
+            return round1(min(10, max(0, n))*impact)
+
+        baseline = score(raw)
+        adjusted = raw - terms["credit"] - discount
+        combined = score(adjusted - excess)
+        priority = next((f"P{i}" for i, t in enumerate(thresholds, 1) if combined >= t), "P4")
+        results.append(dict(signals=sum(v > 0 for v in signals), overlap=round1(excess),
+                            verified_only=score(adjusted), combined=combined, priority=priority,
+                            capped=raw >= 10, near=any(abs(baseline-t) <= 1 for t in thresholds)))
+    ranks = {}
+    for i, value in enumerate(sorted((r["combined"] for r in results), reverse=True), 1):
+        ranks.setdefault(value, i)
+    return [dict(r, rank=ranks[r["combined"]]) for r in results]
 
 
 def _review_basis(source, projected=None, risk_appetite="balanced"):
@@ -2371,6 +2422,10 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
     quality["calibration"] = calibration
     quality["rank_review"] = rank_review
     quality["score_audit"] = dict(weights=rules["weights"], rows=audit)
+    stability = _stability_review(quality["score_audit"], rules["thresholds"][risk_appetite],
+                                  rules["likelihood"]["controls"])
+    for row, trial in zip(audit, stability):
+        row["stability"] = trial
     return quality, periods, changes
 
 
@@ -2659,7 +2714,7 @@ def reachable_entries(edges: list, crown_jewels: list, max_hops: int) -> set:
     return {e.get("to") for e in edges if e.get("from") == "internet" and e.get("to") in reached}
 
 
-def control_effects(controls, asset):
+def control_effects(controls, asset, day=None):
     """與示範引擎 controlEffects 同步，按代碼去重，涵蓋與缺口衝突時只計缺口。"""
     groups = {}
     for c in controls:
@@ -2668,15 +2723,31 @@ def control_effects(controls, asset):
             continue
         code = c["control_id"].strip() if isinstance(c.get("control_id"), str) else ""
         g = groups.setdefault(("id", code) if code else ("name", name),
-                              dict(name=name, covered=False, gap=False, eligible=True))
-        g["covered"] |= isinstance(c.get("coverage_assets"), list) and asset in c["coverage_assets"]
+                              dict(name=name, covered=False, gap=False, eligible=True, states=set()))
+        if isinstance(c.get("coverage_assets"), list) and asset in c["coverage_assets"]:
+            g["covered"] = True
+            state = c.get("effectiveness", "deployed")
+            if (state not in ("deployed", "verified", "partial", "failed") or
+                    (state == "verified" and (c.get("mode") != "preventive" or
+                     not _recent_observation({"last_observed": c.get("assessed_on")}, day)))):
+                state = "unknown"
+            g["states"].add(state)
         g["gap"] |= isinstance(c.get("gaps"), list) and asset in c["gaps"]
         g["eligible"] &= (name == g["name"] and c.get("maturity") in ("basic", "partial", "managed", "optimized")
                           and c.get("mode", "preventive") == "preventive"
                           and not re.search("僅偵測|未啟用阻擋|detect[-_ ]only", str(c.get("notes")), re.I))
-    return ([g["name"] for g in groups.values() if g["covered"] and not g["gap"] and g["eligible"]],
+    basis, credited = Counter(), []
+    for g in groups.values():
+        if not g["covered"]:
+            continue
+        state = (next(iter(g["states"])) if not g["gap"] and g["eligible"] and len(g["states"]) == 1
+                 else "unknown")
+        basis[state] += 1
+        if state in ("verified", "deployed"):
+            credited.append(g["name"])
+    return (credited,
             [g["name"] for g in groups.values() if g["gap"]],
-            [g["name"] for g in groups.values() if g["covered"] and g["gap"]])
+            [g["name"] for g in groups.values() if g["covered"] and g["gap"]], dict(basis))
 
 
 def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = None, risk_appetite: str = "balanced", inventory=100) -> list:
@@ -2785,8 +2856,8 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
         asset_id = v["asset_id"]
         if asset_id not in effects:
             effects[asset_id] = (identity_issues(asset_id), misconfigs(asset_id),
-                                 control_effects(controls if on["controls"] else [], asset_id))
-        ids, mc, (ctl, gaps, conflicts) = effects[asset_id]
+                                 control_effects(controls if on["controls"] else [], asset_id, data.get("scope", {}).get("analysis_date")))
+        ids, mc, (ctl, gaps, conflicts, control_basis) = effects[asset_id]
         identity = min(L["identity"]["cap"], len(ids)) * W["identity"]
         config = min(L["misconfig"]["cap"], len(mc) * L["misconfig"]["perItem"]) * W["control"]
         gap = min(L["gaps"]["cap"], len(gaps) * L["gaps"]["perItem"]) * W["control"]
@@ -2852,6 +2923,7 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
         if audit:
             signal = dict(epss=signals[1], kev=signals[2]) if has_signals else dict(cvss=signals[1])
             findings[-1]["calculation"] = dict(
+                control_basis=control_basis,
                 inputs=dict(criticality=_js_num(a.get("business_criticality", _UNDEFINED)),
                             exposed=a.get("internet_exposed") is True, easm=bool(issues and _is_string_list(issues)),
                             exploit=v.get("exploit_public") is True, identities=len(ids), configs=len(mc),

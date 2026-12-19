@@ -26,6 +26,10 @@ export function* cases() {
   yield ['缺工時',true,budget([4,null,1]).report];
   const r=sample();
   const old=structuredClone(r.report);
+  for (const row of old.data_quality.decision_review.score_audit.rows) {
+    delete row.control_basis;
+    delete row.stability;
+  }
   delete old.meta.decision_version;
   delete old.executive_summary.decision.version;
   delete old.data_quality.traceability.version;
@@ -48,6 +52,8 @@ export function* cases() {
     統計: x=>x.executive_summary.verified_counts.P1=0,
     順序: x=>x.exposure_priorities.items.reverse(),
     訊號: x=>x.data_quality.decision_review.score_audit.rows[0].inputs.kev=false,
+    聯合順位: x=>x.data_quality.decision_review.score_audit.rows[0].stability.rank=99,
+    折抵來源: x=>x.data_quality.decision_review.score_audit.rows[0].control_basis.verified=1,
     加總: x=>x.data_quality.decision_review.score_audit.rows[1].likelihood.exposure=7,
     版本: x=>x.meta.decision_version=3,
     缺欄: x=>{delete x.executive_summary.decision; delete x.data_quality.traceability;},

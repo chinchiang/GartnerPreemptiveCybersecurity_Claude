@@ -44,6 +44,8 @@
               "weights":{"type":"object"},
               "rows":{"type":"array","items":{"type":"object","required":["finding_id","inputs","likelihood","impact","rank"],"properties":{
                 "finding_id":{"type":"string","minLength":1},"rank":{"type":"integer","minimum":1},
+                "control_basis":{"type":"object","description":"依涵蓋的控制代碼去重，各狀態只列非零筆數。"},
+                "stability":{"type":"object","required":["signals","overlap","verified_only","combined","priority","capped","near","rank"],"description":"僅折抵近期回報有效的控制，再只留最高訊號的聯合試算及全體並列順位。"},
                 "inputs":{"type":"object","properties":{"kev":{"type":"boolean"},"exposed":{"type":"boolean"}}},
                 "likelihood":{"type":"object"},"impact":{"type":"object"}
               }}}

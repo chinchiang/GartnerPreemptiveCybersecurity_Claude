@@ -160,3 +160,7 @@ path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or
 先依授權範圍篩選，再依本機模擬設定計算可見資產。0 至 100 的整數百分比乘以授權清冊筆數，四捨五入後在未滿 100% 時依資產代碼的 UTF-16 碼元升冪取前幾筆。此為固定子集，不能代表隨機抽樣或實際風險分布。低於 80% 的發現標示低齊備程度。未滿 95% 時模擬清冊指標未達門檻。實際完整度需要另有可核對的獨立清冊，正式模式沒有該基準時保持未知。
 
 六平臺共用 output-schema.json。提示詞只提供模型要填的規格，本機在核對後加上 data_quality.inventory_basis、必要時的 scope_counts、executive_summary.verified_counts 及各項指標 status。舊版可省略這些欄位。有提供時須符合欄位型別、必填子欄位及本機重算結果。
+
+### 控制成效與排序複核
+
+依 scoring-rules.md 的控制成效規則處理 effectiveness 及 assessed_on。以本機預先計算的分數表為準。模型不自行填 control_basis 與 stability。說明對外曝露、利用與情資訊號可能相關，控制部署和近期成效回報須分開。順位變化不表示實際曝險已改變。

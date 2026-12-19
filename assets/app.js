@@ -435,13 +435,20 @@
     const show = n => Number(n.toPrecision(12));
     const terms = Object.entries(row.likelihood).map(([key, n]) => names[key] + ' ' + show(n));
     const w = audit.weights;
+    const t = row.stability, b = row.control_basis;
+    const flags = [t.capped && '可能性達上限',t.near && '距分級門檻不超過 1 分',
+      row.tied > 1 && '同分並列', row.rank !== t.rank && '聯合試算順位改變'].filter(Boolean);
     return [
       `原順位 ${row.rank}，只調整本筆為第 ${row.solo_rank} 名，全部調整為第 ${row.adjusted_rank} 名。同分筆數（含本筆）${row.tied} → ${row.adjusted_tied}。入口證據試算結果為${row.cause}`,
       '跨級因素（各自試算）為' + (row.drivers.join('、') || '無') + '。試算範圍不代表統計信賴區間',
       `權重依序為曝露 ${w.exposure}、利用 ${w.exploit}、身分 ${w.identity}、控制 ${w.control}、情資 ${w.intel}、影響 ${w.impact}`,
       '可能性各項加權後相加，' + terms.join('、'),
       `影響為（業務 ${show(row.business)} ＋ 資料 ${row.data}${row.internal_default ? '，未標或未知等級採 Internal' : ''}）× ${w.impact} ＋ 關鍵資產 ${show(row.impact.crown)} ＋ 入口 ${show(row.impact.entry)}`,
-      '兩者各限於 0 至 10，使用未捨入值相乘後四捨五入至一位小數。完整精度見 JSON'
+      '兩者各限於 0 至 10，使用未捨入值相乘後四捨五入至一位小數。完整精度見 JSON',
+      `利用與情資有 ${t.signals} 項正加分，只留最大項時截斷前減少 ${t.overlap} 點。訊號可能相關，尚無法認定重複`,
+      `控制涵蓋（去重）　部署 ${b.deployed||0}、近期回報有效 ${b.verified||0}、部分有效 ${b.partial||0}、失效 ${b.failed||0}、不明或不適用 ${b.unknown||0}。請另查控制證據`,
+      `僅折抵近期回報有效的控制為 ${t.verified_only} 分。再只留最強訊號為 ${t.combined} 分（${t.priority}），第 ${row.rank} → ${t.rank} 名。保留基準分級`,
+      '排序複核　'+(flags.join('、') || '未觸發門檻、封頂、並列或順位變動提示')
     ].join('。');
   }
 

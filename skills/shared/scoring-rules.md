@@ -96,3 +96,9 @@
 同一資產依控制代碼 control_id 各計一次，代碼缺漏的舊資料以名稱分組，正式輸入仍須提供代碼。控制涵蓋和缺口同時存在時只計一次缺口，在 factors 列出衝突。相同代碼卻有不同名稱時不採計減分。
 
 只計入涵蓋該資產且成熟度為 basic、partial、managed 或 optimized 的預防控制。部分部署只計明列的涵蓋資產。未建置、缺成熟度、模式未知或僅偵測均不減分。mode 可填 preventive、detect_only、unknown。舊資料未填 mode 時沿用原涵蓋判定，備註含「僅偵測」、「未啟用阻擋」或 detect-only 仍排除。請優先填寫模式。控制減分是示範假設，不能證明已阻斷路徑。
+
+### 控制成效與聯合試算（P7-07 至 P7-09）
+
+`controls.json` 可在每個控制填 `effectiveness`。省略時沿用已部署（deployed）的基準折抵。明示部分有效（partial）、失效（failed）、未知（unknown）不折抵。回報有效（verified）須為 preventive，且 assessed_on 為分析日或前 90 天內的有效日期。超期、未來、缺日期、狀態衝突、涵蓋與缺口衝突、僅偵測及其他不適用狀況均歸為不明，不折抵。成熟度 partial 表示部署程度，與成效分開判讀。每筆狀態適用該列所有涵蓋資產，個別資產狀態不同須分列。人工回報仍須查驗原始紀錄。
+
+完整報告 score_audit 的 control_basis 僅列各類涵蓋筆數。stability.signals 計算正加分的公開利用、EPSS、KEV、情資或 CVSS 近似項，overlap 為總和扣掉最大值，不能視為已證實重複。verified_only 僅保留近期回報有效的控制折抵。combined 再只採最高訊號，從截斷前的完整精度重算後依全體分數排序，同分並列。capped 表示原可能性達 10，near 表示原分數距任一分級門檻不超過 1 分。這兩項是複核提示，試算不取代原分級。
