@@ -77,8 +77,44 @@ export function* cases() {
     edit(altered);
     yield [name,false,altered];
   }
+  for (const [name,change] of [
+    ["假造來源", (p,q,s)=>s.source="其他清冊"],
+    ["未授權卻稱已核准", (p,q,s)=>s.rows[0].permission="已取得授權"],
+    ["捏造身分", (p,q,s)=>s.rows[0].identity="已核實"],
+    ["捏造網路", (p,q,s)=>s.rows[0].network="已證實"],
+    ["清冊外節點", (p,q,s)=>s.rows.push({...s.rows[0],to:"A999",reason:"清冊不支持此關係",last_observed:"2026-09-01"})],
+    ["不明排除", (p,q,s)=>s.rows.push({...s.rows[0],reason:"審查通過",last_observed:"2026-09-01"})],
+    ["交換起點", p=>p.entry=p.target],
+    ["偷換顯示節點", p=>p.nodes[1]="其他主機"],
+    ["交換箭頭", p=>p.edges[0]=p.edges[1]],
+    ["任意信任類型", p=>p.edges[0]=p.edges[0].replace("exposed","verified")],
+    ["捏造必要條件", p=>p.prerequisites[0]="已允許存取"],
+    ["刪除身分核對", p=>p.prerequisites.pop()],
+    ["虛構阻斷", p=>p.blocking_controls.push("已阻斷")],
+    ["路徑外控制", p=>p.control_coverage.push("控制（A12）待查")],
+    ["控制順序顛倒", p=>p.control_coverage.push("控制（A06、A01）待查")],
+    ["虛構證明", p=>p.evidence="已驗證"],
+    ["虛增走訪次數", (p,q)=>q.path_assurance.search.visits++],
+    ["假造截斷", (p,q)=>q.path_assurance.search.depth_cuts++],
+    ["無走訪統計時偽造入口", (p,q,s)=>{q.path_assurance.search=null; s.supported_entries=["A01"];}],
+    ["全組改寫必要條件", (p,q,s,r)=>{for (const h of r.attack_path_hypotheses.items) h.prerequisites[0]="已允許存取";}],
+    ["多報日期缺口", (p,q)=>q.incomplete_periods++],
+    ["竄改有效性", (p,q)=>q.inactive++]
+  ]) {
+    const r=structuredClone(clean), q=r.data_quality.decision_review;
+    change(r.attack_path_hypotheses.items[0],q,q.evidence.segments,r);
+    yield ["路徑證據："+name,false,r];
+  }
   const mixed = mixedDates();
+  const absent=sample(0).report;
+  absent.data_quality.decision_review.evidence.network_basis='not_found';
+  yield ['無清冊不得推論未找到路徑',false,absent];
   const mixedReport = demo.toSchema(demo.analyze(mixed),mixed);
+  const saved=structuredClone(mixedReport);
+  saved.data_quality.decision_review.path_assurance.search=null;
+  yield ['另存無走訪統計仍核對路徑',true,structuredClone(saved)];
+  saved.data_quality.decision_review.evidence.segments.supported_entries=[];
+  yield ['另存缺少有證據入口',false,saved];
   yield ['同入口僅一條時序一致',true,structuredClone(mixedReport)];
   const notes=mixedReport.data_quality.decision_review.evidence.path_basis;
   notes.reverse();

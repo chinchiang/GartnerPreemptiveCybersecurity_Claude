@@ -1322,6 +1322,21 @@ def count_text(summary):
     return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台臺部種處])", number, text)
 
 
+def _path_conditions(trust):
+    checks = {
+        "exposed": "確認服務確實對外且版本受影響",
+        "network": "核對路由、防火牆規則與目的服務",
+        "identity": "核對帳號有效性、權限範圍與 MFA",
+        "misconfig": "核對設定偏差是否仍存在且適用",
+        "app-trust": "核對應用程式信任方向與授權範圍",
+        "user-pivot": "須另有使用者互動證據",
+        "data": "僅代表資料可能外洩，須核對複本內容與讀取權限，不能推定主機可達",
+    }
+    missing = {"identity": "缺相符身分關聯，權限未知", "misconfig": "缺目的資產的設定偏差紀錄，適用性未知"}
+    normal = checks.get(trust, "信任類型未知，待釐清")
+    return (normal, missing[trust]) if trust in missing else (normal,)
+
+
 def path_annotations(bundle, assets, ids, links, edges):
     """只依原始節點及信任邊重建，與 demo.pathAnnotations 同步。"""
     coverage = []
@@ -1333,28 +1348,20 @@ def path_annotations(bundle, assets, ids, links, edges):
             if bundle["scope"]["authorized_scope"].get("excluded_assets"):
                 note = "適用範圍與成效待人工核對"
             coverage.append(f"{c.get('name')}（{'、'.join(names)}）{note}")
-    checks = {
-        "exposed": "確認服務確實對外且版本受影響",
-        "network": "核對路由、防火牆規則與目的服務",
-        "identity": "核對帳號有效性、權限範圍與 MFA",
-        "misconfig": "核對設定偏差是否仍存在且適用",
-        "app-trust": "核對應用程式信任方向與授權範圍",
-        "user-pivot": "須另有使用者互動證據",
-        "data": "僅代表資料可能外洩，須核對複本內容與讀取權限，不能推定主機可達",
-    }
     conditions = []
     if assets[ids[0]].get("internet_exposed") is not True:
         conditions.append("間接入口，須先核對接入方式，不能推定服務直接對外")
     for pair in links:
         trust = edges[pair][0]
-        check = checks.get(trust, "信任類型未知，待釐清")
+        options = _path_conditions(trust)
+        check = options[0]
         if trust == "identity":
             links_by_account = (linked_asset_ids(row) for row in object_list(bundle.get("identities")))
             if not any((pair[0] == "internet" or pair[0] in ids) and pair[1] in ids for ids in links_by_account):
-                check = "缺相符身分關聯，權限未知"
+                check = options[1]
         if trust == "misconfig" and not any(row.get("asset_id") == pair[1] and row.get("status") == "fail"
                                             for row in object_list(bundle.get("misconfigurations"))):
-            check = "缺目的資產的設定偏差紀錄，適用性未知"
+            check = options[1]
         conditions.append(f"{pair[0]} → {pair[1]}（{trust}）：{check}")
     return coverage, conditions
 
@@ -2184,6 +2191,127 @@ def _replay_scores(review, rows, tier, rules):
     return not entries and _matches(review["sensitive_findings"], sensitive)
 
 
+def _coverage_matches(path):
+    # 最多五跳，依路徑順序核對控制涵蓋的資產。名稱或備註也可能帶括號。
+    groups = [[]]
+    for asset in path["node_ids"]:
+        groups += [ids+[asset] for ids in groups]
+    labels = ["（"+"、".join(ids)+"）" for ids in groups[1:]]
+    return isinstance(path["control_coverage"], list) and all(
+        isinstance(v, str) and any(label in v for label in labels) for v in path["control_coverage"])
+
+
+def _replay_paths(report, review, findings, maximum):
+    """依完整網站報告重建可用的有向關係，與 replayPaths 共用驗收案例。"""
+    paths = report["attack_path_hypotheses"]["items"]
+    search = review["path_assurance"]["search"]
+    segments = review["evidence"]["segments"]
+    inventory = set(review["inventory_ids"])
+    targets = {p["target_id"] for p in paths}
+    names, inputs = {}, {}
+    for f, row in zip(findings, review["score_audit"]["rows"], strict=True):
+        asset, x = f["asset_id"], row["inputs"]
+        if asset in names and (names[asset] != f["asset_name"] or inputs[asset]["crown"] != x["crown"]
+                               or inputs[asset]["exposed"] != x["exposed"]):
+            return False
+        names[asset], inputs[asset] = f["asset_name"], x
+        if x["crown"]:
+            targets.add(asset)
+    if segments["source"] != "topology.json":
+        return False
+    pairs, adjacency = {}, {}
+    inactive = undated = 0
+    for r in segments["rows"]:
+        start, end = key = r["from"], r["to"]
+        if ((start != "internet" and start not in inventory) or end not in inventory
+                or r["permission"] != "待核對授權範圍" or r["network"] not in ("有紀錄", "待查")
+                or r["identity"] not in ("未知", "有關聯，待核實")
+                or (r["connection_id"] is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", r["connection_id"]))):
+            return False
+        if r["reason"] in ("觀測無效、逾九十天或超出時序", "期間無效或不適用"):
+            inactive += 1
+            continue
+        if not r["valid_from"] or not r["valid_until"]:
+            undated += 1
+        if r["reason"] in ("信任類型或同代碼描述矛盾", "平行連線識別不足", "清冊不支持此關係"):
+            continue
+        if r["reason"] not in ("日期齊備", "待補日期") or pairs.setdefault(key, r["identity"]) != r["identity"]:
+            return False
+        adjacency.setdefault(start, set()).add(end)
+    if not _matches(review["inactive"], inactive) or not _matches(review["incomplete_periods"], undated):
+        return False
+    if (review["evidence"]["network_basis"] == "not_found" and
+            (not pairs or (search and search["depth_cuts"]) or review["conflict"] or review["unsupported"]
+             or review["omitted_assets"] or undated or review["evidence"]["rejected_observations"]
+             or review["evidence"]["observation_gaps"])):
+        return False
+    trails = set()
+    visits = cuts = 0
+
+    def walk(node, trail):
+        nonlocal visits, cuts
+        if len(trail) >= maximum:
+            cuts += int(node in adjacency)
+            return
+        for end in adjacency.get(node, ()):
+            visits += 1
+            if visits > 100000:
+                raise ValueError("超出走訪上限")
+            if end == "internet" or end in trail:
+                continue
+            if end in targets:
+                trails.add(trail+(end,))
+                if len(trails) > 5000:
+                    raise ValueError("超出路徑上限")
+            else:
+                walk(end, trail+(end,))
+
+    walk("internet", ())
+    if ((search is not None and (visits != search["visits"] or cuts != search["depth_cuts"]))
+            or len(trails) != len(paths) or (cuts and review["evidence"]["network_basis"] == "not_found")):
+        return False
+    links = {}
+    previous = None
+    for i, p in enumerate(paths):
+        ids, nodes, notes = p["node_ids"], p["nodes"], p["prerequisites"]
+        order = (-p["feasibility"], len(ids), json.dumps(ids, ensure_ascii=False, separators=(",", ":")).encode("utf-16-be"))
+        if previous is not None and previous > order:
+            return False
+        previous = order
+        if (tuple(ids) not in trails or p["id"] != f"H{i+1}" or nodes[0] != "internet"
+                or len(nodes) != len(ids)+1 or p["entry"] != nodes[1] or p["target"] != nodes[-1]
+                or inputs.get(p["target_id"], {}).get("crown") is False
+                or p["blocking_controls"] or p.get("evidence") is not None
+                or not _coverage_matches(p)):
+            return False
+        trails.remove(tuple(ids))
+        offset = len(notes)-len(ids)
+        if (offset not in (0, 1) or (offset and notes[0] != "間接入口，須先核對接入方式，不能推定服務直接對外")
+                or (ids[0] in inputs and inputs[ids[0]]["exposed"] != (not offset))):
+            return False
+        access = []
+        for j, end in enumerate(ids):
+            start = ids[j-1] if j else "internet"
+            key = start, end
+            name, edge, note = nodes[j+1], p["edges"][j], notes[j+offset]
+            if not name.strip() or names.setdefault(end, name) != name:
+                return False
+            match = re.search(r"；(network|exposed|identity|misconfig|app-trust|user-pivot|data)）\Z", edge)
+            if not match or not edge.startswith(f"{nodes[j]} → {name}（"):
+                return False
+            trust = match[1]
+            if (trust == "data" and j != len(ids)-1) or (trust == "identity") != (pairs[key] == "有關聯，待核實"):
+                return False
+            if trust != "network" and not (not j and trust == "exposed"):
+                access.append(j+1)
+            if (note not in (f"{start} → {end}（{trust}）：{text}" for text in _path_conditions(trust))
+                    or links.setdefault(key, (edge, note)) != (edge, note)):
+                return False
+        if not _matches(review["path_checks"][i]["non_network"], access):
+            return False
+    return not trails
+
+
 def _decision_evidence(report, review, rows):
     """只核對完整報告內可重算的資料，與 decisionEvidence 共用案例。"""
     rules = load_scoring_rules()
@@ -2259,6 +2387,8 @@ def _decision_evidence(report, review, rows):
     if report["meta"].get("score_version") and not _replay_scores(review, rows, tier, rules):
         return False
     rule = rules["feasibility"]
+    if report["meta"].get("path_version") and not _replay_paths(report, review, rows, rule["maxHops"]):
+        return False
     for h in report["attack_path_hypotheses"]["items"]:
         nodes = [values.get(n, rule["unknownNode"]) for n in h["node_ids"]]
         bonus = sum(bool(re.search(r"；(identity|misconfig)）$", line)) for line in h["edges"])
@@ -2378,7 +2508,7 @@ def _consistent_decision(report):
             return False
         if not grades and review["evidence"]["network_basis"] not in ("unknown", "not_found"):
             return False
-        if details["search"] is not None:
+        if details["search"] is not None or report["meta"].get("decision_version") == 2:
             entries = {p["node_ids"][0] for p,g in zip(report["attack_path_hypotheses"]["items"], grades, strict=True)
                        if g in ("same_day", "distributed")}
             if sorted(entries, key=lambda k: k.encode("utf-16-be")) != review["evidence"]["segments"]["supported_entries"]:
@@ -2727,8 +2857,9 @@ def local_markdown(report, summary, review):
             coverage = point["coverage"]
             state = ("缺少控制評分資料" if coverage is None else
                      f"回報有效 {coverage.get('verified', 0)}、缺口 {point['gaps']}，其餘狀態見完整 JSON")
+            caution = "全段有紀錄仍須排除時序不符的路徑。" if conflicts and point["recorded"] else ""
             notes.append(f"- 共用節點 {n}（依完整 JSON 順序）涉及 {point['paths']} 條，"
-                         f"其中 {point['recorded']} 條全段有紀錄。{state}。")
+                         f"其中 {point['recorded']} 條全段有紀錄。{caution}{state}。")
     for i, (text, check) in enumerate(zip(evidence["path_basis"], review["path_checks"]), 1):
         gaps = [label + "（第 " + "、".join(map(str, check[key])) + " 段）"
                 for key, label in (("missing_period", "期間不全"), ("missing_observation", "缺觀測日"),
