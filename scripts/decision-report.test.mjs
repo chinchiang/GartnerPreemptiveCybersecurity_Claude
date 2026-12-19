@@ -11,6 +11,7 @@ test('移除新增決策與追溯欄位後，八種報告摘要符合 2212ea7', 
   assert.equal(scenarios.length,8);
   for (const spec of scenarios) {
     const { report } = runScenario(spec);
+    delete report.meta.decision_version;
     delete report.executive_summary.decision;
     delete report.data_quality.traceability;
     assert.equal(createHash('sha256').update(JSON.stringify(report)).digest('hex'),baseline[spec.id],spec.id);
@@ -95,4 +96,37 @@ test('預算零元、缺值、受阻、未驗收、輸入錯誤及取消試算�
   const empty = sample(scenarios[0],{inventoryCompleteness:0});
   assert.equal(empty.report.executive_summary.decision.highest,null);
   assert.match(demo.shareReport(empty),/無法判定剩餘風險/);
+});
+
+import {cases, budget} from '../tests/decision-cases.mjs';
+import {outputVerdict} from './output-verdict.mjs';
+
+test('無來源檔時核對決策、追溯、試算與舊版，固定清冊不受排列影響',()=>{
+  const schema=JSON.parse(readFileSync(new URL('../skills/shared/output-schema.json',import.meta.url)));
+  const sets=new Map();
+  for (const [name,valid,report] of cases()) {
+    const verdict=outputVerdict(report,schema);
+    assert.equal(verdict===null,valid,name+JSON.stringify(verdict));
+    if (!name.includes('%')) continue;
+    const p=parseInt(name);
+    const observed=[report.data_quality.decision_review.inventory_ids.toSorted(),
+      report.exposure_priorities.items.map(f=>[f.finding_id,f.score]),report.attack_path_hypotheses.items.map(h=>h.node_ids)];
+    assert.equal(observed[0].length,12*p/100);
+    if (sets.has(p)) assert.deepEqual(observed,sets.get(p),name);
+    else sets.set(p,observed);
+    if (p===50) {
+      assert.equal(observed[1][0][1],86);
+      assert.equal(observed[2].length,3);
+    }
+  }
+});
+
+test('相同成本可區分兩項替代方案，分享不帶工時、時薪或識別資訊',()=>{
+  for (const [hours,key] of [[[4,1,2],'F003'],[[4,2,1],'F012']]) {
+    const r=budget(hours);
+    assert.equal(r.report.executive_summary.decision.cost,5600);
+    assert.deepEqual(r.report.data_quality.traceability.allocation.alternative.included,[key]);
+    for (const mode of [true,false])
+      assert.doesNotMatch(JSON.stringify(demo.shareReport(r,mode)),/5600|800 元|hourly_twd|hours|F003|F012|allocation/);
+  }
 });

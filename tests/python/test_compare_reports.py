@@ -120,6 +120,15 @@ class PeriodComparison(unittest.TestCase):
         self.assertEqual(follow["回報通過且本期未見"], 1)
         self.assertEqual(follow["未通過或未回報且本期未見"], 1)
         self.assertIn("成員不同", blocked(swapped))
+        # 有完整決策時，清冊缺欄需直接拒收。另保留舊版無決策欄位的降級處理測試。
+        broken = copy.deepcopy(after)
+        del broken["data_quality"]["decision_review"]["inventory_ids"]
+        with self.assertRaises(ValueError):
+            periods.snapshot(broken)
+        for doc in (before, after):
+            del doc["meta"]["decision_version"]
+            del doc["executive_summary"]["decision"]
+            del doc["data_quality"]["traceability"]
         review = after["data_quality"]["decision_review"]
         ids = review.pop("inventory_ids")
         blocked(after)

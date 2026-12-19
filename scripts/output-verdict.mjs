@@ -418,6 +418,79 @@ function sourceProblems(output, table, bundle, percent) {
  * schema 驗證是遞迴的，但陣列沒有 items 限制時不逐項檢查，深度只受 schema 的結構限制（#281）；schema 用了不支援的關鍵字會丟出例外，這裡不攔。
  * Python 核心的 output_verdict 是同一個判定，由共用案例 tests/fixtures/verdict-cases.json 守住。
  */
+// 完整示範報告可離線重建。這只能查核內部一致性，不能確認外部事實。
+function consistentDecision(report) {
+  const {data_quality:q, executive_summary:s} = report;
+  const version = report.meta?.decision_version;
+  if (!q || !s || (!('traceability' in q) && !('decision' in s))) return version === undefined;
+  const t = q.traceability, d = s.decision, review = q.decision_review;
+  const legacy = !('version' in t) && !('version' in d);
+  if (legacy ? version !== undefined : (version !== 2 || t.version !== 2 || d.version !== 2)) return false;
+  const rows = report.exposure_priorities.items, paths = report.attack_path_hypotheses.items;
+  const ids = review.inventory_ids;
+  const unique = a => Array.isArray(a) && a.every(nonBlank) && new Set(a).size === a.length;
+  if (!unique(ids) || ids.length !== q.inventory_basis.analyzed_assets ||
+      !unique(rows.map(f=>f.finding_id)) || !unique(paths.map(h=>h.id))) return false;
+  const assets = new Set(ids), findings = new Map(rows.map(f=>[f.finding_id,f]));
+  const audit = review.score_audit;
+  if (audit.rows.length !== rows.length || review.path_checks.length !== paths.length) return false;
+  for (const [i,f] of rows.entries()) {
+    const a = audit.rows[i], prior = rows[i-1], inputs = a.inputs;
+    if (!assets.has(f.asset_id) || f.finding_id !== a.finding_id ||
+        (prior && (prior.score < f.score || (prior.score === f.score && prior.finding_id > f.finding_id))) ||
+        a.rank !== (prior?.score === f.score ? audit.rows[i-1].rank : i+1) ||
+        inputs.exposed !== f.factors.includes('對外曝露') ||
+        (inputs.kev ?? false) !== f.factors.includes('模擬 KEV（已知遭利用）') ||
+        ('epss' in inputs && typeof inputs.kev !== 'boolean')) return false;
+    let score = 1;
+    for (const field of ['likelihood','impact']) {
+      const values = Object.values(a[field]), raw = f.sensitivity['raw_' + field];
+      if (!values.every(Number.isFinite)) return false;
+      const sum = values.reduce((x,y)=>x+y,0);
+      const capped = Math.min(10,Math.max(0,sum));
+      if (demo.round1(sum)!==raw || demo.round1(capped)!==f[field]) return false;
+      score *= capped;
+    }
+    if (demo.round1(score)!==f.score) return false;
+  }
+  const recs = report.remediation.items.map(r=>({...r,asset_id:findings.get(r.finding_id).asset_id}));
+  if (!isDeepStrictEqual(recs.map(r=>r.finding_id),rows.filter(f=>['P1','P2'].includes(f.priority)).map(f=>f.finding_id)) ||
+      recs.some(r=>r.priority!==findings.get(r.finding_id).priority || !['根本修正','暫時緩解'].includes(r.plan.kind))) return false;
+  const hypotheses = paths.map(h=>({id:h.id,nodes:h.node_ids,edges:[]}));
+  if (paths.some(h=>h.status!=='hypothesis' || !unique(h.node_ids) || h.node_ids.some(id=>!assets.has(id)) ||
+      h.entry_id!==h.node_ids[0] || h.target_id!==h.node_ids.at(-1))) return false;
+  const validation = report.validation_plan.items.map(v=>({id:v.id,hypothesis_id:v.hypothesis.split('：')[0]}));
+  if (!unique(validation.map(v=>v.id)) ||
+      !isDeepStrictEqual(validation.map(v=>v.hypothesis_id),paths.slice(0,3).map(h=>h.id))) return false;
+  const counts = demo.reportCounts(ids.map(asset_id=>({asset_id})),rows,paths,recs);
+  if (!isDeepStrictEqual(counts,s.verified_counts)) return false;
+  const topology = q.files.some(f=>f.name==='topology.json');
+  const R = {findings:rows,recs,hypotheses,validation,missingSummary:q.missing_inputs,
+    rows:{assets:ids},hidden:[],params:{inputs:{}},report:{data_quality:q,
+      executive_summary:{verified_counts:counts,decision:{topology}}}};
+  let plan = null;
+  if (d.status === 'selected') {
+    plan = demo.planRemediation(R,t.reviews.map(r=>({id:r.finding_id,hours:r.hours,
+      state:r.state,after:r.after,checked:r.state==='reviewed'})),legacy ? {} : {rate:t.allocation.hourly_twd,budget:d.budget});
+    if (!plan || plan.error) return false;
+  }
+  demo.applyDecision(R,plan,d.status==='invalid');
+  const expected = R.report.executive_summary.decision, trace = R.report.data_quality.traceability;
+  if (legacy) {
+    delete expected.version;
+    delete trace.version;
+    delete trace.allocation;
+    // 舊試算沒保存工時，無法重建預算。只核對可驗證的部分。
+    if (d.status==='selected') {
+      for (const row of trace.reviews) delete row.hours;
+      for (const key of [
+        'remaining_funded','fewer_assets','budget','cost','spent']) expected[key]=d[key];
+      expected.lines=demo.decisionLines(counts,expected,true);
+    }
+  }
+  return isDeepStrictEqual(t,trace) && isDeepStrictEqual(d,expected);
+}
+
 export function outputVerdict(output, schema, table, bundle = null, inventoryCompleteness = 100) {
   let problems = outputProblems(output, schema);
   if (problems.length) return { kind: 'output_schema_invalid', problems };
@@ -427,7 +500,11 @@ export function outputVerdict(output, schema, table, bundle = null, inventoryCom
     problems = scoreTableProblems(output, table);
     if (problems.length) return { kind: 'score_table_mismatch', problems };
   }
-  if (!bundle) return null;
-  problems = sourceProblems(output, table, bundle, inventoryCompleteness);
+  if (bundle) problems = sourceProblems(output, table, bundle, inventoryCompleteness);
+  if (!problems.length) {
+    let valid = false;
+    try { valid = consistentDecision(output); } catch { /* 不完整的關聯欄位一律拒收 */ }
+    if (!valid) problems = ['決策摘要、計分或追溯資料不一致'];
+  }
   return problems.length ? { kind: 'output_inconsistent', problems } : null;
 }

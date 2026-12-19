@@ -541,7 +541,9 @@
 
   function renderDecision(R, el, expand) {
     const panel = $('#decision-lines', el);
-    panel.innerHTML = R.report.executive_summary.decision.lines.map(line => `<p>${esc(line)}</p>`).join('');
+    const sampling = R.params.inventoryCompleteness < 100
+      ? '<small>依授權資產代碼排序取樣，未納入的資產仍可能有風險。</small>' : '';
+    panel.innerHTML = sampling + R.report.executive_summary.decision.lines.map(line => `<p>${esc(line)}</p>`).join('');
     if (expand) {
       panel.hidden = false;
       $('#decision-toggle', el).setAttribute('aria-expanded', 'true');
@@ -877,7 +879,7 @@
       setParamsFromUI(); draw(); toast('已重設為預設參數');
     });
     const restricted = '完整技術報告含資產、弱點、網路關係、負責人及所選方案的經費與回報狀態。';
-    $('#dl-json').addEventListener('click', () => last && exportReport(last.report, 'preemptive-analysis-output.json', restricted));
+    $('#dl-json').addEventListener('click', () => last && exportReport(last.report, 'preemptive-analysis-output.json', restricted + '完整 JSON 另含已填的逐項工時、時薪及預算配置。'));
     $('#copy-md').addEventListener('click', () => last && exportReport(reportMd(last), null, restricted));
     $('#dl-safe').addEventListener('click', () => last && exportReport(window.DEMO.shareReport(last, true),
       'deidentified-analysis.json', '去識別技術版仍含分數與路徑關聯。'));

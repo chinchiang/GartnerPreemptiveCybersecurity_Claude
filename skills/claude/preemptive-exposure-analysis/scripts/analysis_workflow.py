@@ -858,8 +858,12 @@ def model_output_schema(schema_text):
     """六平臺共用。提示詞只列模型要填的欄位，本機使用完整規格核對存檔。"""
     schema = json.loads(schema_text)
     blocks = schema["properties"]
+    blocks.get("meta", {}).get("properties", {}).pop("decision_version", None)
     blocks["executive_summary"]["properties"].pop("verified_counts", None)
+    blocks["executive_summary"]["properties"].pop("decision", None)
     quality = blocks["data_quality"]["properties"]
+    quality.pop("traceability", None)
+    quality.pop("decision_review", None)
     for key in ("scope_counts", "inventory_basis"):
         quality.pop(key, None)
     blocks["metrics"]["properties"]["items"]["items"]["properties"].pop("status", None)
@@ -1401,6 +1405,8 @@ def inventory_view(assets, percent):
     if percent is not None and (type(percent) is not int or not 0 <= percent <= 100):
         raise ValueError("模擬清冊完整度須為 0 至 100 的整數")
     size = len(rows) if percent is None else (len(rows) * percent + 50) // 100
+    if percent is not None and percent < 100:
+        rows = sorted(rows, key=lambda a: str(a.get("asset_id", "")).encode("utf-16-be", "surrogatepass"))
     return rows[:size], {"mode": "unknown" if percent is None else "simulation",
                          "authorized_assets": len(rows), "analyzed_assets": size}
 
@@ -1792,6 +1798,263 @@ def source_problems(output, scores, bundle, inventory=100):
     return list(issues)
 
 
+def _allocation(rows, items, rate, budget, counts):
+    """依排程重算。16 項內依序比較 P1、資產、P2、成本及工時，同分先納入。"""
+    limited = len(rows) > 16
+    best = None
+    selected = []
+    members = set()
+    left = counts.copy()
+
+    def visit(i, hours, p1, assets):
+        nonlocal best
+        if i == len(rows):
+            score = (p1, assets, len(selected)-p1, -hours*rate, -hours)
+            if best is None or score > best[0]:
+                best = score, list(selected)
+            return
+        row = rows[i]
+        key = row["finding_id"]
+        asset = items[key]["asset_id"]
+        total = hours + row["hours"]
+        if total*rate <= budget and members.issuperset(row["after"]):
+            selected.append(key)
+            members.add(key)
+            left[asset] -= 1
+            visit(i+1, total, p1 + (items[key]["priority"] == "P1"), assets + (left[asset] == 0))
+            left[asset] += 1
+            members.remove(key)
+            selected.pop()
+        visit(i+1, hours, p1, assets)
+
+    if limited:
+        cost = 0
+        for row in rows:
+            total = cost + row["hours"]*rate
+            if total <= budget and members.issuperset(row["after"]):
+                selected.append(row["finding_id"])
+                members.add(row["finding_id"])
+                cost = total
+        return dict(status="limit", included=selected, cost_twd=cost)
+    visit(0, 0, 0, 0)
+    return dict(status="optimal", included=best[1], cost_twd=-best[0][3])
+
+
+def _decision_plan(trace, d, items, actions, legacy):
+    rows = trace["reviews"]
+    keys = "selected blocked reported remaining_reported remaining_planned remaining_funded fewer_assets budget cost spent"
+    result = dict.fromkeys(keys.split())
+    if d["status"] != "selected":
+        if rows is not None or (not legacy and trace["allocation"] is not None):
+            raise ValueError
+        return result
+    if not rows:
+        raise ValueError
+    fields = {"finding_id", "after", "state", "blocked", "verified"}
+    if not legacy:
+        fields.add("hours")
+    if any(row.keys() != fields for row in rows):
+        raise ValueError
+    pending = {row["finding_id"]: row for row in rows}
+    if len(rows) != len(pending) or not pending.keys() <= actions.keys():
+        raise ValueError
+    eligible, done = set(), set()
+    blocked = 0
+    for row in rows:
+        key = row["finding_id"]
+        after = row["after"]
+        # 同時可排入時按發現順位；先核對前置集合，避免把未排入的代碼當成已完成。
+        if (not isinstance(after, list) or len(set(after)) != len(after) or
+                next((k for k in actions if k in pending and pending.keys().isdisjoint(pending[k]["after"])), None) != key):
+            raise ValueError
+        root = actions[key]["plan"]["kind"] == "根本修正"
+        if root and eligible.issuperset(after):
+            eligible.add(key)
+        if (row["blocked"] is not (root and key not in eligible) or row["verified"] is not False
+                or row["state"] not in ("pending", "partial", "reviewed")):
+            raise ValueError
+        if row["state"] == "reviewed":
+            if key not in eligible or not done.issuperset(after):
+                raise ValueError
+            done.add(key)
+        blocked += row["blocked"]
+        del pending[key]
+    if not {id_ for r in rows for id_ in r["after"]} <= {r["finding_id"] for r in rows}:
+        raise ValueError
+    result.update(selected=len(rows), blocked=blocked, reported=len(done),
+                  remaining_reported=len(actions)-len(done), remaining_planned=len(actions)-len(eligible))
+    if legacy:
+        return {k: d[k] if v is None else v for k, v in result.items()}
+    a = trace["allocation"]
+    rate, budget = a["hourly_twd"], d["budget"]
+    values = [rate, budget, *(r["hours"] for r in rows)]
+    if any(v is not None and (type(v) is not int or not 0 <= v <= 1000000) for v in values):
+        raise ValueError
+    result["budget"] = budget
+    if rate is not None and all(r["hours"] is not None for r in rows):
+        result["cost"] = rate * sum(r["hours"] for r in rows)
+        if result["cost"] > 9007199254740991:
+            raise ValueError
+    scheduled = alternative = None
+    if result["cost"] is not None and budget is not None:
+        counts = Counter(items[k]["asset_id"] for k in actions)
+        scheduled, spent, removed = [], 0, set()
+        for row in rows:
+            total = spent + row["hours"]*rate
+            if total > budget or not removed.issuperset(row["after"]):
+                break
+            spent = total
+            key = row["finding_id"]
+            scheduled.append(key)
+            if key in eligible:
+                removed.add(key)
+        left = {items[k]["asset_id"] for k in actions if k not in removed}
+        result.update(spent=spent, remaining_funded=len(actions)-len(removed), fewer_assets=len(counts)-len(left))
+        alternative = _allocation([r for r in rows if r["finding_id"] in eligible], items, rate, budget, counts)
+    if not _matches(a, dict(hourly_twd=rate, scheduled=scheduled, alternative=alternative)):
+        raise ValueError
+    return result
+
+
+def _matches(actual, expected):
+    if isinstance(expected, dict):
+        return (isinstance(actual, dict) and actual.keys() == expected.keys()
+                and all(_matches(actual[k], v) for k, v in expected.items()))
+    if isinstance(expected, list):
+        return (isinstance(actual, list) and len(actual) == len(expected)
+                and all(_matches(x, y) for x, y in zip(actual, expected)))
+    return isinstance(actual, bool) == isinstance(expected, bool) and actual == expected
+
+
+def _decision_lines(c, d):
+    """與示範引擎 decisionLines 共用跨語言驗收案例。"""
+    kinds = c["unique_vulnerabilities"]
+    label = "弱點數待核對" if kinds is None else f"{kinds} 種弱點"
+    lines = [f"清冊觀測　{c['findings']} 項發現，{label}，{c['assets']} 筆資產中有 {c['affected_assets']} 筆受影響資產，P1 {c['P1']} 項、P2 {c['P2']} 項。"]
+    if d["highest"] is None:
+        lines.append("優先決策　先核對清冊與弱點資料，無法判定剩餘風險。")
+    else:
+        signals = "及".join(text for key, text in (("exposed", "對外曝露"), ("exploited_signal", "已知利用訊號")) if d[key])
+        suffix = "，該筆有"+signals if signals else ""
+        lines.append(f"風險依據　依可能性與影響評分，最高 {d['highest']:g} 分{suffix}。分數不代表事件機率。")
+        due = ("1 天內複核 P1，" if c["P1"] else "") + ("7 天內複核 P2，" if c["P2"] else "")
+        lines.append(f"優先決策　請指派負責人，{due}確認前置與變更窗口。延後處理會延長高優先曝險。" if due else
+                     "優先決策　持續追蹤低順位項目，延後複核可能漏掉環境變更。")
+    lines.append((f"路徑假設　{c['paths']} 條未驗證，{d['pending_paths']} 條待補證。矛盾 {d['conflicts']} 組、識別不足 {d['ambiguous']} 組，"
+                  f"清冊不支持 {d['unsupported']} 筆，時效不符 {d['inactive']} 筆。請核對時效、路由及權限，未見路徑不代表已阻斷。")
+                 if d["topology"] else "路徑假設　未提供或未啟用拓樸，無法判定連線。")
+    if d["limited"]:
+        lines.append("資料限制　清冊或佐證有缺漏，請先核對涵蓋範圍。")
+    if d["status"] == "selected":
+        def money(n):
+            return "待補" if n is None else f"{n} 元"
+        lines.append(f"改善試算　已選 {d['selected']} 項，前置受阻 {d['blocked']} 項。若可執行的根本修正成功，未限預算時剩餘 P1、P2 共 {d['remaining_planned']} 項。")
+        lines.append("預算效益　工時、時薪或預算未齊，無法估算。" if d["remaining_funded"] is None else
+                     f"預算效益　依原排程及預算，預估減少高優先資產 {d['fewer_assets']} 筆，剩餘 P1、P2 共 {d['remaining_funded']} 項。各情境效益不可相加。")
+        lines.append(f"人力經費　預算 {money(d['budget'])}，全案成本 {money(d['cost'])}，原排程預算內成本 {money(d['spent'])}。")
+        lines.append(f"人工回報　已改善 {d['reported']} 項，依回報剩餘 P1、P2 共 {d['remaining_reported']} 項。")
+    else:
+        lines.append("改善試算　輸入尚未通過檢查，暫停列示效益與回報。" if d["status"] == "invalid" else
+                     "改善試算　尚未選取措施，預算效益與改善後風險尚未估算。")
+    lines.append("驗收成果　系統未查驗實際修復。請核對驗收紀錄及變更後的清冊。")
+    return lines
+
+
+def _consistent_decision(report):
+    q, s = report.get("data_quality", {}), report.get("executive_summary", {})
+    version = report.get("meta", {}).get("decision_version")
+    if "traceability" not in q and "decision" not in s:
+        return version is None
+    t, d, review = q["traceability"], s["decision"], q["decision_review"]
+    legacy = "version" not in t and "version" not in d
+    if (legacy and version is not None) or (not legacy and (version != 2 or t["version"] != 2 or d["version"] != 2)):
+        return False
+
+    def unique(ids):
+        return isinstance(ids, list) and all(isinstance(i, str) and i.strip() for i in ids) and len(set(ids)) == len(ids)
+
+    if set(t) != ({"assets", "proposals", "reviews"} if legacy else {"version", "assets", "proposals", "reviews", "allocation"}):
+        return False
+    rows = report["exposure_priorities"]["items"]
+    paths = report["attack_path_hypotheses"]["items"]
+    ids = review["inventory_ids"]
+    if (not unique(ids) or len(ids) != q["inventory_basis"]["analyzed_assets"]
+            or not unique([r["finding_id"] for r in rows]) or not unique([h["id"] for h in paths])):
+        return False
+    inventory = set(ids)
+    index = {}
+
+    def asset(key):
+        if key not in inventory:
+            raise ValueError
+        return index.setdefault(key, dict(asset_id=key, findings=[], paths=[], actions=[]))
+
+    items = {r["finding_id"]: r for r in rows}
+    audit = review["score_audit"]["rows"]
+    if len(audit) != len(rows) or len(review["path_checks"]) != len(paths):
+        return False
+    for i, (r, a) in enumerate(zip(rows, audit)):
+        inputs = a["inputs"]
+        key = r["finding_id"]
+        asset(r["asset_id"])["findings"].append(key)
+        if (key != a["finding_id"] or inputs["exposed"] is not ("對外曝露" in r["factors"])
+                or inputs.get("kev", False) is not ("模擬 KEV（已知遭利用）" in r["factors"])
+                or ("epss" in inputs and type(inputs["kev"]) is not bool)):
+            return False
+        tied = i and rows[i-1]["score"] == r["score"]
+        if ((i and rows[i-1]["score"] < r["score"]) or
+                (tied and rows[i-1]["finding_id"].encode("utf-16-be") > key.encode("utf-16-be")) or
+                not _matches(a["rank"], audit[i-1]["rank"] if tied else i+1)):
+            return False
+        totals = []
+        for field in ("impact", "likelihood"):
+            values = a[field].values()
+            if not all(type(n) in (int, float) for n in values) or not _matches(
+                    r["sensitivity"]["raw_"+field], round1(sum(values))):
+                return False
+            total = min(10, max(0, sum(values)))
+            if not _matches(r[field], round1(total)):
+                return False
+            totals.append(total)
+        if not _matches(r["score"], round1(totals[0]*totals[1])):
+            return False
+    for h in paths:
+        nodes = h["node_ids"]
+        if (h["status"] != "hypothesis" or not unique(nodes) or nodes[0] != h["entry_id"]
+                or nodes[-1] != h["target_id"]):
+            return False
+        for node in nodes:
+            asset(node)["paths"].append(h["id"])
+    actions = report["remediation"]["items"]
+    if [a["finding_id"] for a in actions] != [k for k, r in items.items() if r["priority"] in ("P1", "P2")]:
+        return False
+    for a in actions:
+        key = a["finding_id"]
+        if a["priority"] != items[key]["priority"] or a["plan"]["kind"] not in ("根本修正", "暫時緩解"):
+            return False
+        asset(items[key]["asset_id"])["actions"].append(key)
+    proposals = [dict(validation_id=v["id"], path_id=v["hypothesis"].split("：")[0])
+                 for v in report["validation_plan"]["items"]]
+    if (not unique([v["validation_id"] for v in proposals]) or
+            [v["path_id"] for v in proposals] != [h["id"] for h in paths[:3]] or
+            t["assets"] != list(index.values()) or proposals != t["proposals"]):
+        return False
+    counts = report_counts({"assets": [{"asset_id": code} for code in ids]}, report)
+    topology = any(f["name"] == "topology.json" for f in q["files"])
+    top = audit[0]["inputs"] if rows else {}
+    expected = dict(status=d["status"], highest=rows[0]["score"] if rows else None,
+                    exposed=top.get("exposed"), exploited_signal=top.get("kev"), topology=topology,
+                    pending_paths=sum(any(c.values()) for c in review["path_checks"]) if topology else None,
+                    conflicts=review["evidence"]["conflicting_pairs"], ambiguous=review["evidence"]["ambiguous_pairs"],
+                    unsupported=review["unsupported"], inactive=review["inactive"], limited=bool(q["missing_inputs"]),
+                    verified=None)
+    if not legacy:
+        expected["version"] = 2
+    expected.update(_decision_plan(t, d, items, {a["finding_id"]: a for a in actions}, legacy))
+    expected["lines"] = _decision_lines(counts, expected)
+    return _matches(s["verified_counts"], counts) and _matches(d, expected)
+
+
 def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle=None, inventory=100):
     """輸出判定（GLOSSARY.md）：依序對照 output schema、內容一致性、分數表及送出前的 bundle，回報第一層失敗。
     通過回傳 None；失敗回傳 {"kind", "problems"}，kind 是 output_schema_invalid、output_inconsistent 或 score_table_mismatch，
@@ -1811,6 +2074,12 @@ def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle
         problems = source_problems(data, scores, bundle, inventory)
         if problems:
             return {"kind": "output_inconsistent", "problems": problems}
+    try:
+        valid = _consistent_decision(data)
+    except (TypeError, KeyError, IndexError, AttributeError, ValueError, ArithmeticError, RecursionError):
+        valid = False
+    if not valid:
+        return {"kind": "output_inconsistent", "problems": ["決策摘要、計分或追溯資料不一致"]}
     return None
 
 
@@ -2164,7 +2433,13 @@ def attach_local_results(data, bundle):
     """驗證通過後再寫入本機統計。排除的資產只保留分類筆數。"""
     percent = None if bundle.get("_projected") else 100
     data["data_quality"]["inventory_basis"] = inventory_view(bundle.get("assets"), percent)[1]
+    decision = data["executive_summary"].get("decision")
     data["executive_summary"] = local_summary(data, bundle, report_counts(bundle, data, percent))
+    if decision and percent is not None:
+        data["executive_summary"]["decision"] = decision
+    else:
+        data["data_quality"].pop("traceability", None)
+        data["meta"].pop("decision_version", None)
     _attach_review(data, bundle)
     if "_local_audit" in bundle:
         data["data_quality"]["scope_counts"] = bundle["_local_audit"]

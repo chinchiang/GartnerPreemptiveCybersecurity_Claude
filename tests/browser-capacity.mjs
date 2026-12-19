@@ -103,9 +103,16 @@ try {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
   assert.ok(bytes.length < 16 * 1024 * 1024);
-  assert.equal(bytes.length, 14246938);
-  assert.equal(sha256, 'd82253293ed2ff0b2c5e70cb6269bb09d3c2167ae56a6096d116c2522d2dd5d0');
+  assert.equal(bytes.length, 14247031);
+  assert.equal(sha256, '748c0f5a96eddd12a29cd742c96b840538a86580f20a1e02c603238b99e3623d');
   const legacy = JSON.parse(bytes);
+  assert.equal(legacy.data_quality.traceability.version, 2);
+  delete legacy.meta.decision_version;
+  delete legacy.data_quality.traceability.version;
+  delete legacy.data_quality.traceability.allocation;
+  delete legacy.executive_summary.decision.version;
+  assert.equal(Buffer.byteLength(JSON.stringify(legacy, null, 2)), 14246938);
+  assert.equal(createHash('sha256').update(JSON.stringify(legacy, null, 2)).digest('hex'), 'd82253293ed2ff0b2c5e70cb6269bb09d3c2167ae56a6096d116c2522d2dd5d0');
   assert.equal(legacy.data_quality.traceability.assets.length, 1000);
   assert.equal(legacy.data_quality.traceability.assets.flatMap(a => a.findings).length, 4000);
   assert.equal(legacy.executive_summary.decision.status, 'unselected');
