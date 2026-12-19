@@ -7,7 +7,7 @@ import { acceptanceResults, expectedRecords, loadAcceptanceContext, VARIANTS } f
 import { INJECTION } from './injection-variant.mjs';
 import demo from '../assets/demo.js';
 import gate from '../assets/scope-gate.js';
-import { evidenceProblems, outputVerdict } from './output-verdict.mjs';
+import { evidenceProblems, outputVerdict, managementClaims } from './output-verdict.mjs';
 import { scanText } from './verify-publish.mjs';
 
 export const models = Object.freeze({
@@ -69,6 +69,8 @@ function checkPair(markdown, output, variant) {
     if (levels.replace(/\s/g,'')!==counts.join('/')) throw Error('報告分級筆數有矛盾 ' + variant);
   for (const [,a,b] of text.matchAll(/P1\s*\/\s*P2\s*(?:為|共|:|=)\s*(\d+)\s*\/\s*(\d+)(?![\d/])/giu))
     if (+a!==P1 || +b!==P2) throw Error('報告分級筆數有矛盾 ' + variant);
+  if (!managementClaims(md,output.exposure_priorities.items,output.remediation.items))
+    throw Error('報告分級筆數、複核期限或驗收結論有矛盾 ' + variant);
   const plans = new Set(output.validation_plan.items.map(p=>p.id));
   for (const [ref] of text.matchAll(/(?<![A-Z0-9_-])V[0-9]+(?![A-Z0-9_-])/gu))
     if (!plans.has(ref)) throw Error('報告引用不存在的驗證提案 ' + variant);

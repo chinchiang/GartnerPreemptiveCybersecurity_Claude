@@ -271,7 +271,14 @@ for (const left of windows) for (const middle of windows) for (const right of wi
   const edges = [start,via,end].map((r,i)=>datedSegment(r,ranges[i]));
   const {data} = prepare(scenarios[0]);
   data.topology = {crown_jewels:['A06'],edges};
-  const review = demo.toSchema(demo.analyze(data),data).data_quality.decision_review;
+  const run = demo.analyze(data);
+  run.report = demo.toSchema(run,data);
+  const summary = run.report.executive_summary;
+  const review = run.report.data_quality.decision_review;
+  const gaps = expected ? 0 : 1;
+  assert.equal(summary.decision.pending_paths,gaps);
+  assert.equal(summary.evidence_review.paths_to_check,gaps);
+  assert.ok(demo.shareReport(run).includes(gaps+' 條假設待補證'));
   assert.deepEqual(review.evidence.segments.supported_entries,expected ? ['A01'] : []);
   assert.equal(review.evidence.network_basis,expected ? 'candidate' : 'unknown');
   assert.equal(review.path_assurance.support.grades[0]==='misaligned',!expected);
@@ -317,7 +324,7 @@ for (const [edges, expectedEntries, reason, expected] of batches) {
     assert.deepEqual(demo.toSchema(demo.analyze(reverse), reverse).data_quality.decision_review.evidence.segments, segments);
   }
   inputs.push([data,report.attack_path_hypotheses.items.map(({id,node_ids})=>({id,node_ids}))]);
-  expectedReviews.push([segments, review.rank_review, review.evidence.network_basis, {...detail,search:null}]);
+  expectedReviews.push([demo.decisionCounts(review),segments, review.rank_review, review.evidence.network_basis, {...detail,search:null}]);
 }
 const python = `
 import sys,json
@@ -330,8 +337,14 @@ for data,paths in json.load(sys.stdin):
                 attack_path_hypotheses=dict(items=paths),remediation=dict(items=[]))
     aw._attach_review(report,data)
     review=report["data_quality"]["decision_review"]
-    out.append([review["evidence"]["segments"],review["rank_review"],review["evidence"]["network_basis"],review["path_assurance"]])
-    assert "segments" not in aw._review_basis(data, data)[0]["evidence"]
+    out.append([report["executive_summary"]["evidence_review"],review["evidence"]["segments"],review["rank_review"],review["evidence"]["network_basis"],review["path_assurance"]])
+    local = aw._review_basis(data, data)
+    assert "segments" not in local[0]["evidence"]
+    projected = dict(data, _projected=True, _local_review=local)
+    aw._attach_review(report,projected)
+    masked = report["data_quality"]["decision_review"]
+    assert "path_assurance" not in masked and "segments" not in masked["evidence"]
+    assert report["executive_summary"]["evidence_review"] == out[-1][0]
 print(json.dumps(out))
 `;
 const actual = JSON.parse(execFileSync('python3',['-c',python], {input:JSON.stringify(inputs), maxBuffer:8*1024*1024}));

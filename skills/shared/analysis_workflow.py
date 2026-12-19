@@ -1268,7 +1268,7 @@ def evidence_problems(value, bundle):
         elif isinstance(item, list):
             pending.extend(item)
         elif isinstance(item, str):
-            text = re.sub(r"[\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", item))
+            text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", unicodedata.normalize("NFKC", item))
             if any(m.group().upper() not in allowed for m in _REFERENCE.finditer(text)):
                 problems["unknown_reference"] = True
             if isinstance(value, dict) and any(ref not in path_ids for ref in re.findall(r"(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])", text)):
@@ -1317,7 +1317,7 @@ def count_text(summary):
         return str(total + digit)
 
     text = re.sub("最高優先(?:級|層級)", "P1", unicodedata.normalize("NFKC", summary))
-    text = re.sub(r"[\u200b-\u200d\ufeff]", "", text)
+    text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", text)
     return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台臺部種處])", number, text)
 
 
@@ -1937,7 +1937,9 @@ def _assessment(a, rows, items, actions, rate, budget):
     estimate = None if cap is None else dict(included=len(included), labor_twd=labor, spent_twd=spent,
         balance_twd=cap-spent, p1=p1, p2=len(left)-p1, fewer_assets=fewer,
         per_asset_twd=(spent+fewer-1)//fewer if fewer else None)
-    return dict(version=1, verified=False, fit=fit, extra_twd=extras, outcomes=outcomes, cap_twd=cap,
+    if type(a["version"]) is not int or a["version"] not in (1, 2):
+        raise ValueError
+    return dict(version=a["version"], verified=False, fit=fit, extra_twd=extras, outcomes=outcomes, cap_twd=cap,
                 missing=missing, known_twd=known, total_twd=None if missing else known,
                 minimum_shortfall_twd=None if cap is None else max(0, known-cap), estimate=estimate)
 
@@ -2166,14 +2168,23 @@ def _decision_evidence(report, review, rows):
                 or any(v.get("verified", False) is not False or {"actual_savings_twd","verified_reduction","accepted_at"} & v.keys()
                        for v in (r,r["plan"]))):
             return False
-    s = report["executive_summary"]
-    return _summary_claims("\n".join([s["text"], *s.get("decisions_requested", [])]), rows)
+    return True
 
 
-def _summary_claims(text, rows):
-    text = count_text(text)
+def _summary_claims(text, rows, actions=()):
+    text = re.sub(r"\s+", " ", count_text(text))
     counts = Counter(f["priority"] for f in rows)
-    for a,b in re.findall(r"P1\s*/\s*P2\s*(?:分別為|為|共|:|=)?\s*([0-9]+)\s*/\s*([0-9]+)", text, re.I):
+    if re.search(r"風險\s*(?:均|都|全數|全部|已){1,3}\s*(?:消除|解除|歸零)|(?:無須|不需|不必)再?(?:人工)?複核", text):
+        return False
+    for levels in re.findall(r"P1\s*/\s*P2\s*/\s*P3\s*/\s*P4\s*(?:各為|各|分別為|為|共|:|=)\s*([0-9]+(?:\s*/\s*[0-9]+){3})", text, re.I):
+        if any((n.strip().lstrip("0") or "0") != str(counts[f"P{i}"]) for i, n in enumerate(levels.split("/"), 1)):
+            return False
+    for index, days in re.findall(r"改善建議\s*第?\s*([0-9]{1,10})\s*(?:項|:|,)?\s*(?:建議|應|須)?\s*於?\s*([0-9]+)\s*天內複核", text):
+        if not 1 <= int(index) <= len(actions):
+            return False
+        if days.lstrip("0") != ("1" if actions[int(index)-1]["priority"] == "P1" else "7"):
+            return False
+    for a,b in re.findall(r"P1\s*/\s*P2\s*(?:各為|各|分別為|為|共|:|=)?\s*([0-9]+)\s*/\s*([0-9]+)", text, re.I):
         if (a.lstrip("0") or "0", b.lstrip("0") or "0") != (str(counts["P1"]), str(counts["P2"])):
             return False
     claims = re.findall(r"(P[1-4])\s*(?:共|為|有|:|=|\()?\s*([0-9]+)\s*[筆項件](?!\s*對外曝露)", text, re.I)
@@ -2189,11 +2200,19 @@ def _summary_claims(text, rows):
 
 def _consistent_decision(report):
     q, s = report.get("data_quality", {}), report.get("executive_summary", {})
+    if not report.get("refused") and s and "items" in report.get("exposure_priorities", {}):
+        text = "\n".join([s.get("text", ""), s.get("decision_note", ""), *s.get("decisions_requested", [])])
+        if not _summary_claims(text, report["exposure_priorities"]["items"], report.get("remediation", {}).get("items", [])):
+            return False
     version = report.get("meta", {}).get("decision_version")
     review = q.get("decision_review", {})
     if "briefing_version" in report.get("meta", {}) or "briefing" in review:
         if (not _matches(report["meta"].get("briefing_version"), 1)
                 or not _matches(review.get("briefing"), _report_brief(report, review))):
+            return False
+        if _impact_indexes(review) and report["human_review_points"][:1] != [_impact_point()]:
+            return False
+        if not _matches(s.get("evidence_review"), _decision_counts(review)):
             return False
         for a, follow in zip(report["remediation"]["items"], review["follow_up"], strict=True):
             if (a["finding_id"] != follow["finding_id"] or
@@ -2318,7 +2337,7 @@ def _consistent_decision(report):
     top = audit[0]["inputs"] if rows else {}
     expected = dict(status=d["status"], highest=rows[0]["score"] if rows else None,
                     exposed=top.get("exposed"), exploited_signal=top.get("kev"), topology=topology,
-                    pending_paths=sum(any(c.values()) for c in review["path_checks"]) if topology else None,
+                    pending_paths=_decision_counts(review)["paths_to_check"] if topology else None,
                     conflicts=review["evidence"]["conflicting_pairs"], ambiguous=review["evidence"]["ambiguous_pairs"],
                     unsupported=review["unsupported"], inactive=review["inactive"], limited=bool(q["missing_inputs"]),
                     verified=None)
@@ -2327,6 +2346,15 @@ def _consistent_decision(report):
     expected.update(_decision_plan(t, d, items, {a["finding_id"]: a for a in actions}, legacy))
     expected["lines"] = _decision_lines(counts, expected)
     if not legacy and t["allocation"] and "assessment" in t["allocation"]:
+        assessment = t["allocation"]["assessment"]
+        if assessment["version"] == 2:
+            e = assessment["estimate"]
+            main = ("主要效益試算　未填總預算，暫停估算可執行效益。" if e is None else
+                    f"主要效益試算　符合條件且預算內納入 {e['included']} 項，若根本修正成功，剩餘 P1 {e['p1']} 項、"
+                    f"P2 {e['p2']} 項，減少高優先資產 {e['fewer_assets']} 筆。尚未驗收。")
+            lines = expected["lines"]
+            pos = next((i for i, line in enumerate(lines) if line.startswith("改善試算")), len(lines))
+            lines[pos:pos] = [main, "以下僅比較人力方案，未套用適用性及其他費用，不得認列為可執行效益。"]
         expected["lines"].append(_assessment_line(t["allocation"]["assessment"]))
     return _matches(s["verified_counts"], counts) and _matches(d, expected)
 
@@ -2416,7 +2444,7 @@ def draft_matches(report, data):
     """技術草稿核對明列的分級筆數、最高分、驗收宣稱與 H、V 代碼，未標示的自然語言仍須人工複核。"""
     import unicodedata
     text = re.sub(r"[\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", report))
-    if not _summary_claims(text, data["exposure_priorities"]["items"]):
+    if not _summary_claims(text, data["exposure_priorities"]["items"], data.get("remediation", {}).get("items", [])):
         return False
     for prefix, key in (("H", "attack_path_hypotheses"), ("V", "validation_plan")):
         allowed = {row["id"] for row in data[key]["items"]}
@@ -2424,6 +2452,26 @@ def draft_matches(report, data):
             if ref not in allowed:
                 return False
     return True
+
+
+def _impact_indexes(review, findings=None):
+    audit = review.get("score_audit", {}).get("rows", [])
+    ids = {r["finding_id"] for r in audit if "5" in r["inputs"].get("consequences", "")}
+    return [str(i) for i, r in enumerate(audit if findings is None else findings, 1) if r["finding_id"] in ids]
+
+
+def _impact_point():
+    return dict(stage="重大衝擊複核", who="營運及安全負責人",
+                what="依管理摘要的發現序號逐筆核對停機、人身安全及復原後果，低分仍須複核", status="pending")
+
+
+
+def _decision_counts(review):
+    grades = review.get("path_assurance", {}).get("support", {}).get("grades", [])
+    return dict(priority_changes=sum(r["crosses"] for r in review["rank_review"]),
+                paths_to_check=sum(any(c.values()) or (i < len(grades) and grades[i] == "misaligned")
+                                   for i, c in enumerate(review["path_checks"])))
+
 
 
 def _report_brief(data, review):
@@ -2448,6 +2496,10 @@ def _report_brief(data, review):
          if high else "未列高優先發現，請先確認清冊涵蓋範圍，不能推定風險為零。"),
         f"根本修正 {root} 項、暫時緩解 {temp} 項、類型待查 {len(actions)-root-temp} 項。請確認負責人、核准與驗收證據，暫時緩解保留原風險。",
         f"路徑假設 {len(paths)} 條，其中 {supported} 條有時序一致的網路紀錄。驗證提案涵蓋 {count} 條假設。未證實可達或阻斷。"]
+    indexes = _impact_indexes(review, findings)
+    if indexes:
+        lines.extend([f"重大衝擊複核　{len(indexes)} 項發現涉及中斷、人身安全或復原衝擊第 5 級。請營運及安全負責人優先複核，原始分級不變。",
+                      "重大衝擊待查發現序號　" + "、".join(indexes) + "。"])
     return dict(version=1, lines=lines, action_findings=action_findings, proposal_paths=proposal_paths)
 
 
@@ -2985,6 +3037,9 @@ def _attach_review(data, bundle):
         elif not links or check["missing_period"] or check["missing_observation"]:
             basis.append("觀測或期間不足，請更新連線紀錄")
         elif max(p[3] for p in links) > min(p[4] for p in links):
+            if "segments" not in quality["evidence"]:
+                # 投影不保留逐段日期與代碼，只保留須補查的判定。
+                check["misaligned"] = True
             basis.append("觀測早於共同有效期，須補查同一期間的紀錄")
         else:
             basis.append("近期網路紀錄支持假設，仍須核對現況")
@@ -2997,13 +3052,15 @@ def _attach_review(data, bundle):
     if "segments" in quality["evidence"]:
         data.setdefault("meta", {})["path_version"] = 1
         quality["path_assurance"] = _path_assurance(quality, listed, findings, day=bundle["scope"]["analysis_date"])
+    if _impact_indexes(quality):
+        points = data.setdefault("human_review_points", [])
+        if not points or points[0] != _impact_point():
+            points.insert(0, _impact_point())
     quality["briefing"] = _report_brief(data, quality)
     data.setdefault("meta", {})["briefing_version"] = 1
     data.setdefault("meta", {})["score_version"] = SCORE_VERSION
     data["data_quality"]["decision_review"] = quality
-    data["executive_summary"]["evidence_review"] = {
-        "priority_changes": sum(r["crosses"] for r in quality["rank_review"]),
-        "paths_to_check": sum(any(c.values()) for c in quality["path_checks"])}
+    data["executive_summary"]["evidence_review"] = _decision_counts(quality)
     limits = quality["empty_or_disabled"] or data["data_quality"]["missing_inputs"]
     notes = ["無可分析資產，無法判斷風險" if not assets else "無發現不代表零風險" if not findings else "",
              "先核對資料涵蓋與排除原因" if limits else "請確認資料仍有效",
@@ -3041,7 +3098,8 @@ def _save_checked(output_dir, platform, report, json_text, schema, scores, bundl
         inspect_data(report, "all")
         inspect_data(data, "all")
         inspect_output(data)
-        if not isinstance(data, dict) or output_verdict(data, schema, scores, bundle):
+        if (not isinstance(data, dict) or output_verdict(data, schema, scores, bundle)
+                or not draft_matches(report, data)):
             raise ValueError("判定失敗")
         attach_local_results(data, bundle)
         payload = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
@@ -3092,7 +3150,7 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
         if isinstance(data, dict):
             verdict = output_verdict(data, output_schema, scores, bundle)
             if not verdict and bundle is not None and not draft_matches(report, data):
-                verdict = {"kind": "output_inconsistent", "problems": ["技術草稿的分級筆數或引用代碼與 JSON 不符"]}
+                verdict = {"kind": "output_inconsistent", "problems": ["技術草稿的分級筆數、期限、結論或引用代碼與 JSON 不符"]}
             if not verdict:
                 if bundle is not None:
                     attach_local_results(data, bundle)

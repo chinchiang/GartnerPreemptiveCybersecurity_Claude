@@ -75,6 +75,15 @@ export function* cases() {
       {id:'F009',state:'pending',hours:1,after:[],fit:'yes',extra:0}
     ],{rate:100,budget:200,totalBudget:cap});
     demo.applyDecision(r,plan);
+    const prior = structuredClone(r.report);
+    const lines = prior.executive_summary.decision.lines;
+    const main = lines.findIndex(line=>line.startsWith('主要效益試算'));
+    const wrong = structuredClone(prior);
+    wrong.executive_summary.decision.lines[main]='主要效益試算　符合條件且預算內納入 99 項';
+    yield ['竄改主要效益 '+cap,false,wrong];
+    lines.splice(main,2);
+    prior.data_quality.traceability.allocation.assessment.version=1;
+    yield ['既有人力與總預算 '+cap,true,prior];
     yield ['總預算 '+cap,true,structuredClone(r.report)];
     for (const [key,value] of Object.entries({fit:['yes'],extra_twd:[false],cap_twd:-1,verified:true,
         known_twd:0,estimate:{},outcomes:['included'],minimum_shortfall_twd:999})) {
@@ -85,8 +94,20 @@ export function* cases() {
   }
 
 
+  const {data}=prepare(scenarios[0]);
+  for (const a of data.assets) a.safety_impact=5;
+  const critical=demo.toSchema(demo.analyze(data),data);
+  yield ['人身安全含低分',true,structuredClone(critical)];
+  critical.human_review_points.shift();
+  yield ['漏列人工複核',false,critical];
   const changes = {
     可行性:x=>x.attack_path_hypotheses.items[0].feasibility=0,
+    隱藏字元:x=>x.executive_summary.decision_note='P\u20601 共 99 項',
+    不實決策:x=>x.executive_summary.decision_note='風險全部消除，無須複核。',
+    不實請求:x=>x.executive_summary.decisions_requested=['所有風險均已解除'],
+    四級筆數:x=>x.executive_summary.text='P1/P2/P3/P4 各 0/0/0/0 項',
+    摘要期限:x=>x.executive_summary.decision_note='改善建議 1 建議 99 天內複核',
+    少列待查:x=>x.executive_summary.evidence_review.paths_to_check=0,
     摘要最高分:x=>x.executive_summary.text='最高分 10 分',
     摘要成對:x=>x.executive_summary.text='P1/P2 為 0/0',
     缺口:x=>x.data_quality.decision_review.score_audit.rows[0].inputs.gaps=0,

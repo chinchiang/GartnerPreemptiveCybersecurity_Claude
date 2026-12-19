@@ -231,7 +231,7 @@ try {
   assert.doesNotMatch(JSON.stringify(redacted), /2400|2000 元|F001|A01|traceability|evidence_ref|allocation|hourly_twd|hours/);
   assert.doesNotMatch(JSON.stringify(redacted),/2721|321 元|extra_twd|assessment|適用性與總預算/);
   assert.match(markdown,/F001 · 適用 · 其他費用 321 元 · 超出人力預算/);
-  assert.match(summary,/未計入適用性與其他費用/);
+  assert.match(summary,/以下僅比較人力方案，未套用適用性及其他費用，不得認列為可執行效益/);
   assert.match(await page.textContent('#comparison-status'), /已知成本超出預算/);
   const tables = page.locator('#comparison-result [role="region"][tabindex="0"]');
   assert.equal(await tables.count(), 3);
@@ -257,6 +257,7 @@ try {
   assert.equal(reviewed.reported.verified, false);
   await page.fill('#plan-budget','2400');
   const exact = await download('#dl-json');
+  assert.match(await page.textContent('#decision-lines'),/主要效益試算.*納入 1 項/);
   assert.equal(exact.data_quality.traceability.allocation.assessment.estimate.spent_twd,2721);
   await page.fill('#plan-total','2720');
   assert.match(await page.textContent('#comparison-result'),/超出總預算/);

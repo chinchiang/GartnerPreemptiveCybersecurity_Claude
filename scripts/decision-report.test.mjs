@@ -74,6 +74,45 @@ test('八種清冊按授權範圍核對每一筆發現、路徑、措施、驗�
   }
 });
 
+test('主要效益排除不適用、未確認、暫時緩解、受阻與缺成本，分享時不透露費用', () => {
+  const r=sample();
+  for (const fit of ['no','unknown','yes']) {
+    const rows = [
+      {id:'F001',fit,extra:0,hours:1,state:'pending',after:[]},
+      {id:'F003',fit:'yes',extra:0,hours:1,state:'pending',after:['F001']},
+      {id:'F009',fit:'yes',extra:0,hours:1,state:'pending',after:[]},
+      {id:'F012',fit:'yes',extra:null,hours:1,state:'pending',after:[]}
+    ];
+    for (const totalBudget of [null,0,22222]) {
+      const plan=demo.planRemediation(r,rows,{rate:11111,budget:44444,totalBudget});
+      demo.applyDecision(r,plan);
+      const main=r.report.executive_summary.decision.lines.find(s=>s.startsWith('主要效益試算'));
+      const included=fit==='yes' && totalBudget ? 2 : 0;
+      assert.ok(main.includes(totalBudget===null?'暫停估算':'納入 '+included+' 項'));
+      const share=demo.shareReport(r);
+      assert.ok(share.includes(main));
+      assert.doesNotMatch(share,/11111|22222|44444|F001/);
+    }
+  }
+});
+
+test('重大衝擊依發現序號複核，含 P3、P4，正式分數與分享遮罩不變',()=>{
+  for (const field of ['safety_impact','outage_impact','recovery_impact']) {
+    const {data}=prepare(scenarios[0]);
+    const base=demo.analyze(data);
+    const scores=r=>r.findings.map(f=>[f.finding_id,f.score,f.priority]);
+    for (const a of data.assets) a[field]=5;
+    const r=demo.analyze(data);
+    r.report=demo.toSchema(r,data);
+    assert.deepEqual(scores(r),scores(base));
+    assert.equal(r.report.human_review_points[0].status,'pending');
+    assert.equal(r.reviewPoints[0].stage,'重大衝擊複核');
+    assert.match(r.report.data_quality.decision_review.briefing.lines.at(-1),/13、14。$/);
+    assert.match(demo.shareReport(r),/重大衝擊複核　14 項/);
+    assert.doesNotMatch(demo.shareReport(r),/發現序號|F001/);
+  }
+});
+
 test('預算零元、缺值、受阻、未驗收、輸入錯誤及取消試算彼此可區分', () => {
   const r = sample();
   const baseline = structuredClone(r.report);

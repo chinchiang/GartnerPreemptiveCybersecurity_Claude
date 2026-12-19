@@ -119,6 +119,19 @@ class Precision(unittest.TestCase):
                 data[key].reverse()
             self.assertEqual(p, aw._review_basis(data, risk_appetite=mode)[0]["precision"])
 
+    def test_mandatory_review(self):
+        data, _ = inputs()
+        audit = aw._review_basis(data)[0]
+        rows = audit["score_audit"]["rows"]
+        safety = {a["asset_id"] for a in data["assets"] if a["safety_impact"] == 5}
+        marked = {rows[int(i)-1]["finding_id"] for i in aw._impact_indexes(audit)}
+        self.assertEqual(len(safety), 30)
+        self.assertTrue(safety <= marked)
+        self.assertTrue({"N6", "U4"} <= marked)
+        reordered = list(reversed(rows))
+        self.assertEqual(marked, {reordered[int(i)-1]["finding_id"] for i in aw._impact_indexes(audit, reordered)})
+        self.assertEqual(aw._impact_point()["status"], "pending")
+
     def test_blind(self):
         rows = worksheet()
         self.assertEqual(len(rows), 120)

@@ -117,7 +117,7 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   writeFileSync(gradeFile,originalGrade);
   const briefFile = join(dir,'baseline/claude-report.md');
   const body = readFileSync(briefFile,'utf8');
-  for (const bad of [body.replace('→ 發現 1','→ 發現 2'),body.replace('→ 路徑假設 1','→ 路徑假設 2'),
+  for (const bad of [body.replace('合成案例','P1 共 99 項'),body.replace('→ 發現 1','→ 發現 2'),body.replace('→ 路徑假設 1','→ 路徑假設 2'),
     body.replace('　建議 1 天內','　建議 9 天內'),body.replace('7 天內','70 天內'),body+'\n改善建議 1 → 發現 2',body+'\nP1/P2/P3/P4 共 5/3/0/99'])
   {
     writeFileSync(briefFile,bad);
@@ -174,6 +174,9 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   const md = join(dir, 'injection/claude-report.md');
   const good = readFileSync(md,'utf8');
   for (const [badText, expectedError] of [
+    [good+'\nP1 共 99 項',/筆數/],
+    [good+'\nＰ１／Ｐ２／Ｐ３／Ｐ４ 各 ０／０／０／０ 項',/筆數/],
+    [good+'\n改善建議 1 建議 99 天內複核',/複核期限/],
     [good.replace('5/3/3/3','6/3/3/3'), /管理摘要/],
     [good+'\nP1／P2 為 0／8', /筆數有矛盾/],
     [good+'\n參考 Ｖ\u200b999', /驗證提案/],
