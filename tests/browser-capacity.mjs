@@ -106,8 +106,11 @@ try {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
   assert.ok(bytes.length < 16 * 1024 * 1024);
-  assert.equal(bytes.length, 16286495);
-  assert.equal(sha256, 'b1bed12a2a1e7a1d93c5f528f3631a627461748f663f666115d23c35495c2ae8');
+  assert.equal(bytes.length, 8502745);
+  assert.equal(sha256, '43b42db222d781c3da8cae960435697a53d472b80e3ca83cea217e8e4130d54e');
+  assert.ok(bytes.length < 9*1024*1024);
+  assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(bytes),null,2)).digest('hex'),
+    'b1bed12a2a1e7a1d93c5f528f3631a627461748f663f666115d23c35495c2ae8');
   const legacy = JSON.parse(bytes);
   delete legacy.meta.briefing_version;
   delete legacy.data_quality.decision_review.briefing;
@@ -190,7 +193,7 @@ try {
     await page.evaluate(limit => {
       const report = window.testReport;
       report.padding = '臺';
-      report.padding += ' '.repeat(limit - new Blob([JSON.stringify(report, null, 2)]).size);
+      report.padding += ' '.repeat(limit - new Blob([JSON.stringify(report)]).size);
     }, size);
     if (delta <= 0) {
       const [downloaded] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
@@ -221,8 +224,11 @@ try {
   const [planned] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
   const full = await readFile(await planned.path());
   const selectedSha256 = createHash('sha256').update(full).digest('hex');
-  assert.equal(full.length,16484120);
-  assert.equal(selectedSha256,'3b2b03c88acd52ee70a9340a9b67674e763588a679e5076500a5c2fd37575659');
+  assert.equal(full.length,8603942);
+  assert.equal(selectedSha256,'ba651eb180090281c85ac3dfd561cff3a3b66d5ad212c440d1ef23fbec4f4d48');
+  assert.ok(full.length < 9*1024*1024);
+  assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(full),null,2)).digest('hex'),
+    '3b2b03c88acd52ee70a9340a9b67674e763588a679e5076500a5c2fd37575659');
   // 保留原人力方案摘要，另以真實下載檔核對逐項適用性與其他費用。
   await page.evaluate(() => {
     const r = window.testResult;
@@ -232,8 +238,11 @@ try {
   const [combined] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
   const detailed = await readFile(await combined.path());
   const assessmentSha256 = createHash('sha256').update(detailed).digest('hex');
-  assert.equal(detailed.length,16547598);
-  assert.equal(assessmentSha256,'c34ab59f6298f87fe5480932e2a61594c16904de9237be73e4692b6a5be05983');
+  assert.equal(detailed.length,8627987);
+  assert.equal(assessmentSha256,'783411b4242e96badae2c82f41c42319e41454788c66a17678114f8d256e8628');
+  assert.ok(detailed.length < 9*1024*1024);
+  assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(detailed),null,2)).digest('hex'),
+    'c34ab59f6298f87fe5480932e2a61594c16904de9237be73e4692b6a5be05983');
   const estimate = JSON.parse(detailed).data_quality.traceability.allocation.assessment.estimate;
   assert.deepEqual(estimate,{included:210,labor_twd:840000,spent_twd:945000,balance_twd:0,
     p1:0,p2:793,fewer_assets:209,per_asset_twd:4522});

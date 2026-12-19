@@ -92,23 +92,32 @@ function checkSelectedReports() {
       const rows = r.recs.map(f=>({id:f.finding_id,state:'pending',hours:5,after:[]}));
       assert.equal(rows.length,1003);
       demo.applyDecision(r,demo.planRemediation(r,rows,{rate:800,budget:900000}));
-      const json = JSON.stringify(r.report,null,2);
+      const json = demo.exportJSON(r.report);
       assert.ok(Buffer.byteLength(json) <= 16*1024*1024);
       if (day==='2026-10-16') {
-        assert.equal(Buffer.byteLength(json),16484132);
+        assert.equal(Buffer.byteLength(json),8603954);
         assert.equal(createHash('sha256').update(json).digest('hex'),
+          'ff96e2b305c295e375fb428da2bc84b527e26df26e72697a1561161a5afccc9d');
+        assert.ok(Buffer.byteLength(json) < 9*1024*1024);
+        assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(json),null,2)).digest('hex'),
           'b8531ee567b6ebcb7542f8d0e213f099c83b09b933d16a903bcd2d02216ec025');
       }
       if (day==='2026-10-17') {
-        assert.equal(Buffer.byteLength(json),16624079);
+        assert.equal(Buffer.byteLength(json),8679945);
         assert.equal(createHash('sha256').update(json).digest('hex'),
+          '085809bacb350fbf0d8dd3003e882002e24c34f7f4665a747afb9a139c593eca');
+        assert.ok(Buffer.byteLength(json) < 9*1024*1024);
+        assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(json),null,2)).digest('hex'),
           'cf89e5faa814c8575c4e297f6ac6cfc67074377e0d731ce13c4c722c7fca5758');
         const rich = rows.map(row=>({...row,fit:'yes',extra:1000000}));
         demo.applyDecision(r,demo.planRemediation(r,rich,{rate:800,budget:900000,totalBudget:1000000}));
-        const assessed = JSON.stringify(r.report,null,2);
-        assert.equal(Buffer.byteLength(assessed),16692201);
+        const assessed = demo.exportJSON(r.report);
+        assert.equal(Buffer.byteLength(assessed),8708634);
         assert.ok(Buffer.byteLength(assessed)<16*1024*1024);
         assert.equal(createHash('sha256').update(assessed).digest('hex'),
+          '4163905c41e40475a958028c1d6bb8d518c88987df919136e48763661acf9b59');
+        assert.ok(Buffer.byteLength(assessed) < 9*1024*1024);
+        assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(assessed),null,2)).digest('hex'),
           '7aacdc443b727a69a8a40b7380b53163451da88e4df3ec8fd6beadeb00127253');
         assert.ok(r.report.data_quality.decision_review.score_audit.rows.every(row=>row.inputs.consequences==='4--'));
         continue;
@@ -139,7 +148,7 @@ new['meta']['scope_reference'] = ''
 rejected()
 `,folder],{encoding:'utf8',timeout:120000});
     if (result.status!==0) throw result.error || Error(result.stderr);
-    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16484132}));
+    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:8603954}));
   } finally {
     rmSync(folder,{recursive:true,force:true});
   }

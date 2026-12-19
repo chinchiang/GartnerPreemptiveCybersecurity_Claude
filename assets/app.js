@@ -607,9 +607,9 @@
     let text, risks;
     try {
       const value = build();
-      text = name ? JSON.stringify(value, null, 2) : value;
+      text = name ? window.DEMO.exportJSON(value) : value;
       if (typeof text !== 'string' || !text.trim()) throw Error();
-      if (new Blob([text]).size > 16 * 1024 * 1024) {
+      if (new Blob([text]).size > window.DEMO.exportLimit) {
         toast('匯出內容超過 16 MiB，請縮小分析範圍後重新匯出。');
         return;
       }

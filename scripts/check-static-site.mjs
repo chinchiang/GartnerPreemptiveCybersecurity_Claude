@@ -137,6 +137,8 @@ try {
       window.DEMO.exportRisks = scan;
       window.DEMO.shareReport = () => { throw Error('synthetic-marker'); };
       click('#dl-safe');
+      window.DEMO.shareReport = () => ({padding:'臺'.repeat(1400000),tail:'密碼\n=合成資料'});
+      click('#dl-safe');
       window.DEMO.shareReport = () => '臺'.repeat(5592406);
       click('#copy-summary');
       click('#dl-safe');
@@ -152,7 +154,8 @@ try {
   });
   assert.equal(guarded.downloads+guarded.copies+guarded.dialogs,0);
   assert.ok(guarded.messages.slice(0,6).every(m=>m.includes('阻擋匯出') && !m.includes('synthetic-marker')));
-  assert.ok(guarded.messages.slice(6).every(m=>m.includes('超過 16 MiB')));
+  assert.match(guarded.messages[6],/疑似憑證/);
+  assert.ok(guarded.messages.slice(7).every(m=>m.includes('超過 16 MiB')));
   const trial = await download('#dl-comparison');
   assert.match(confirmations.pop(), /改善試算/);
   assert.equal(trial.verified, false);
