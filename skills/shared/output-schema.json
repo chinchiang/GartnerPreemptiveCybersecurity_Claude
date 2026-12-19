@@ -73,7 +73,11 @@
             "assets": {"type":"array","items":{"type":"object","required":["asset_id","findings","paths","actions"]}},
             "proposals": {"type":"array","items":{"type":"object","required":["path_id","validation_id"]}},
             "reviews": {"type":["array","null"],"items":{"type":"object","required":["finding_id","after","state","blocked","verified"],"properties":{"verified":{"enum":[false]},"hours":{"type":["integer","null"],"minimum":0,"maximum":1000000}}}},
-            "allocation": {"type":["object","null"],"properties":{"hourly_twd":{"type":["integer","null"],"minimum":0,"maximum":1000000},"scheduled":{"type":["array","null"]},"alternative":{"type":["object","null"]}}}
+            "allocation": {"type":["object","null"],"properties":{"hourly_twd":{"type":["integer","null"],"minimum":0,"maximum":1000000},"scheduled":{"type":["array","null"]},
+              "effects":{"type":"object","required":["verified","planned","reported","scheduled","alternative","delta"],
+                "properties":{"verified":{"type":"boolean","enum":[false]},"planned":{"type":"object"},"reported":{"type":"object"},
+                  "scheduled":{"type":["object","null"]},"alternative":{"type":["object","null"]},"delta":{"type":["object","null"]}}},
+              "alternative":{"type":["object","null"]}}}
           }
         },
         "files": { "type": "array", "items": { "type": "object", "required": ["name", "records", "missing_fields", "anomalies"], "description": "每個檔案都要回報；沒有缺欄位或異常時寫空陣列。", "properties": { "name": { "type": "string" }, "records": { "type": "integer" }, "missing_fields": { "type": "array", "items": { "type": "string" } }, "anomalies": { "type": "array", "items": { "type": "string" } } } } },

@@ -22,6 +22,9 @@ export function budget(hours) {
 export function* cases() {
   const a=budget([4,1,2]).report;
   yield ['配置 A',true,a];
+  const previous = structuredClone(a);
+  delete previous.data_quality.traceability.allocation.effects;
+  yield ['舊版排程',true,previous];
   yield ['配置 B',true,budget([4,2,1]).report];
   yield ['缺工時',true,budget([4,null,1]).report];
   const r=sample();
@@ -46,6 +49,19 @@ export function* cases() {
   for (const percent of [0,25,50,75,100]) {
     for (const i of [0,1,2]) yield [percent+'% 排列 '+i,true,sample(percent,i).report];
   }
+  // 同一組發現以不同預算、相依與回報狀態，核對兩套計算的差額及失敗連動。
+  for (const limit of [0,800,1600,2400,3200,4800]) for (const chain of [true,false]) {
+    for (const done of [true,false]) {
+      const plan=demo.planRemediation(r,[
+        {id:'F001',state:done?'reviewed':'pending',checked:done,hours:3,after:[]},
+        {id:'F003',state:'partial',hours:1,after:chain?['F001']:[]},
+        {id:'F012',state:'pending',hours:2,after:chain?['F001','F003']:[]}
+      ],{rate:800,budget:limit});
+      demo.applyDecision(r,plan);
+      yield [`效益 ${limit} 相依 ${chain} 回報 ${done}`,true,structuredClone(r.report)];
+    }
+  }
+
   const changes = {
     最高分: (_,d)=>d.highest=0,
     假驗收: (_,d)=>d.verified=true,
@@ -70,6 +86,12 @@ export function* cases() {
     支出: (_,d)=>d.spent=800,
     剩餘: (_,d)=>d.remaining_planned=0,
     配置: (_,d,t)=>t.allocation.alternative.included=['F012'],
+    效益差額: (_,d,t)=>t.allocation.effects.delta.extra_twd=-800,
+    資產重計: (_,d,t)=>t.allocation.effects.planned.fewer_assets=3,
+    效益誤認驗收: (_,d,t)=>t.allocation.effects.verified=true,
+    失敗連動: (_,d,t)=>t.allocation.effects.planned.worst.lost_fixes=0,
+    替代剩餘: (_,d,t)=>t.allocation.effects.alternative.highest=0,
+    回報誤列: (_,d,t)=>t.allocation.effects.reported.p1=0,
     原排程: (_,d,t)=>t.allocation.scheduled=['F003']
   };
   for (const [name,change] of Object.entries(changes)) {

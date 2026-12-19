@@ -783,6 +783,46 @@
   }
 
   // 相依關係由使用者指定。清單順序只決定同時可執行時的先後，不能替代核准。
+  // 同一份清冊逐項移除假定成功的根本修正。費用是人力估算，不能換算損失。
+  function evaluateEffects(findings, order, eligible, completed, cost, funded, alternative) {
+    const high = findings.filter(f => ['P1','P2'].includes(f.priority));
+    const before = new Set(high.map(f => f.asset_id)).size;
+    function snapshot(ids, expense) {
+      const left = high.filter(f => !ids.has(f.finding_id));
+      const assets = new Set(left.map(f => f.asset_id));
+      const partial = new Set(high.filter(f => ids.has(f.finding_id) && assets.has(f.asset_id)).map(f => f.asset_id));
+      const p1 = left.filter(f => f.priority==='P1').length;
+      return {p1,p2:left.length-p1,highest:findings.find(f => !ids.has(f.finding_id))?.score ?? null,
+        fewer_assets:before-assets.size,partial_assets:partial.size,cost_twd:expense};
+    }
+    // 一次假定一項未通過驗收。排程已按前置順序排列，不假定能挪用原預算。
+    function scenario(ids, expense) {
+      const baseline = snapshot(ids,expense);
+      if (ids.size > 64) return {...baseline,stress:'limit',worst:null};
+      let worst = null;
+      const selected = order.filter(row=>ids.has(row.id));
+      for (const failed of selected) {
+        const kept = new Set();
+        for (const row of selected)
+          if (row !== failed && row.after.every(id=>kept.has(id))) kept.add(row.id);
+        const after = snapshot(kept,expense);
+        const risk = {finding_id:failed.id,lost_fixes:ids.size-kept.size,
+          extra_p1:after.p1-baseline.p1,lost_assets:baseline.fewer_assets-after.fewer_assets};
+        if (!worst || risk.extra_p1> worst.extra_p1 ||
+            (risk.extra_p1===worst.extra_p1 && (risk.lost_assets>worst.lost_assets ||
+              (risk.lost_assets===worst.lost_assets && risk.lost_fixes>worst.lost_fixes)))) worst=risk;
+      }
+      return {...baseline,stress:worst?'tested':'empty',worst};
+    }
+    const scheduled = funded && scenario(new Set(funded.included.filter(id=>eligible.has(id))),funded.cost_twd);
+    const option = alternative && scenario(new Set(alternative.included),alternative.cost_twd);
+    return {verified:false,planned:scenario(eligible,cost),reported:snapshot(completed,null),
+      scheduled,alternative:option,delta:option && {
+        fewer_p1:scheduled.p1-option.p1,fewer_p2:scheduled.p2-option.p2,
+        fewer_assets:option.fewer_assets-scheduled.fewer_assets,extra_twd:option.cost_twd-scheduled.cost_twd
+      }};
+  }
+
   function planRemediation(result, choices, options = {}) {
     if (!Array.isArray(choices) || !choices.length || result.refused ||
         choices.some(c => !c || typeof c !== 'object') || !options) return null;
@@ -866,7 +906,8 @@
     const p2 = simulation.before.priorities.P2 - planned.snapshot.priorities.P2;
     const groups = groupActions(order, recommendations, eligible);
     const alternative = budgetScenario ? budgetAlternative(order, eligible, result.findings, options.rate, options.budget) : null;
-    return { ...simulation, order, groups, planned, benefits, alternative, budget_scenario: budgetScenario,
+    const effects = evaluateEffects(result.findings, order, eligible, completed, cost, budgetScenario, alternative);
+    return { ...simulation, order, groups, planned, benefits, effects, alternative, budget_scenario: budgetScenario,
       resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
         known_cost_twd: knownCost, minimum_shortfall_twd: shortfall,
         balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
@@ -1435,7 +1476,7 @@
     const blocked = new Set(plan?.planned.blocked);
     return { version:2, assets:[...index.values()],
       allocation:plan ? {
-        hourly_twd:plan.resources.hourly_twd,
+        hourly_twd:plan.resources.hourly_twd, effects:plan.effects,
         scheduled:plan.budget_scenario?.included ?? null,
         alternative:plan.alternative && {
           status:plan.alternative.status, included:plan.alternative.included,

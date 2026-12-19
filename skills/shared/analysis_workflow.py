@@ -1843,6 +1843,47 @@ def _allocation(rows, items, rate, budget, counts):
     return dict(status="optimal", included=best[1], cost_twd=-best[0][3])
 
 
+def _effects(items, rows, eligible, done, cost, scheduled, spent, alternative):
+    """依完整清冊獨立核對高優先資產、方案差額及單項驗收失敗的連帶影響。"""
+    high = {k: f for k, f in items.items() if f["priority"] in ("P1", "P2")}
+    before = {f["asset_id"] for f in high.values()}
+
+    def snapshot(ids, expense):
+        left = [f for k, f in high.items() if k not in ids]
+        assets = {f["asset_id"] for f in left}
+        changed = {high[k]["asset_id"] for k in ids}
+        p1 = sum(f["priority"] == "P1" for f in left)
+        return dict(p1=p1, p2=len(left)-p1, highest=max((f["score"] for k, f in items.items() if k not in ids), default=None),
+                    fewer_assets=len(before-assets), partial_assets=len(changed & assets), cost_twd=expense)
+
+    def scenario(ids, expense):
+        base = snapshot(ids, expense)
+        if len(ids) > 64:
+            return dict(base, stress="limit", worst=None)
+        selected = [r for r in rows if r["finding_id"] in ids]
+        trials = []
+        for row in selected:
+            failed = {row["finding_id"]}
+            for r in selected:
+                if not failed.isdisjoint(r["after"]):
+                    failed.add(r["finding_id"])
+            after = snapshot(ids-failed, expense)
+            trials.append(dict(finding_id=row["finding_id"], lost_fixes=len(failed),
+                               extra_p1=after["p1"]-base["p1"], lost_assets=base["fewer_assets"]-after["fewer_assets"]))
+        worst = max(trials, key=lambda t: (t["extra_p1"], t["lost_assets"], t["lost_fixes"]), default=None)
+        return dict(base, stress="tested" if worst else "empty", worst=worst)
+
+    original = option = delta = None
+    if scheduled is not None:
+        original = scenario(set(scheduled) & eligible, spent)
+        option = scenario(set(alternative["included"]), alternative["cost_twd"])
+        delta = dict(fewer_p1=original["p1"]-option["p1"], fewer_p2=original["p2"]-option["p2"],
+                     fewer_assets=option["fewer_assets"]-original["fewer_assets"],
+                     extra_twd=option["cost_twd"]-original["cost_twd"])
+    return dict(verified=False, planned=scenario(eligible, cost), reported=snapshot(done, None),
+                scheduled=original, alternative=option, delta=delta)
+
+
 def _decision_plan(trace, d, items, actions, legacy):
     rows = trace["reviews"]
     keys = "selected blocked reported remaining_reported remaining_planned remaining_funded fewer_assets budget cost spent"
@@ -1914,7 +1955,10 @@ def _decision_plan(trace, d, items, actions, legacy):
         left = {items[k]["asset_id"] for k in actions if k not in removed}
         result.update(spent=spent, remaining_funded=len(actions)-len(removed), fewer_assets=len(counts)-len(left))
         alternative = _allocation([r for r in rows if r["finding_id"] in eligible], items, rate, budget, counts)
-    if not _matches(a, dict(hourly_twd=rate, scheduled=scheduled, alternative=alternative)):
+    expected = dict(hourly_twd=rate, scheduled=scheduled, alternative=alternative)
+    if "effects" in a:
+        expected["effects"] = _effects(items, rows, eligible, done, result["cost"], scheduled, result["spent"], alternative)
+    if not _matches(a, expected):
         raise ValueError
     return result
 
