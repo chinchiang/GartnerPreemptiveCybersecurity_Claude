@@ -94,7 +94,7 @@ try {
   await page.locator('#decision-toggle').press('Enter');
   assert.match(await page.locator('#decision-lines').textContent(), /最多 5 跳.*共用節點/);
   const share = await download('#dl-safe');
-  assert.doesNotMatch(JSON.stringify(share), /path_assurance|共用節點|precision-1|consequences/);
+  assert.doesNotMatch(JSON.stringify(share), /briefing|action_findings|proposal_paths|path_assurance|共用節點|precision-1|consequences/);
   assert.match(confirmations.pop(), /去識別技術版/);
   assert.equal(share.format, 'deidentified-v1');
   assert.equal(share.findings.length, 14);
@@ -210,6 +210,12 @@ try {
   assert.match(markdown,/替代方案相較原預算排程，人力成本不變/);
   assert.match(markdown,/最多 5 跳.*停止延伸/);
   assert.match(markdown,/共用節點 .* 涉及/);
+  const panel = await page.textContent('#decision-lines');
+  const brief = full.data_quality.decision_review.briefing;
+  assert.ok(brief.lines.every(line=>markdown.includes(line) && panel.includes(line)));
+  full.data_quality.decision_review.follow_up.forEach((f,i)=>
+    assert.ok(markdown.includes('- 改善建議 '+(i+1)+'　建議 '+f.review_days+' 天內複核，'+f.checkpoint)));
+  assert.match(markdown,/改善建議 1 → 發現 1/);
   assert.ok(decision.lines.every(line => markdown.includes(line)));
   assert.match(markdown,/僅折抵近期回報有效的控制為 69.2 分。再只留最強訊號為 45.2 分/);
   assert.match(await page.textContent('#case-output'),/距分級門檻不超過 1 分/);

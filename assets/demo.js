@@ -1402,6 +1402,37 @@
     return { quality, grades, changes, note };
   }
 
+  // 完整報告以一開始的序號追溯，避免把名稱與外部文字帶入管理摘要。
+  function reportBrief(report) {
+    const findings = report.exposure_priorities.items, actions = report.remediation.items;
+    const paths = report.attack_path_hypotheses.items;
+    const review = report.data_quality.decision_review;
+    const index = new Map(findings.map((f,i)=>[f.finding_id,i+1]));
+    const routes = new Map(paths.map((p,i)=>[p.id,i+1]));
+    const action_findings = actions.map(a=>index.get(a.finding_id) ?? null);
+    const proposal_paths = report.validation_plan.items.map(v=>routes.get(v.hypothesis.split('：')[0]) ?? null);
+    const high = findings.filter(f=>['P1','P2'].includes(f.priority));
+    const covered = new Set(actions.map(a=>a.finding_id));
+    const missing = high.filter(f=>!covered.has(f.finding_id)).length;
+    const p1 = high.filter(f=>f.priority==='P1').length;
+    const root = actions.filter(a=>a.plan?.kind==='根本修正').length;
+    const temp = actions.filter(a=>a.plan?.kind==='暫時緩解').length;
+    const grades = review?.path_assurance?.support?.grades ?? [];
+    const supported = grades.filter(g=>g==='same_day' || g==='distributed').length;
+    const lines = [
+      high.length ? `請資產負責人於 1 天內複核 P1 共 ${p1} 項，7 天內複核 P2 共 ${high.length-p1} 項。缺改善建議 ${missing} 項。` :
+        '未列高優先發現，請先確認清冊涵蓋範圍，不能推定風險為零。',
+      `根本修正 ${root} 項、暫時緩解 ${temp} 項、類型待查 ${actions.length-root-temp} 項。請確認負責人、核准與驗收證據，暫時緩解保留原風險。`,
+      `路徑假設 ${paths.length} 條，其中 ${supported} 條有時序一致的網路紀錄。驗證提案涵蓋 ${new Set(proposal_paths.filter(Boolean)).size} 條假設。未證實可達或阻斷。`
+    ];
+    return {version:1,lines,action_findings,proposal_paths};
+  }
+
+  function briefLinks(brief) {
+    return [...brief.action_findings.map((n,i)=>'改善建議 '+(i+1)+' → '+(n?'發現 '+n:'對應待查')),
+      ...brief.proposal_paths.map((n,i)=>'驗證提案 '+(i+1)+' → '+(n?'路徑假設 '+n:'對應待查'))];
+  }
+
   function toSchema(R, data, generatedBy = 'demo-engine (assets/demo.js) / skill 1.0.0') {
     const scope = data.scope || {};
     const missing = summaryLimits(R.missingSummary || []);
@@ -1431,9 +1462,9 @@
       R.params.inputs.threatIntel && { name: 'threat-intel.json', records: recordCount('threat-intel.json', data.threatIntel) },
       R.params.inputs.topology && { name: 'topology.json', records: recordCount('topology.json', data.topology) }
     ].filter(Boolean).map(f => ({ missing_fields: [], anomalies: [], ...f }));
-    return {
+    const report = {
       meta: {
-        decision_version: 2, score_version:SCORE_VERSION, path_version:1, organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
+        briefing_version:1, decision_version: 2, score_version:SCORE_VERSION, path_version:1, organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
         scope_reference: scope.authorized_scope?.authorization_reference || '',
         scoring_rules: `本專案示範規則（task-spec 附錄 A）；風險胃納 ${R.params.riskAppetite}，門檻 P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}；權重 ${JSON.stringify(R.params.weights)}`,
         disclaimer: '本輸出由確定性示範引擎依合成資料產生；語言模型或引擎皆未驗證實際曝險；所有攻擊路徑為假設；任何主動測試與正式環境變更需人工書面授權。'
@@ -1447,6 +1478,8 @@
       metrics: { ...block('由優先序與路徑假設計算', false), items: R.metrics.map(m => ({ ...m, next_review: '每週' })) },
       human_review_points: R.reviewPoints.map(p => ({ ...p, status: 'pending' }))
     };
+    review.quality.briefing = reportBrief(report);
+    return report;
   }
 
   /** 網站案例頁「示範規則摘要」卡片的文字（逐行、純文字，由呼叫端跳脫與排版）；數字全部取自規則資料。
@@ -1757,7 +1790,7 @@
     return [...risks];
   }
 
-  const api = { assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { reportBrief, briefLinks, assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

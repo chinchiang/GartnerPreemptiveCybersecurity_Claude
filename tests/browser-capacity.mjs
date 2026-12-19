@@ -106,9 +106,12 @@ try {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
   assert.ok(bytes.length < 16 * 1024 * 1024);
-  assert.equal(bytes.length, 16270911);
-  assert.equal(sha256, '8b32a7cbd010d6ff04f0bdab5b76ade88a80f1372032be1b3bd1f28aef7ca18a');
+  assert.equal(bytes.length, 16286495);
+  assert.equal(sha256, 'b1bed12a2a1e7a1d93c5f528f3631a627461748f663f666115d23c35495c2ae8');
   const legacy = JSON.parse(bytes);
+  delete legacy.meta.briefing_version;
+  delete legacy.data_quality.decision_review.briefing;
+  assert.equal(createHash('sha256').update(JSON.stringify(legacy,null,2)).digest('hex'),'8b32a7cbd010d6ff04f0bdab5b76ade88a80f1372032be1b3bd1f28aef7ca18a');
   delete legacy.meta.path_version;
   delete legacy.data_quality.decision_review.path_assurance.support;
   assert.equal(createHash('sha256').update(JSON.stringify(legacy,null,2)).digest('hex'),
@@ -218,8 +221,8 @@ try {
   const [planned] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
   const full = await readFile(await planned.path());
   const selectedSha256 = createHash('sha256').update(full).digest('hex');
-  assert.equal(full.length,16468536);
-  assert.equal(selectedSha256,'d90b80c0b4fca558e98e40f44f1423410b0ff27937d5db3e449ea2cf27274c02');
+  assert.equal(full.length,16484120);
+  assert.equal(selectedSha256,'3b2b03c88acd52ee70a9340a9b67674e763588a679e5076500a5c2fd37575659');
   // 保留原人力方案摘要，另以真實下載檔核對逐項適用性與其他費用。
   await page.evaluate(() => {
     const r = window.testResult;
@@ -229,8 +232,8 @@ try {
   const [combined] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
   const detailed = await readFile(await combined.path());
   const assessmentSha256 = createHash('sha256').update(detailed).digest('hex');
-  assert.equal(detailed.length,16532014);
-  assert.equal(assessmentSha256,'a5b0362103c909832ac039eb4a902deaec1205c29579fd95709020fdf97f9ee0');
+  assert.equal(detailed.length,16547598);
+  assert.equal(assessmentSha256,'c34ab59f6298f87fe5480932e2a61594c16904de9237be73e4692b6a5be05983');
   const estimate = JSON.parse(detailed).data_quality.traceability.allocation.assessment.estimate;
   assert.deepEqual(estimate,{included:210,labor_twd:840000,spent_twd:945000,balance_twd:0,
     p1:0,p2:793,fewer_assets:209,per_asset_twd:4522});

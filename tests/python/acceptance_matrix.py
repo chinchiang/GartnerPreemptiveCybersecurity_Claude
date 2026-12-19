@@ -57,6 +57,7 @@ def matrix(platform, tmp):
             output.data_quality.files.find(f=>f.name===t.file).anomalies.push((t.field ?? t.path.at(-1)) + ' 含疑似指令');
           // 模擬模型只提供草稿，本機決策與追溯欄位不由模型提供。
           delete output.meta.decision_version;
+          delete output.meta.briefing_version;
           delete output.meta.path_version;
           delete output.meta.score_version;
           delete output.data_quality.decision_review;
@@ -96,6 +97,9 @@ def matrix(platform, tmp):
       for (const variant of ['baseline','no-intel','injection']) {
         const report=JSON.parse(readFileSync(root+'/review/'+variant+'/'+platform+'-output.json'));
         const snapshot=qualitySnapshot(report,data);
+        const trace=createHash('sha256').update(snapshot.trace).digest('hex');
+        delete snapshot.trace;
+        if(trace!==(variant==='no-intel'?expected.traceWithoutIntel:expected.trace)) throw Error('追溯摘要不一致 '+trace);
         const digest=createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
         if(digest!==expected[variant]) throw Error(variant+' 平臺結論摘要不一致 '+digest);
       }

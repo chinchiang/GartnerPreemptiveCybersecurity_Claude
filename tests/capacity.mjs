@@ -95,21 +95,21 @@ function checkSelectedReports() {
       const json = JSON.stringify(r.report,null,2);
       assert.ok(Buffer.byteLength(json) <= 16*1024*1024);
       if (day==='2026-10-16') {
-        assert.equal(Buffer.byteLength(json),16468548);
+        assert.equal(Buffer.byteLength(json),16484132);
         assert.equal(createHash('sha256').update(json).digest('hex'),
-          '05dd034b825e5ece32db7c24a8654c7b56420f0c63d3c63d79fe829d4127a347');
+          'b8531ee567b6ebcb7542f8d0e213f099c83b09b933d16a903bcd2d02216ec025');
       }
       if (day==='2026-10-17') {
-        assert.equal(Buffer.byteLength(json),16608495);
+        assert.equal(Buffer.byteLength(json),16624079);
         assert.equal(createHash('sha256').update(json).digest('hex'),
-          'b2061e5cc7dca3d7c3920c1df365dcd762aefa2c6fbc9dbd035e077f2e4f9c6c');
+          'cf89e5faa814c8575c4e297f6ac6cfc67074377e0d731ce13c4c722c7fca5758');
         const rich = rows.map(row=>({...row,fit:'yes',extra:1000000}));
         demo.applyDecision(r,demo.planRemediation(r,rich,{rate:800,budget:900000,totalBudget:1000000}));
         const assessed = JSON.stringify(r.report,null,2);
-        assert.equal(Buffer.byteLength(assessed),16676617);
+        assert.equal(Buffer.byteLength(assessed),16692201);
         assert.ok(Buffer.byteLength(assessed)<16*1024*1024);
         assert.equal(createHash('sha256').update(assessed).digest('hex'),
-          '50a7f7396606a58242563d289df02201276385e7d3ec1f99cc769b29970b6f05');
+          '7aacdc443b727a69a8a40b7380b53163451da88e4df3ec8fd6beadeb00127253');
         assert.ok(r.report.data_quality.decision_review.score_audit.rows.every(row=>row.inputs.consequences==='4--'));
         continue;
       }
@@ -139,7 +139,7 @@ new['meta']['scope_reference'] = ''
 rejected()
 `,folder],{encoding:'utf8',timeout:120000});
     if (result.status!==0) throw result.error || Error(result.stderr);
-    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16468548}));
+    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16484132}));
   } finally {
     rmSync(folder,{recursive:true,force:true});
   }

@@ -144,6 +144,10 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             gap = "觀測或期間不足，請更新連線紀錄"
             review = expected["data_quality"]["decision_review"]
             review["inventory_ids"] = [f"A{i:02d}" for i in range(1, 13)]
+            brief = actual["data_quality"]["decision_review"].pop("briefing")
+            if (actual["meta"].pop("briefing_version") != 1 or not all(s in markdown for s in brief["lines"])
+                    or len(brief["action_findings"]) != 8 or "改善建議 1 → 發現 " not in markdown):
+                raise AssertionError("管理複核或技術追溯不完整")
             detail = actual["data_quality"]["decision_review"].pop("path_assurance")
             if actual["meta"].pop("path_version") != 1 or len(detail["support"]["grades"]) != 9:
                 raise AssertionError("路徑證據分級缺漏")

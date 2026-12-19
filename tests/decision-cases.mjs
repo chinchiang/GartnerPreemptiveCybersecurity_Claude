@@ -34,6 +34,8 @@ export function* cases() {
     delete row.stability;
   }
   delete old.data_quality.decision_review.path_assurance;
+  delete old.data_quality.decision_review.briefing;
+  delete old.meta.briefing_version;
   delete old.meta.path_version;
   delete old.meta.score_version;
   delete old.data_quality.decision_review.precision;
@@ -109,6 +111,11 @@ export function* cases() {
     證據等級: x=>x.data_quality.decision_review.path_assurance.support.grades[0]='same_day',
     觀測跨度: x=>x.data_quality.decision_review.path_assurance.support.span_days[0]=999,
     缺段次日期: x=>x.data_quality.decision_review.path_checks[0].missing_period=[],
+    竄改管理複核: x=>x.data_quality.decision_review.briefing.lines[0]='已驗收',
+    措施錯配: x=>x.data_quality.decision_review.briefing.action_findings.reverse(),
+    提案錯配: x=>x.data_quality.decision_review.briefing.proposal_paths.reverse(),
+    延後複核: x=>x.data_quality.decision_review.follow_up[0].review_days=100,
+    缺少追溯: x=>delete x.data_quality.decision_review.briefing,
     虛構入口: x=>x.data_quality.decision_review.evidence.segments.supported_entries=['A01'],
     虛構候選: x=>x.data_quality.decision_review.evidence.network_basis='candidate',
     假平行: x=>x.data_quality.decision_review.path_assurance.support.parallel_steps[0]=[1],

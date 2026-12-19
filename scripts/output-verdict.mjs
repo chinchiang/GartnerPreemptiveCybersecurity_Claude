@@ -513,6 +513,12 @@ function consistentDecision(report) {
   const {data_quality:q, executive_summary:s} = report;
   const version = report.meta?.decision_version;
   const review = q?.decision_review ?? {};
+  if ('briefing_version' in (report.meta??{}) || 'briefing' in review) {
+    if (report.meta.briefing_version!==1 || !isDeepStrictEqual(review.briefing,demo.reportBrief(report))) return false;
+    const actions = report.remediation.items;
+    if (review.follow_up.length!==actions.length || actions.some((a,i)=>
+      review.follow_up[i].finding_id!==a.finding_id || review.follow_up[i].review_days!==(a.priority==='P1'?1:7))) return false;
+  }
   const pathVersion = report.meta?.path_version;
   if (pathVersion!==undefined || review.path_assurance?.support!==undefined) {
     if (pathVersion!==1 || !review.path_assurance?.support || !report.meta.analysis_date) return false;
