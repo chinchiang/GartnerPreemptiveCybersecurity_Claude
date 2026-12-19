@@ -69,7 +69,7 @@ def snapshot(report):
              review.get("unsupported"), review.get("incomplete_periods"),
              quality["inventory_completeness_estimate"], sorted(quality["missing_inputs"]),
              sorted(quality["out_of_scope_excluded"]), sorted(review.get("empty_or_disabled", [])),
-             sorted(f["name"] for f in quality["files"]))
+             sorted(f["name"] for f in quality["files"]), meta.get("score_version"))
     return scope, day, basis, rows
 
 

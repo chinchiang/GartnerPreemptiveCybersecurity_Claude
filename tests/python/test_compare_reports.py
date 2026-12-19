@@ -56,6 +56,10 @@ class PeriodComparison(unittest.TestCase):
         """
         before, after = json.loads(subprocess.check_output(
             ["node", "--input-type=module", "-e", program], cwd=ROOT, timeout=30))
+        legacy = copy.deepcopy(before)
+        del legacy["meta"]["score_version"]
+        del legacy["data_quality"]["decision_review"]["precision"]
+        self.assertIn("限制", periods.compare(legacy, after))
         change = periods.compare(before, after)
         self.assertEqual(change["路徑假設"]["持續出現序列"], 9)
         self.assertIn("無法據此判定可達性", change["路徑假設"]["提醒"])

@@ -925,6 +925,9 @@ class WorkflowRunTest(unittest.TestCase):
 
     def check_review(self, saved):
         review = saved["data_quality"].pop("decision_review")
+        self.assertEqual(saved["meta"].pop("score_version"), "precision-1")
+        self.assertEqual(review["precision"]["version"], "precision-1")
+        self.assertEqual(len(review["precision"]["rank"]), len(review["score_audit"]["rows"]))
         self.assertEqual(review["weight_trials"], 12)
         self.assertEqual(review["incomplete_periods"], 19)
         self.assertEqual(review["sensitive_findings"], 3)

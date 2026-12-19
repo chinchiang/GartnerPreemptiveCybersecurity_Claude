@@ -34,6 +34,8 @@ export function* cases() {
     delete row.stability;
   }
   delete old.data_quality.decision_review.path_assurance;
+  delete old.meta.score_version;
+  delete old.data_quality.decision_review.precision;
   delete old.meta.decision_version;
   delete old.executive_summary.decision.version;
   delete old.data_quality.traceability.version;
@@ -88,6 +90,11 @@ export function* cases() {
     誤認阻斷: x=>x.data_quality.decision_review.path_assurance.blocking_verified=true,
     段次: x=>x.data_quality.decision_review.path_assurance.routes[0].steps[0]='record',
     共用筆數: x=>x.data_quality.decision_review.path_assurance.points[0].paths=999,
+    試算版本: x=>x.meta.score_version='future',
+    缺少試算: x=>delete x.data_quality.decision_review.precision,
+    試算順位: x=>x.data_quality.decision_review.precision.rank[0]=99,
+    缺值上限: x=>x.data_quality.decision_review.precision.high[0]=-1,
+    營運衝擊: x=>x.data_quality.decision_review.score_audit.rows[0].inputs.consequences=[true,1,1],
     聯合順位: x=>x.data_quality.decision_review.score_audit.rows[0].stability.rank=99,
     折抵來源: x=>x.data_quality.decision_review.score_audit.rows[0].control_basis.verified=1,
     加總: x=>x.data_quality.decision_review.score_audit.rows[1].likelihood.exposure=7,

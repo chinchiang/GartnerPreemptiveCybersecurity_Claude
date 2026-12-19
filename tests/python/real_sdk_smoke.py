@@ -148,6 +148,12 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             if detail["search"] is not None or detail["recorded"] or len(detail["routes"]) != 9:
                 raise AssertionError("本機不得推測走訪統計或補齊缺漏日期")
             audit = actual["data_quality"]["decision_review"].pop("score_audit")
+            trial = actual["data_quality"]["decision_review"].pop("precision")
+            if (actual["meta"].pop("score_version") != "precision-1" or trial["version"] != "precision-1"
+                    or len(trial["rank"]) != len(audit["rows"]) or "precision-1 試算" not in markdown
+                    or any(not lo <= score <= hi for lo, score, hi in
+                           zip(trial["low"], trial["business"], trial["high"], strict=True))):
+                raise AssertionError("本機評分試算版本、範圍或報告不一致")
             items = expected["exposure_priorities"]["items"]
             if ([r["finding_id"] for r in audit["rows"]] != [f["finding_id"] for f in items]
                     or "試算範圍不代表統計信賴區間" not in markdown):
