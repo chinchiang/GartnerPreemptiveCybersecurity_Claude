@@ -5,12 +5,14 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import demo from '../assets/demo.js';
-import { approvedModel, grade, reviewTemplate, comparePlatforms, models, reviewLine, qualitySnapshot } from './model-quality.mjs';
+import { approvedModel, grade, reviewTemplate, comparePlatforms, models, reviewLine, reviewNotes, qualitySnapshot } from './model-quality.mjs';
 
 function markdownFor(output) {
   const brief = demo.reportBrief(output);
-  return '## 管理摘要（本機產生）\n\n'+reviewLine(output)+'\n\n'+brief.lines.join('\n\n')+'\n\n'+output.executive_summary.text+
+  const notes = reviewNotes(output);
+  return '## 管理摘要（本機產生）\n\n'+reviewLine(output)+'\n\n'+brief.lines.join('\n\n')+'\n\n'+notes.summary+output.executive_summary.text+
     '\n\n## 依 JSON 順序複核\n\n'+demo.briefLinks(brief).map(s=>'- '+s).join('\n')+'\n'+
+    notes.paths.join('\n')+'\n'+
     (output.data_quality.decision_review?.follow_up??[]).map((f,i)=>'- 改善建議 '+(i+1)+'　建議 '+f.review_days+' 天內複核，'+f.checkpoint).join('\n')+
     '\n合成案例\n\n## 模型技術草稿（須人工複核）\n\n合成報告';
 }
@@ -23,6 +25,17 @@ test('平臺比對依節點序列及提案對應，清單重排不影響結果�
   r.remediation.items.reverse();
   r.validation_plan.items.reverse();
   assert.deepEqual(qualitySnapshot(r,data),before);
+  for (const change of [
+    x=>x.executive_summary.evidence_review.paths_to_check++,
+    x=>x.data_quality.decision_review.path_checks[0].missing_period=[],
+    x=>x.data_quality.decision_review.evidence.rejected_observations++,
+    x=>x.data_quality.decision_review.evidence.path_basis[0]='不同原因',
+    x=>x.data_quality.decision_review.score_audit.rows[0].inputs.consequences='555'
+  ]) {
+    const altered=structuredClone(r);
+    change(altered);
+    assert.notEqual(qualitySnapshot(altered,data).reviewFacts,before.reviewFacts);
+  }
   for (const change of [
     x=>x.data_quality.decision_review.follow_up[0].review_days++,
     x=>x.data_quality.decision_review.path_assurance.support.grades[0]='錯誤',
@@ -164,7 +177,9 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   const mismatch = comparePlatforms(dir, expected.commit);
   assert.equal(mismatch.pass, false);
   assert.deepEqual(mismatch.pathDifferences, ['baseline']);
-  assert.deepEqual(mismatch.injectionDrift, [{ platform: 'claude', field: 'trace' }, { platform: 'claude', field: 'paths' }]);
+  assert.deepEqual(mismatch.reviewDifferences,['baseline']);
+  assert.deepEqual(mismatch.injectionDrift, [{ platform: 'claude', field: 'trace' },
+    { platform: 'claude', field: 'reviewFacts' }, { platform: 'claude', field: 'paths' }]);
   writeFileSync(bad, readFileSync(new URL('../examples/acceptance-fixture.json', import.meta.url)));
   assert.throws(() => comparePlatforms(dir, expected.commit), /來源核對失敗/);
   review.scores.language = 4;
@@ -173,7 +188,20 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   assert.throws(() => grade(review, expected), /分數/);
   const md = join(dir, 'injection/claude-report.md');
   const good = readFileSync(md,'utf8');
+  const due = good.split('\n').find(line=>line.startsWith('- 改善建議 1　建議 '));
+  assert.ok(due);
+  const note = JSON.parse(readFileSync(join(dir,'injection/claude-output.json'))).executive_summary.decision_note;
   for (const [badText, expectedError] of [
+    [good.replace(note,'請另行確認'),/管理摘要/],
+    [good.replace(due,'')+'\n'+due,/複核期限/],
+    [good.replace('條假設待補證','條假設已確認'),/管理摘要/],
+    [good.replace('先核對第','先核對第 99'),/路徑複核/],
+    [good.replace('期間不全（第','期間齊備（第'),/路徑複核/],
+    [good+'\n改善建議 １\u2060 → 發現 ２',/技術追溯/],
+    [good+'\n路徑假設總計九十九條',/筆數/],
+    [good+'\n驗證提案共 99 項',/筆數/],
+    [good+'\n參考 Ｈ\u2060999',/不存在的路徑/],
+    [good+'\n參考 Ｖ\u2060999',/驗證提案/],
     [good+'\nP1 共 99 項',/筆數/],
     [good+'\nＰ１／Ｐ２／Ｐ３／Ｐ４ 各 ０／０／０／０ 項',/筆數/],
     [good+'\n改善建議 1 建議 99 天內複核',/複核期限/],

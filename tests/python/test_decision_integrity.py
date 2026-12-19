@@ -64,8 +64,11 @@ class DecisionIntegrity(unittest.TestCase):
                       exposure_priorities={"items": [dict(priority="P1", score=90)]},
                       remediation={"items": [dict(priority="P1")]})
         for text in ("P1 共九十九項", "P1 / P2 / P3 / P4 各 0 / 0 / 0 / 0 項",
-                     "改善建議 1 建議 99 天內複核", "所有風險均已解除"):
+                     "改善建議 1 建議 99 天內複核", "所有風險均已解除",
+                     "路徑假設共一條", "驗證提案共計 １ 筆", "改善建議總計兩項",
+                     "路徑假設已證實可達", "預估效益已實現", "Ｈ\u2060999", "Ｖ\u2060999"):
             self.assertFalse(periods.workflow.draft_matches(text, report))
+        self.assertTrue(periods.workflow.draft_matches("改善建議共一項，路徑假設共０條，預估效益尚未實現", report))
         self.assertTrue(periods.workflow.draft_matches("P1 共 1 項，改善建議 1 建議 1 天內複核", report))
 
     def test_inventory(self):

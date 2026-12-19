@@ -499,8 +499,14 @@ function decisionEvidence(report, review, rows) {
   return true;
 }
 
-export function managementClaims(value,rows,actions) {
+export function managementClaims(value,rows,actions,report) {
   const text=countText(value).replace(/\s+/gu,' ');
+  // 僅比對明示的總數，避免把「缺改善建議 1 項」或序號當成總數。
+  const totals = {路徑假設:report?.attack_path_hypotheses?.items?.length,
+    改善建議:actions.length,驗證提案:report?.validation_plan?.items?.length};
+  for (const [,label,n] of text.matchAll(/(路徑假設|改善建議|驗證提案)\s*(?:總計|合計|總共|共有|共計|共|總數為)\s*([0-9]+)\s*[條項筆件]/gu))
+    if (+n!==totals[label]) return false;
+  if (/(?:路徑假設|攻擊路徑)(?:均|全部|全數|皆)?已(?:證實|確認|驗證)(?:可達|阻斷)|(?:預估效益|改善措施)(?:均|全部|全數|皆)?已(?:實現|驗收完成)/u.test(text.replace(/\s+/gu,''))) return false;
   const counts={P1:0,P2:0,P3:0,P4:0};
   let highest;
   for (const row of rows) {
@@ -530,7 +536,7 @@ function consistentDecision(report) {
   const {data_quality:q, executive_summary:s} = report;
   if (!report.refused && s && report.exposure_priorities?.items &&
       !managementClaims([s.text,s.decision_note,...(s.decisions_requested??[])].join('\n'),
-        report.exposure_priorities.items,report.remediation?.items??[])) return false;
+        report.exposure_priorities.items,report.remediation?.items??[],report)) return false;
   const version = report.meta?.decision_version;
   const review = q?.decision_review ?? {};
   if ('briefing_version' in (report.meta??{}) || 'briefing' in review) {

@@ -129,8 +129,32 @@ Node.js 22、24 各通過 814 項，各略過 7 項 Windows 專屬測試。Pytho
 - Node.js 22、24 各通過 818 項，各略過 7 項 Windows 專屬測試。Python 3.11、3.12 各通過 280 項。六平臺離線 SDK 與 18 組合成情境、250 組路徑核對、容量及跨期比較通過。靜態檢查 46 項、Chromium 124 項、發布檔案 39 個及 ZIP 9 個通過。三種大型完整報告 SHA-256 和 13 張本機截圖與第三批一致。
 - 本批尚待遠端 Windows、Firefox、WebKit、直接開啟本機檔案、正式視覺基準及部署後驗證。
 
+第四批已於 `5e578b8` [正式發布](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50495376580)。[推送](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50494930290)與[合併前驗證](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50494934002)共 28 項工作成功，補齊上述遠端驗收。三種瀏覽器共 18 次完整報告 SHA-256 符合基準。來源及部署頁各輪符合已核准的配對，其餘 11 張一致。雙重簽證、線上驗證與三份發布證據回讀通過。
+
+## 第五批 P9-21 至 P9-25
+
+以第四批正式版為基準，純靜態網站、正式評分、權重、分級及完整報告 JSON 欄位均維持原狀。檢查範圍為管理摘要、決策請求、決策附註、技術草稿及六平臺離線驗收。
+
+| 項目 | 驗收依據 |
+|---|---|
+| P9-21 管理數字 | JavaScript 與 Python 依明細比對明列的路徑假設、改善建議及驗證提案總數。涵蓋全形、中文數字及部分隱藏字元。只比對「共」「總計」等明示總數，不將建議序號或缺少建議的數量當作總數。 |
+| P9-22 決策限制 | 攔下「路徑假設全數已證實可達」「預估效益已實現」等未經支持的明示結論。保留「預估效益尚未實現」等保留判斷。技術草稿另核對 H、V 代碼。 |
+| P9-23 跨格式追溯 | 有本機複核摘要時，依 JSON 重建決策附註位置、跨級及待補證筆數、順位移動、逐條路徑分級、跨度、平行段次、先核對段次、判斷依據與缺漏。複核期限必須出現在本機區段，模型草稿不能替代。 |
+| P9-24 六平臺複核差異 | `reviewFacts` 依節點序列與發現代碼比對觀測統計、逐段缺口、補證原因、中斷、人身安全及復原衝擊。平臺間差異列入 `reviewDifferences`，同平臺注入前後差異列入 `injectionDrift`，任一均不放行。對外只列差異類別與情境。 |
+| P9-25 離線一致性 | `tests/fixtures/platform-quality.json` 保留原有結論與追溯雜湊，另鎖定由網站合成案例算出的複核摘要。基準及注入情境預期 14 筆發現、5 筆 P1，缺情資時 14 筆發現、4 筆 P1。三種情境均有 9 條假設、8 項建議。 |
+
+### 限制及重現
+
+以 `node --test scripts/model-quality.test.mjs scripts/decision-report.test.mjs` 及 `python3 -m unittest discover -s tests/python -p test_decision_integrity.py` 測試異常報告。六平臺在各自已安裝鎖定 SDK 的環境執行 `python3 tests/python/acceptance_matrix.py 平臺代碼`，使用合成回覆替代供應商傳輸。不同寫法、否定語意、事實真偽與缺漏仍須人工審閱。真實付費模型驗收持續獨立列管。
+
+### 第五批本機回歸紀錄
+
+六平臺各三組離線情境共 18 組，結論、追溯及新增複核摘要均相符。六份獨立技能包解壓後預演通過。略過逐條路徑複核、排除觀測統計、補證原因、總數及效益宣稱五種突變均被攔下。
+
+Node.js 22、24 各通過 818 項，各略過 7 項 Windows 專屬測試。Python 3.11、3.12 各通過 280 項。靜態檢查 46 項、Chromium 124 項、路徑跨語言核對 250 組、發布子目錄、容量、跨期比較、39 個發布檔案及 9 個 ZIP 均通過。三種大型完整報告 SHA-256 和 13 張本機截圖與第四批相符。第五批的 Windows、跨瀏覽器、直接開啟本機檔案、正式視覺基準與部署後驗證留待遠端發布。
+
 ## 後續批次及獨立列管
 
-P9-21 至 P9-25 報告與六平臺一致性，以及 P9-26 至 P9-30 跨期成效、資料保護與結案。
+P9-26 至 P9-30 跨期成效、資料保護與結案。
 
 持續追蹤 P8-09 專家盲評與正式權重校準、P2-01 Gartner 原文、六平臺付費模型驗收、GitHub 分支保護、Dependabot 安全設定及七份歷史證據站外封存與復原演練。[季度查證 #8](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/issues/8) 另行追蹤。第九階段 GitHub 發布證據預定於 2027 年 3 月 19 日到期。

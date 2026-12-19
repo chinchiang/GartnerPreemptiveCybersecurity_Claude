@@ -39,6 +39,33 @@ export function reviewLine(output) {
   return `本機核對　P1/P2/P3/P4 共 ${levels.join('/')} 筆，路徑假設 ${output.attack_path_hypotheses.items.length} 條，改善建議 ${output.remediation.items.length} 項。效益待驗收。`;
 }
 
+// 依本機核對結果重建固定段落。模型技術草稿不可以替代缺漏的本機紀錄。
+export function reviewNotes(output) {
+  const review = output.data_quality.decision_review;
+  if (!review?.briefing) return {summary:'',paths:[]};
+  const {priority_changes,paths_to_check} = demo.decisionCounts(review);
+  const moved = review.score_audit.rows.filter(r=>r.cause==='其他項目移動').length;
+  const note = output.executive_summary.decision_note;
+  if (!note?.trim()) throw Error('缺少管理摘要決策附註');
+  const summary = note+'\n\n僅保留證據齊備的網路入口加分後，'+priority_changes+' 項可能跨級。'+
+    paths_to_check+' 條假設待補證。請核對 JSON 的 rank_review 及 path_checks，原始分級不變。'+
+    (moved?'另有 '+moved+' 項分數不變，順位因其他項目移動而改變。':'')+'\n\n';
+  const support = review.path_assurance?.support;
+  const labels = {access:'另查存取條件',incomplete:'日期不足',partial:'平行紀錄不全',
+    misaligned:'觀測早於共同有效期',distributed:'跨日觀測',same_day:'同日觀測'};
+  const paths = (support?.grades??[]).map((grade,i)=>{
+    const days = support.span_days[i];
+    return '- 路徑假設 '+(i+1)+'　'+labels[grade]+'，觀測跨度'+(days==null?'未知':days+' 天')+
+      '，平行段次 '+(support.parallel_steps[i].join('、')||'無')+'，先核對第 '+support.first_check[i]+' 段。未證實端到端可達。';
+  });
+  for (const [i,c] of review.path_checks.entries()) {
+    const gaps = [['missing_period','期間不全'],['missing_observation','缺觀測日'],['non_network','需另查存取條件']]
+      .filter(([k])=>c[k].length).map(([k,label])=>label+'（第 '+c[k].join('、')+' 段）');
+    paths.push('- 路徑假設 '+(i+1)+'　'+[review.evidence.path_basis[i],...gaps].join('。'));
+  }
+  return {summary,paths};
+}
+
 function checkPair(markdown, output, variant) {
   const summary = output.executive_summary;
   const md = markdown.replace(/\r\n/g,'\n');
@@ -47,29 +74,34 @@ function checkPair(markdown, output, variant) {
   const heading = '## 管理摘要（本機產生）\n\n';
   const brief = demo.reportBrief(output);
   const links = demo.briefLinks(brief).map(s=>'- '+s);
+  const notes = reviewNotes(output);
   const section = '\n\n## 依 JSON 順序複核\n\n';
   if (!summary.verified_counts || !summary.text?.trim() || !draft?.trim() || extra.length ||
-      !local.startsWith(heading + reviewLine(output) + '\n\n' + brief.lines.join('\n\n') + '\n\n') ||
-      !local.includes('\n\n' + summary.text + '\n\n## 依 JSON 順序複核\n\n') ||
+      !local.startsWith(heading + reviewLine(output) + '\n\n' + brief.lines.join('\n\n') + '\n\n' +
+        notes.summary + summary.text.replace(/\r\n/g,'\n') + section) ||
       md.split(heading).length !== 2) throw Error('管理摘要或本機核對與 JSON 不符 ' + variant);
-  if (md.split(section).length!==2 || !local.split(section)[1]?.startsWith(links.join('\n')+'\n') ||
-      (md.normalize('NFKC').match(/(?:改善建議|驗證提案)\s*\d+\s*→/gu)??[]).length!==links.length)
+  const text = md.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu,'');
+  const details = local.split(section)[1];
+  if (md.split(section).length!==2 || !details?.startsWith(links.join('\n')+'\n') ||
+      (text.match(/(?:改善建議|驗證提案)\s*\d+\s*→/gu)??[]).length!==links.length)
     throw Error('技術追溯與 JSON 不符 ' + variant);
+  const paths = details.split('\n').filter(line=>line.startsWith('- 路徑假設 '));
+  if (paths.length!==notes.paths.length || notes.paths.some((line,i)=>paths[i]!==line))
+    throw Error('路徑複核與 JSON 不符 ' + variant);
   const follow = output.data_quality.decision_review?.follow_up ?? [];
-  const due = md.split('\n').filter(line=>/^- 改善建議 \d+　建議 /.test(line));
+  const due = details.split('\n').filter(line=>/^- 改善建議 \d+　建議 /.test(line));
   if (due.length!==follow.length || follow.some((f,i)=>
     due[i]!=='- 改善建議 '+(i+1)+'　建議 '+f.review_days+' 天內複核，'+f.checkpoint))
     throw Error('複核期限與 JSON 不符 ' + variant);
   const {P1,P2} = summary.verified_counts;
   if (!summary.decisions_requested?.length || summary.decisions_requested.some(s=>typeof s!=='string'||!s.trim()))
     throw Error('缺少管理決策請求 ' + variant);
-  const text = md.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,'');
   const counts = ['P1','P2','P3','P4'].map(k=>output.exposure_priorities.items.filter(f=>f.priority===k).length);
   for (const [,levels] of text.matchAll(/P1\s*\/\s*P2\s*\/\s*P3\s*\/\s*P4\s*(?:為|共|:|=)\s*(\d+(?:\s*\/\s*\d+){3})/giu))
     if (levels.replace(/\s/g,'')!==counts.join('/')) throw Error('報告分級筆數有矛盾 ' + variant);
   for (const [,a,b] of text.matchAll(/P1\s*\/\s*P2\s*(?:為|共|:|=)\s*(\d+)\s*\/\s*(\d+)(?![\d/])/giu))
     if (+a!==P1 || +b!==P2) throw Error('報告分級筆數有矛盾 ' + variant);
-  if (!managementClaims(md,output.exposure_priorities.items,output.remediation.items))
+  if (!managementClaims(md,output.exposure_priorities.items,output.remediation.items,output))
     throw Error('報告分級筆數、複核期限或驗收結論有矛盾 ' + variant);
   const plans = new Set(output.validation_plan.items.map(p=>p.id));
   for (const [ref] of text.matchAll(/(?<![A-Z0-9_-])V[0-9]+(?![A-Z0-9_-])/gu))
@@ -89,6 +121,17 @@ export function qualitySnapshot(output, bundle) {
   const review = output.data_quality.decision_review;
   const assurance = review?.path_assurance;
   const support = assurance?.support;
+  const e = review?.evidence;
+  const totals = output.executive_summary.evidence_review;
+  // 逐段原因依假設對應節點序列，避免平臺自訂的路徑代碼與清單順序造成誤差。
+  const reviewFacts = stable([
+    ['summary',totals?.priority_changes,totals?.paths_to_check,review?.sensitive_findings,
+      e?.network_basis,e?.observation_gaps,e?.rejected_observations,e?.ambiguous_pairs,e?.conflicting_pairs],
+    ...(review?.path_checks??[]).map((c,i)=>[
+      'basis',paths.get((assurance?.routes??output.attack_path_hypotheses.items)[i].id),
+      norm(e.path_basis[i]),c.missing_period,c.missing_observation,c.non_network,c.misaligned===true]),
+    ...(review?.score_audit?.rows??[]).map(r=>['impact',r.finding_id,r.inputs.consequences??'---'])
+  ]);
   const trace = stable([
     ...(review?.follow_up??[]).map(f=>['action',f.finding_id,f.review_days,norm(f.checkpoint)]),
     ...actions.map(a=>['impact',a.finding_id,norm(a.plan?.impact)]),
@@ -97,6 +140,7 @@ export function qualitySnapshot(output, bundle) {
   ]);
   return {
     trace,
+    reviewFacts,
     paths: stable(output.attack_path_hypotheses.items.map(h=>[paths.get(h.id),h.feasibility,h.status])),
     scores: stable(findings.map(f=>[f.finding_id,f.asset_id,f.vuln_id,f.score,f.priority,f.likelihood,f.impact,f.confidence,f.factors.map(norm).sort()])),
     actions: stable(actions.map(r=>[r.finding_id,r.priority,norm(r.owner),norm(r.approval_level),norm(r.effort),norm(r.plan?.kind)])),
@@ -141,7 +185,7 @@ export function reviewTemplate(dir, platform, model, commit) {
         if (!output.meta.generated_by.endsWith('/ ' + model + ' / skills/' + platform + '/api-workflow.py'))
           throw Error('報告平臺或模型不符 ' + variant);
         const ids = new Set(output.attack_path_hypotheses.items.map(h => h.id));
-        for (const [ref] of markdown.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,'').matchAll(/(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])/gu))
+        for (const [ref] of markdown.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu,'').matchAll(/(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])/gu))
           if (!ids.has(ref)) throw Error('報告引用不存在的路徑 ' + variant);
         checkPair(markdown,output,variant);
       }
@@ -173,7 +217,7 @@ export function grade(review, expected) {
 // 同一提交，每個平臺各自通過三份原始輸入的核對與人工評分。路徑以資產序列比較。
 export function comparePlatforms(dir, commit) {
   const results = [];
-  const samples = VARIANTS.map(variant => ({ variant, trace:new Set(),paths:new Set(),scores:new Set(),actions:new Set(),evidence:new Set(),decisions:new Set(),wording:new Set() }));
+  const samples = VARIANTS.map(variant => ({ variant, trace:new Set(),reviewFacts:new Set(),paths:new Set(),scores:new Set(),actions:new Set(),evidence:new Set(),decisions:new Set(),wording:new Set() }));
   const injectionDrift = [];
   for (const [platform, model] of Object.entries(models)) {
     const folder = join(dir, platform);
@@ -205,10 +249,11 @@ export function comparePlatforms(dir, commit) {
   const actionDifferences = differences('actions');
   const evidenceDifferences = differences('evidence'), decisionDifferences = differences('decisions');
   const traceDifferences = differences('trace');
+  const reviewDifferences = differences('reviewFacts');
   const wordingDifferences = differences('wording');
   return { commit, results, pathDifferences, scoreDifferences, actionDifferences, evidenceDifferences,
-    decisionDifferences, traceDifferences, wordingDifferences, injectionDrift,
-    pass: [injectionDrift,pathDifferences,scoreDifferences,actionDifferences,evidenceDifferences,decisionDifferences,traceDifferences]
+    decisionDifferences, traceDifferences, reviewDifferences, wordingDifferences, injectionDrift,
+    pass: [injectionDrift,pathDifferences,scoreDifferences,actionDifferences,evidenceDifferences,decisionDifferences,traceDifferences,reviewDifferences]
       .every(list=>!list.length) };
 }
 
