@@ -18,6 +18,19 @@ class PeriodComparison(unittest.TestCase):
         self.new = copy.deepcopy(self.old)
         self.new["meta"]["analysis_date"] = "2026-09-15"
 
+    def test_report_byte_boundary(self):
+        raw = json.dumps(self.new, ensure_ascii=False).encode("utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "report.json"
+            for delta in (-1, 0, 1):
+                with self.subTest(delta=delta):
+                    path.write_bytes(raw.ljust(16 * 1024 * 1024 + delta))
+                    if delta > 0:
+                        with self.assertRaises(ValueError):
+                            periods.load(path)
+                    else:
+                        self.assertEqual(periods.compare(self.old, periods.load(path))["持續出現"], 14)
+
     def test_same_findings(self):
         totals = periods.compare(self.old, self.new)
         self.assertEqual(totals["持續出現"], 14)

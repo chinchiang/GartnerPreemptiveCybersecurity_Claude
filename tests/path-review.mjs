@@ -100,12 +100,14 @@ const additional = [
   ['觀測缺漏', [start, route], null]
 ];
 const review = { tp:0, tn:0, fp:0, fn:0, abstain:0, unknown:0 };
+const outcomes = [];
 for (const [label, edges, truth] of additional) {
   const { data } = prepare(scenarios[0]);
   data.topology = { crown_jewels:['A06'], edges };
   const result = demo.analyze(data);
   const { evidence } = demo.toSchema(result, data).data_quality.decision_review;
   const predicted = { candidate:true, unknown:null, not_found:false }[evidence.network_basis];
+  outcomes.push(evidence.network_basis);
   if (truth === null) {
     review.unknown++;
     assert.equal(predicted, null, label);
@@ -115,3 +117,59 @@ for (const [label, edges, truth] of additional) {
 }
 assert.deepEqual(review, { tp:15, tn:14, fp:0, fn:0, abstain:11, unknown:12 });
 console.log(JSON.stringify({ additional:additional.length, review }));
+
+// 57ff0ef 逐案對照，順序同 additional，標記不參與推論。
+assert.deepEqual(outcomes, [
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "candidate",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "not_found",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown",
+  "unknown"
+]);
