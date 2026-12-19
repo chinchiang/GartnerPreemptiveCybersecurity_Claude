@@ -82,6 +82,8 @@ try {
     return JSON.parse(readFileSync(await file.path(), 'utf8'));
   };
   const original = await download('#dl-json');
+  assert.equal(original.meta.path_version,1);
+  assert.match(await page.textContent('#case-output'),/先核對第 [1-5] 段。未證實端到端可達/);
   const precision = original.data_quality.decision_review.precision;
   assert.equal(precision.version, 'precision-1');
   assert.ok((await page.textContent('#case-output')).includes('營運試算 '+precision.business[0]+' 分'));

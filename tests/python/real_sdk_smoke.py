@@ -145,6 +145,8 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             review = expected["data_quality"]["decision_review"]
             review["inventory_ids"] = [f"A{i:02d}" for i in range(1, 13)]
             detail = actual["data_quality"]["decision_review"].pop("path_assurance")
+            if actual["meta"].pop("path_version") != 1 or len(detail["support"]["grades"]) != 9:
+                raise AssertionError("路徑證據分級缺漏")
             if detail["search"] is not None or detail["recorded"] or len(detail["routes"]) != 9:
                 raise AssertionError("本機不得推測走訪統計或補齊缺漏日期")
             audit = actual["data_quality"]["decision_review"].pop("score_audit")
