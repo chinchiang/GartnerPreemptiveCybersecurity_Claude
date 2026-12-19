@@ -103,6 +103,13 @@ function checkSelectedReports() {
         assert.equal(Buffer.byteLength(json),16608495);
         assert.equal(createHash('sha256').update(json).digest('hex'),
           'b2061e5cc7dca3d7c3920c1df365dcd762aefa2c6fbc9dbd035e077f2e4f9c6c');
+        const rich = rows.map(row=>({...row,fit:'yes',extra:1000000}));
+        demo.applyDecision(r,demo.planRemediation(r,rich,{rate:800,budget:900000,totalBudget:1000000}));
+        const assessed = JSON.stringify(r.report,null,2);
+        assert.equal(Buffer.byteLength(assessed),16676617);
+        assert.ok(Buffer.byteLength(assessed)<16*1024*1024);
+        assert.equal(createHash('sha256').update(assessed).digest('hex'),
+          '50a7f7396606a58242563d289df02201276385e7d3ec1f99cc769b29970b6f05');
         assert.ok(r.report.data_quality.decision_review.score_audit.rows.every(row=>row.inputs.consequences==='4--'));
         continue;
       }

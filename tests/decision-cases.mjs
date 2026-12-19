@@ -65,6 +65,24 @@ export function* cases() {
     }
   }
 
+  for (const cap of [null,0,109,110,220,400]) {
+    const plan=demo.planRemediation(r,[
+      {id:'F003',state:'partial',hours:1,after:['F001'],fit:'yes',extra:10},
+      {id:'F001',state:'pending',hours:1,after:[],fit:'yes',extra:10},
+      {id:'F012',state:'pending',hours:2,after:[],fit:'no',extra:null},
+      {id:'F009',state:'pending',hours:1,after:[],fit:'yes',extra:0}
+    ],{rate:100,budget:200,totalBudget:cap});
+    demo.applyDecision(r,plan);
+    yield ['總預算 '+cap,true,structuredClone(r.report)];
+    for (const [key,value] of Object.entries({fit:['yes'],extra_twd:[false],cap_twd:-1,verified:true,
+        known_twd:0,estimate:{},outcomes:['included'],minimum_shortfall_twd:999})) {
+      const bad=structuredClone(r.report);
+      bad.data_quality.traceability.allocation.assessment[key]=value;
+      yield ['總預算竄改 '+cap+' '+key,false,bad];
+    }
+  }
+
+
   const changes = {
     可行性:x=>x.attack_path_hypotheses.items[0].feasibility=0,
     摘要最高分:x=>x.executive_summary.text='最高分 10 分',

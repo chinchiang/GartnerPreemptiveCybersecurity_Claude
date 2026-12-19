@@ -265,3 +265,64 @@ test('64 項根本修正仍逐項複核，65 項保留剩餘風險並標示未�
   assert.equal(e.scheduled.worst.lost_fixes,64);
   assert.equal(e.planned.p1+1,e.scheduled.p1);
 });
+
+test('措施適用性、其他費用與總預算分開，未確認及前置受阻均不認列',()=>{
+  const r=sample();
+  const rows=[
+    {...choice('F003',1,['F001']),fit:'yes',extra:5},
+    {...choice('F001',1),fit:'unknown',extra:null},
+    {...choice('F009',1),fit:'yes',extra:0},
+    {...choice('F012',1),fit:'no',extra:1},
+    {...choice('F006',0),fit:'yes',extra:0}
+  ];
+  const run=totalBudget=>demo.planRemediation(r,rows,{rate:100,totalBudget}).assessment;
+  const a=run(0);
+  assert.deepEqual(a.outcomes,['unconfirmed','dependency','temporary','unsuitable','included']);
+  assert.equal(a.known_twd,406);
+  assert.equal(a.total_twd,null);
+  assert.equal(a.minimum_shortfall_twd,406);
+  assert.deepEqual(a.estimate,{included:1,labor_twd:0,spent_twd:0,balance_twd:0,p1:5,p2:2,
+    fewer_assets:1,per_asset_twd:0});
+  assert.equal(run(null).estimate,null);
+  rows[1].fit='yes';
+  assert.equal(run(500).outcomes[0],'cost');
+  rows[1].extra=10;
+  assert.equal(run(109).outcomes[0],'total_limit');
+  assert.deepEqual(run(110).outcomes.slice(0,2),['included','total_limit']);
+  assert.equal(run(215).estimate.per_asset_twd,108);
+  rows[1].fit='no';
+  rows[1].checked=true;
+  rows[1].state='reviewed';
+  assert.match(demo.planRemediation(r,rows,{rate:100}).error,/不適用/);
+});
+
+test('雙重預算以手算門檻核對 120 組情境，同資產只在最後一筆移除時減少',()=>{
+  const r=sample();
+  for (const fit of ['yes','no','unknown']) for (const budget of [0,99,100,199,200])
+    for (const totalBudget of [0,149,150,151,249,250,251,1000000]) {
+      const rows=[{...choice('F002',1,['F001']),extra:0,fit:'yes'},{...choice('F001',1),fit,extra:50}];
+      const plan=demo.planRemediation(r,rows,{rate:100,budget,totalBudget});
+      const e=plan.assessment.estimate;
+      const first=fit==='yes' && budget>=100 && totalBudget>=150;
+      const both=fit==='yes' && budget>=200 && totalBudget>=250;
+      assert.equal(e.spent_twd,both?250:first?150:0);
+      assert.equal(e.fewer_assets,Number(both));
+      assert.equal(e.per_asset_twd,both?250:null);
+      assert.equal(e.p1,5-Number(first));
+      assert.equal(e.p2,3-Number(both));
+      assert.equal(plan.assessment.verified,false);
+    }
+});
+
+test('總預算與其他費用拒絕無效金額，缺人力成本保留已知費用',()=>{
+  const r=sample(), row={...choice('F003',null),fit:'yes',extra:501};
+  const a=demo.planRemediation(r,[row],{totalBudget:500}).assessment;
+  assert.equal(a.minimum_shortfall_twd,1);
+  assert.equal(a.estimate.included,0);
+  assert.equal(a.outcomes[0],'cost');
+  for (const n of [-1,0.1,1000001,true,NaN,Infinity,'0']) {
+    assert.ok(demo.planRemediation(r,[row],{totalBudget:n}).error);
+    assert.ok(demo.planRemediation(r,[{...row,extra:n}]).error);
+  }
+  assert.ok(demo.planRemediation(r,[{...row,fit:'approved'}]).error);
+});

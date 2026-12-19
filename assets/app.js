@@ -414,7 +414,9 @@
       </fieldset>
       <div id="planning" hidden>
         <div class="plan-inputs"><label>每小時人力成本（元）<input id="plan-rate" type="number" min="0" max="1000000"></label>
-          <label>人力預算（元）<input id="plan-budget" type="number" min="0" max="1000000"></label></div>
+          <label>人力預算（元）<input id="plan-budget" type="number" min="0" max="1000000"></label>
+          <label>含其他費用的總預算（元）<input id="plan-total" type="number" min="0" max="1000000"></label></div>
+        <p class="small">請先核對資產版本、廠商相容性、核准與維護窗口，再確認適用性。其他費用可含授權、設備與外包，無費用請填 0，未知留白。共用費用只列一次，其他受益項目須指定該項為前置。</p>
         <p class="small">請自行指定相依順序。只有根本修正可回報已改善，須核對驗收證據及完成前置項目。暫時緩解保留原分數。</p>
         <div id="plan-rows"></div>
       </div>
@@ -508,6 +510,20 @@
       label + '（第 ' + steps.join('、') + ' 段）').join('。') || '各段均有近期網路紀錄，仍待核實';
   }
 
+  function assessmentNotes(a,rows) {
+    if (!a) return [];
+    const fit = {unknown:'待確認',yes:'適用',no:'不適用'};
+    const reason = {unsuitable:'改選其他措施',unconfirmed:'請確認適用性',temporary:'保留原風險',
+      dependency:'前置未納入',cost:'請補成本',unknown_budget:'請補總預算',labor_limit:'超出人力預算',
+      total_limit:'超出總預算',included:'納入試算，待驗收'};
+    const lines = ['總預算按排程逐項檢查，另受已填的人力預算限制。跳過不符條件者，不保證最佳。以下人力方案未套用適用性與其他費用。'];
+    if (a.minimum_shortfall_twd>0) lines.push('全選至少超出總預算 '+a.minimum_shortfall_twd+' 元。');
+    if (a.estimate) lines.push('試算餘額 '+a.estimate.balance_twd+' 元。每減少一項高優先資產的平均成本'+
+      (a.estimate.per_asset_twd==null ? '無法估算。' : '約 '+a.estimate.per_asset_twd+' 元（向上取整）。'));
+    return lines.concat(rows.map((r,i)=>(r.id??r.finding_id)+' · '+fit[a.fit[i]]+' · 其他費用 '+
+      (a.extra_twd[i]==null?'待補':a.extra_twd[i]+' 元')+' · '+reason[a.outcomes[i]]));
+  }
+
   function effectNotes(allocation) {
     if (!allocation?.effects) return [];
     const {planned,reported,scheduled,alternative,delta} = allocation.effects;
@@ -547,6 +563,10 @@
         <tbody><tr><th scope="row">原始清冊</th>${summary(c.before)}</tr><tr><th scope="row">依人工回報試算</th>${summary(reported.snapshot)}</tr><tr><th scope="row">符合前置條件的根本修正成功（未限預算）</th>${summary(c.planned.snapshot)}</tr><tr><th scope="row">根本修正全數成功</th>${summary(c.estimated)}</tr></tbody></table></div>
       <p>回報已改善 ${reported.completed} 項、部分改善 ${reported.partial} 項、待驗證 ${reported.pending} 項。系統未查驗證據，部分改善與待驗證均保留原分數。</p>
       <h4>方案效益與驗收風險</h4>
+      <h4>適用性與總預算複核</h4>
+      <p>${esc(window.DEMO.assessmentLine(c.assessment))}</p>
+      <ul>${assessmentNotes(c.assessment,c.order).map(line=>`<li>${esc(line)}</li>`).join('')}</ul>
+      <h4>人力預算情境</h4>
       <ul>${effectNotes(c).map(line=>`<li>${esc(line)}</li>`).join('')}</ul>
       <h4>整併後的改善作業</h4>
       <p>所選 ${c.actions.length} 筆發現共 ${c.groups.length} 組。工時逐筆加總，驗收分開核對。因前置僅暫時緩解而暫緩的根本修正為 ${c.planned.blocked.map(esc).join('、') || '無'}。</p>
@@ -628,7 +648,7 @@
     if (!controls.length) return;
     const clear = $('#clear-remedies', el), save = $('#dl-comparison', el);
     const planning = $('#planning', el), rows = $('#plan-rows', el);
-    const rate = $('#plan-rate', el), budget = $('#plan-budget', el);
+    const rate = $('#plan-rate', el), budget = $('#plan-budget', el), total = $('#plan-total', el);
     const number = input => input.validity.badInput ? NaN : input.value === '' ? null : input.valueAsNumber;
     let comparison = null;
     function selectRows() {
@@ -641,6 +661,8 @@
         row.dataset.id = id;
         row.innerHTML = `<legend>${esc(id)}</legend><div class="plan-inputs">
           <label>預估工時<input type="number" data-hours min="0" max="1000000"></label>
+          <label>措施適用性<select data-fit><option value="unknown">待確認</option><option value="yes">適用</option><option value="no">不適用</option></select></label>
+          <label>其他費用（元）<input type="number" data-extra min="0" max="1000000"></label>
           <label>改善狀態<select data-state><option value="pending">待驗證</option><option value="partial">部分改善</option>
           ${R.recs.find(r => r.finding_id === id).plan.kind === '根本修正' ? '<option value="reviewed">已改善</option>' : ''}</select></label>
           <label class="checkbox-row" hidden><input type="checkbox" data-evidence>已核對驗收證據</label></div>
@@ -648,7 +670,7 @@
             `<label class="checkbox-row"><input type="checkbox" data-after value="${esc(c.value)}">${esc(c.value)}</label>`).join('')}</div></details>`;
         rows.append(row);
       }
-      if (!active.size) rate.value = budget.value = '';
+      if (!active.size) rate.value = budget.value = total.value = '';
       planning.hidden = !active.size;
       update();
     }
@@ -658,9 +680,10 @@
         evidence.parentElement.hidden = state !== 'reviewed';
         if (state !== 'reviewed') evidence.checked = false;
         return { id: row.dataset.id, hours: number($('[data-hours]', row)), state, checked: evidence.checked,
+          fit: $('[data-fit]',row).value, extra: number($('[data-extra]',row)),
           after: $$('[data-after]:checked', row).map(c => c.value) };
       });
-      const plan = window.DEMO.planRemediation(R, choices, { rate: number(rate), budget: number(budget) });
+      const plan = window.DEMO.planRemediation(R, choices, { rate: number(rate), budget: number(budget), totalBudget:number(total) });
       comparison = plan?.error ? null : plan;
       window.DEMO.applyDecision(R, comparison, choices.length > 0 && !comparison);
       renderDecision(R, el, !!choices.length);
@@ -930,7 +953,7 @@
         row.finding_id + ' · ' + states[row.state] + (row.blocked ? ' · 前置受阻' : '') +
         ' · 前置 ' + (row.after.join('、') || '無'));
       const proposals = trace.proposals.map(row => row.path_id + ' · 驗證提案 ' + row.validation_id + '，尚未執行');
-      const crosswalk = [...effectNotes(trace.allocation),...links,...proposals,...checks].map(line => '- ' + line).join('\n');
+      const crosswalk = [...assessmentNotes(trace.allocation?.assessment,trace.reviews),...effectNotes(trace.allocation),...links,...proposals,...checks].map(line => '- ' + line).join('\n');
       return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n${R.report.executive_summary.decision.lines.join('\n\n')}\n\n${R.report.executive_summary.decision_note}\n\n${window.DEMO.decisionBrief(review)}。詳見曝險優先序與路徑段次。\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 技術追溯\n\n依同一資產關聯，不能據此推定因果。措施及驗收依發現編號核對。\n\n${crosswalk || '無可對照項目'}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map((f, i) => `| ${f.priority} | ${f.asset.name} | ${f.finding_id} · ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${[...f.factors, rankNote(ranks.get(f.finding_id)), calibrationNote(calibration[i]), auditNote(review.score_audit, i), precisionNote(review,i), ...(trial.has(f.finding_id) ? ['不計入口加分試算 ' + trial.get(f.finding_id).score + ' ' + trial.get(f.finding_id).priority] : []), ...R.report.exposure_priorities.items[i].weight_changes.map(changeLabel)].join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${pathScopeNotes(review.path_assurance).join('\n\n')}\n\n${R.hypotheses.map((h, i) => `${h.id}. ${R.report.attack_path_hypotheses.items[i].period_review} · ${evidence.path_basis[i]} · ${pathNote(path_checks[i])} · ${evidenceNote(review.path_assurance.support,i) + stepNote(review.path_assurance.routes[i])} · ${segmentNote(h)} · internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map((r, i) => `- ${r.finding_id} [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）。建議 ${follow_up[i].review_days} 天內複核，${follow_up[i].checkpoint}。${r.plan.dependency}。驗收方式為${r.verify}。${r.plan.residual}。`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
     }
     const setParamsFromUI = () => {

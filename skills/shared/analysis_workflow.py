@@ -1890,6 +1890,68 @@ def _effects(items, rows, eligible, done, cost, scheduled, spent, alternative):
                 scheduled=original, alternative=option, delta=delta)
 
 
+def _assessment(a, rows, items, actions, rate, budget):
+    """獨立重算總預算，不採信報告聲稱已納入的措施。"""
+    cap, fit, extras = a["cap_twd"], a["fit"], a["extra_twd"]
+    if not isinstance(fit, list) or not isinstance(extras, list):
+        raise ValueError
+    if any(v is not None and (type(v) is not int or not 0 <= v <= 1000000) for v in [cap, *extras]):
+        raise ValueError
+    outcomes, included = [], set()
+    known = missing = spent = labor = 0
+    for row, applicable, extra in zip(rows, fit, extras, strict=True):
+        key = row["finding_id"]
+        if applicable not in ("yes", "no", "unknown") or (applicable == "no" and row["state"] == "reviewed"):
+            raise ValueError
+        wages = None if rate is None or row["hours"] is None else rate*row["hours"]
+        amount = (wages or 0)+(extra or 0)
+        known += amount
+        missing += wages is None or extra is None
+        if applicable == "no":
+            status = "unsuitable"
+        elif applicable != "yes":
+            status = "unconfirmed"
+        elif actions[key]["plan"]["kind"] != "根本修正":
+            status = "temporary"
+        elif not included.issuperset(row["after"]):
+            status = "dependency"
+        elif wages is None or extra is None:
+            status = "cost"
+        elif cap is None:
+            status = "unknown_budget"
+        elif budget is not None and labor+wages > budget:
+            status = "labor_limit"
+        elif spent+amount > cap:
+            status = "total_limit"
+        else:
+            status = "included"
+            included.add(key)
+            spent += amount
+            labor += wages
+        outcomes.append(status)
+    if known > 9007199254740991:
+        raise ValueError
+    left = actions.keys()-included
+    fewer = len({items[k]["asset_id"] for k in actions})-len({items[k]["asset_id"] for k in left})
+    p1 = sum(items[k]["priority"] == "P1" for k in left)
+    estimate = None if cap is None else dict(included=len(included), labor_twd=labor, spent_twd=spent,
+        balance_twd=cap-spent, p1=p1, p2=len(left)-p1, fewer_assets=fewer,
+        per_asset_twd=(spent+fewer-1)//fewer if fewer else None)
+    return dict(version=1, verified=False, fit=fit, extra_twd=extras, outcomes=outcomes, cap_twd=cap,
+                missing=missing, known_twd=known, total_twd=None if missing else known,
+                minimum_shortfall_twd=None if cap is None else max(0, known-cap), estimate=estimate)
+
+
+def _assessment_line(a):
+    e = a["estimate"]
+    total = "待補" if a["total_twd"] is None else f"{a['total_twd']} 元"
+    result = ("未填總預算，暫停估算。" if e is None else
+              f"上限 {a['cap_twd']} 元，納入 {e['included']} 項，預估支出 {e['spent_twd']} 元，"
+              f"剩餘 P1 {e['p1']} 項、P2 {e['p2']} 項，減少高優先資產 {e['fewer_assets']} 筆。")
+    return (f"適用性與總預算　全選成本 {total}，已知至少 {a['known_twd']} 元，缺成本 {a['missing']} 項。"
+            + result + "僅為條件試算，未驗收，不與人力方案相加。")
+
+
 def _decision_plan(trace, d, items, actions, legacy):
     rows = trace["reviews"]
     keys = "selected blocked reported remaining_reported remaining_planned remaining_funded fewer_assets budget cost spent"
@@ -1962,6 +2024,8 @@ def _decision_plan(trace, d, items, actions, legacy):
         result.update(spent=spent, remaining_funded=len(actions)-len(removed), fewer_assets=len(counts)-len(left))
         alternative = _allocation([r for r in rows if r["finding_id"] in eligible], items, rate, budget, counts)
     expected = dict(hourly_twd=rate, scheduled=scheduled, alternative=alternative)
+    if "assessment" in a:
+        expected["assessment"] = _assessment(a["assessment"], rows, items, actions, rate, budget)
     if "effects" in a:
         expected["effects"] = _effects(items, rows, eligible, done, result["cost"], scheduled, result["spent"], alternative)
     if not _matches(a, expected):
@@ -2254,6 +2318,8 @@ def _consistent_decision(report):
         expected["version"] = 2
     expected.update(_decision_plan(t, d, items, {a["finding_id"]: a for a in actions}, legacy))
     expected["lines"] = _decision_lines(counts, expected)
+    if not legacy and t["allocation"] and "assessment" in t["allocation"]:
+        expected["lines"].append(_assessment_line(t["allocation"]["assessment"]))
     return _matches(s["verified_counts"], counts) and _matches(d, expected)
 
 

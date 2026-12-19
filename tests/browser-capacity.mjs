@@ -220,6 +220,20 @@ try {
   const selectedSha256 = createHash('sha256').update(full).digest('hex');
   assert.equal(full.length,16468536);
   assert.equal(selectedSha256,'d90b80c0b4fca558e98e40f44f1423410b0ff27937d5db3e449ea2cf27274c02');
+  // 保留原人力方案摘要，另以真實下載檔核對逐項適用性與其他費用。
+  await page.evaluate(() => {
+    const r = window.testResult;
+    const rows = r.recs.map(f=>({id:f.finding_id,state:'pending',hours:5,after:[],fit:'yes',extra:500}));
+    window.DEMO.applyDecision(r,window.DEMO.planRemediation(r,rows,{rate:800,budget:900000,totalBudget:945000}));
+  });
+  const [combined] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
+  const detailed = await readFile(await combined.path());
+  const assessmentSha256 = createHash('sha256').update(detailed).digest('hex');
+  assert.equal(detailed.length,16532014);
+  assert.equal(assessmentSha256,'a5b0362103c909832ac039eb4a902deaec1205c29579fd95709020fdf97f9ee0');
+  const estimate = JSON.parse(detailed).data_quality.traceability.allocation.assessment.estimate;
+  assert.deepEqual(estimate,{included:210,labor_twd:840000,spent_twd:945000,balance_twd:0,
+    p1:0,p2:793,fewer_assets:209,per_asset_twd:4522});
   assert.equal(JSON.parse(full).data_quality.traceability.allocation.effects.scheduled.p2,778);
   await page.evaluate(() => {
     document.querySelector('#reset').click();
@@ -231,7 +245,7 @@ try {
   assert.deepEqual(errors, []);
   const evidence = { engine, version: browser.version(), commit: process.env.GITHUB_SHA,
     run: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT,
-    assets:1000, findings:items.length, selected, selectedBytes:full.length, selectedSha256, ...measure,
+    assets:1000, findings:items.length, selected, selectedBytes:full.length, selectedSha256, assessmentBytes:detailed.length, assessmentSha256, ...measure,
     renderAndWait:measure.total - measure.analyze - measure.toSchema, download, bytes:bytes.length, sha256 };
   for (const key of ['analyze', 'toSchema', 'total', 'download'])
     assert.ok(Number.isFinite(evidence[key]) && evidence[key] > 0, key);
