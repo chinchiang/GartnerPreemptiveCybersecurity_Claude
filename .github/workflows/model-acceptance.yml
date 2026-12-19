@@ -56,7 +56,10 @@ jobs:
       # Provider secrets只注入下方實際模型呼叫step；checkout、setup與安裝均不可見。
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
+          check-latest: true
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs 24
 
       - name: Check approved model before reading any provider key
         env:

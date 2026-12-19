@@ -158,7 +158,8 @@ window.CASE_DATA = {
    "kev_sim": true,
    "first_seen": "2026-08-20",
    "patch_available": true,
-   "notes": "廠商已釋出修補；模擬「近期被大量利用」情境"
+   "notes": "廠商已釋出修補；模擬「近期被大量利用」情境",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F002",
@@ -171,7 +172,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-05-11",
    "patch_available": true,
-   "notes": ""
+   "notes": "",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F003",
@@ -184,7 +186,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-08-28",
    "patch_available": true,
-   "notes": ""
+   "notes": "",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F004",
@@ -197,7 +200,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-03-02",
    "patch_available": true,
-   "notes": ""
+   "notes": "",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F005",
@@ -210,7 +214,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-07-30",
    "patch_available": false,
-   "notes": "尚無修補，僅有緩解建議"
+   "notes": "尚無修補，僅有緩解建議",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F006",
@@ -223,7 +228,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-01-15",
    "patch_available": true,
-   "notes": "需重開機，維護窗口受限"
+   "notes": "需重開機，維護窗口受限",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F007",
@@ -236,7 +242,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-08-05",
    "patch_available": true,
-   "notes": ""
+   "notes": "",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F008",
@@ -249,7 +256,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2025-11-20",
    "patch_available": true,
-   "notes": ""
+   "notes": "",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F009",
@@ -262,7 +270,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2025-06-01",
    "patch_available": false,
-   "notes": "OT 廠商不支援升級；需補償控制"
+   "notes": "OT 廠商不支援升級；需補償控制",
+   "remediation_type": "software"
   },
   {
    "finding_id": "F010",
@@ -275,7 +284,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-02-10",
    "patch_available": true,
-   "notes": ""
+   "notes": "",
+   "remediation_type": "configuration"
   },
   {
    "finding_id": "F011",
@@ -288,7 +298,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-06-18",
    "patch_available": true,
-   "notes": "設定議題，非軟體漏洞"
+   "notes": "設定議題，非軟體漏洞",
+   "remediation_type": "configuration"
   },
   {
    "finding_id": "F012",
@@ -301,7 +312,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-09-01",
    "patch_available": true,
-   "notes": "設定議題"
+   "notes": "設定議題",
+   "remediation_type": "storage-policy"
   },
   {
    "finding_id": "F013",
@@ -314,7 +326,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-08-25",
    "patch_available": true,
-   "notes": ""
+   "notes": "",
+   "remediation_type": "configuration"
   },
   {
    "finding_id": "F014",
@@ -327,7 +340,8 @@ window.CASE_DATA = {
    "kev_sim": false,
    "first_seen": "2026-07-12",
    "patch_available": true,
-   "notes": "設定議題"
+   "notes": "設定議題",
+   "remediation_type": "configuration"
   }
  ],
  "identities": [

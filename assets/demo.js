@@ -17,7 +17,7 @@
   const RULES = deepFreeze({
     likelihood: {
       exposed: 3, easmIssues: 0.5, exploitPublic: 2, epss: 3, kev: 3,
-      cvssFallback: 1.5,                          // 缺 EPSS/KEV：cvss_base / 10 × cvssFallback
+      cvssFallback: 1.5,                          // 缺 EPSS：cvss_base / 10 × cvssFallback
       identity: { cap: 2 },                       // × weights.identity
       misconfig: { cap: 1.5, perItem: 0.75 },     // × weights.control
       controls: { cap: 2, perItem: 0.6 },         // 降低；× weights.control
@@ -250,16 +250,17 @@
       const epss = Number(v.epss ?? v.epss_sim ?? 0), kev = (v.kev ?? v.kev_sim) === true;
       const signals = [v.exploit_public === true ? L.exploitPublic * P.weights.exploit : 0];
       if (v.exploit_public === true) { likelihood += signals[0]; f.factors.push('公開利用程式'); }
-      if (P.inputs.epss && typeof (v.epss ?? v.epss_sim) === 'number' && Number.isFinite(epss) && epss >= 0 && epss <= 1 && typeof (v.kev ?? v.kev_sim) === 'boolean') {
-        signals.push(L.epss * epss * P.weights.exploit, kev ? L.kev * P.weights.exploit : 0);
-        likelihood += signals[1];
-        if (epss >= 0.5) f.factors.push(`模擬 EPSS ${epss}`);
+      const direct = P.inputs.epss && Number.isFinite(v.epss ?? v.epss_sim) && epss >= 0 && epss <= 1;
+      const known = P.inputs.epss && typeof (v.kev ?? v.kev_sim) === 'boolean';
+      signals.push((direct ? L.epss * epss : Number(v.cvss_base) / 10 * L.cvssFallback) * P.weights.exploit);
+      likelihood += signals[1];
+      if (direct && epss >= 0.5) f.factors.push(`模擬 EPSS ${epss}`);
+      if (known) {
+        signals.push(kev ? L.kev * P.weights.exploit : 0);
         if (kev) { likelihood += signals[2]; f.factors.push('模擬 KEV（已知遭利用）'); }
-      } else {
-        signals.push((Number(v.cvss_base) / 10) * L.cvssFallback * P.weights.exploit);
-        likelihood += signals[1];
-        f.missing.push('EPSS/KEV（改用 CVSS 近似）');
       }
+      if (!direct) f.missing.push(known ? 'EPSS（改用 CVSS 近似）' : 'EPSS/KEV（改用 CVSS 近似）');
+      else if (!known) f.missing.push('KEV（未知）');
       // 3. 身分弱點（MFA 未啟用／部分啟用，或超過 RULES.identityIssue.staleLoginDays 天未登入）
       if (!effects.has(v.asset_id)) effects.set(v.asset_id, {
         idIss: identityIssues(v.asset_id), mc: misconfigs(v.asset_id),
@@ -282,7 +283,6 @@
       if (gaps.length) { likelihood += gap; f.factors.push(`控制缺口：${gaps.join('、')}`); }
       if (!P.inputs.controls) f.missing.push('既有控制措施');
       // 6. 威脅情資
-      const direct = signals.length === 3;
       const hits = intelHits([v.vuln_id]);
       if (hits.length) {
         const intel = Math.max(...hits.map(intelWeight)) * P.weights.intel;
@@ -308,11 +308,11 @@
         f.calculation = {
           control_basis:controls.basis,
           inputs: { criticality:Number(a.business_criticality), exposed, easm:Boolean(hasIssues),
-            exploit:v.exploit_public === true, ...(direct ? { epss, kev } : { cvss:Number(v.cvss_base) }),
+            exploit:v.exploit_public === true, ...(direct ? { epss } : { cvss:Number(v.cvss_base) }), ...(known && { kev }),
             identities:idIss.length, configs:mc.length, controls:ctl.length, gaps:gaps.length,
             intel_hits:hits.length, crown:cj, entry:entryNodes.has(v.asset_id) },
           likelihood: { exposure, easm, exploit:signals[0],
-            ...(direct ? { epss:signals[1], kev:signals[2] } : { cvss:signals[1] }),
+            ...(direct ? { epss:signals[1] } : { cvss:signals[1] }), ...(known && { kev:signals[2] }),
             identity, config, credit:-credit, gap, intel:hits.length ? signals.at(-1) : 0 },
           business, data:dataW, internal_default:!Object.hasOwn(I.dataWeight, a.data_classification),
           impact: { base:baseImpact, crown:cj ? I.crownJewel * P.weights.impact : 0,
@@ -529,8 +529,9 @@
     // S5 改善建議（規則對映）
     const recs = [];
     for (const f of findings.filter(x => x.priority === 'P1' || x.priority === 'P2')) {
-      const anonymousList = /policy allows anonymous list/i.test(f.title || '');
-      const isConfig = anonymousList || /設定議題/.test(f.notes || '') || /without MFA|lacks MFA|signing not enforced|exposes token in build logs/i.test(f.title || '');
+      // 只有明列的設定類別能以設定變更取代修補，標題及備註不作為判據。
+      const anonymousList = f.remediation_type === 'storage-policy';
+      const isConfig = anonymousList || f.remediation_type === 'configuration';
       // 修補狀態三態（#150）：缺少或不是布林值＝尚未確認，不能寫成「無修補」
       const patch = f.patch_available === true ? 'available' : f.patch_available === false ? 'none' : 'unknown';
       const ot = isOT(f.asset);
@@ -978,6 +979,17 @@
     return c.findings + ' 項發現，' + vulnerabilities + '，' + c.assets + ' 筆資產中有 ' + c.affected_assets + ' 筆受影響資產';
   }
 
+  // 固定其他項目的原始分數，只計嚴格高於本筆者。扣除本筆的原始位置。
+  function soloRank(rows, original, next) {
+    let low = 0, high = rows.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (rows[mid].score > next) low = mid + 1;
+      else high = mid;
+    }
+    return 1 + low - Number(original > next);
+  }
+
   // 僅在產生報告時重算單項權重。證據以篩選前的有效關係核對，避免合併平行連線時遺失日期。
   function evidenceRanking(original, changed, supported) {
     const byId = new Map(changed.map(f => [f.finding_id, f]));
@@ -1194,16 +1206,6 @@
       ties.set(f.score, (ties.get(f.score) ?? 0) + 1);
       adjustedTies.set(next, (adjustedTies.get(next) ?? 0) + 1);
     }
-    // 固定其他項目的原始分數，只計嚴格高於本筆者。扣除本筆的原始位置。
-    function soloRank(original, next) {
-      let low = 0, high = R.findings.length;
-      while (low < high) {
-        const mid = Math.floor((low + high) / 2);
-        if (R.findings[mid].score > next) low = mid + 1;
-        else high = mid;
-      }
-      return 1 + low - Number(original > next);
-    }
     let rank = 0;
     quality.score_audit = { weights:{...R.params.weights}, rows:R.findings.map((f, i) => {
       if (!i || f.score !== R.findings[i-1].score) rank = i + 1;
@@ -1213,7 +1215,7 @@
       if (f.sensitivity.strongest_only.priority !== f.priority) drivers.push('訊號重疊');
       if (f.sensitivity.without_credit.priority !== f.priority) drivers.push('控制折抵');
       if (tier(withoutEntry.get(f.finding_id) ?? f.score, R.thresholds) !== f.priority) drivers.push('入口加分');
-      const solo = soloRank(f.score, next), adjusted = move?.to ?? rank;
+      const solo = soloRank(R.findings, f.score, next), adjusted = move?.to ?? rank;
       const cause = next === f.score ? (adjusted === rank ? '分數與順位不變' : '其他項目移動') :
         (solo === adjusted ? '自身分數改變' : '自身分數與其他項目均改變');
       return { finding_id:f.finding_id, ...f.calculation, rank, solo_rank:solo, adjusted_rank:adjusted,
@@ -1296,7 +1298,7 @@
     const { likelihood, impact, thresholds, feasibility, confidence } = rules;
     const dataWeight = impact.dataWeight;
     return [
-      `可能性 = 對外曝露 ${likelihood.exposed} + EASM 議題 ${likelihood.easmIssues} + 公開利用程式 ${likelihood.exploitPublic} + EPSS×${likelihood.epss} + KEV ${likelihood.kev} + 身分弱點 + 設定偏差 + 控制缺口 − 既有控制 + 情資命中（依行為者信心 ${likelihood.intel.high}／${likelihood.intel.medium}／${likelihood.intel.low}）（各乘權重，上限 ${likelihood.range[1]}）；缺 EPSS/KEV 時以 CVSS/10×${likelihood.cvssFallback} 近似`,
+      `可能性 = 對外曝露 ${likelihood.exposed} + EASM 議題 ${likelihood.easmIssues} + 公開利用程式 ${likelihood.exploitPublic} + EPSS×${likelihood.epss} + KEV ${likelihood.kev} + 身分弱點 + 設定偏差 + 控制缺口 − 既有控制 + 情資命中（依行為者信心 ${likelihood.intel.high}／${likelihood.intel.medium}／${likelihood.intel.low}）（各乘權重，上限 ${likelihood.range[1]}）；缺 EPSS 時以 CVSS/10×${likelihood.cvssFallback} 近似`,
       `影響 = 業務重要性×${impact.criticality} + 資料等級（Restricted ${dataWeight.Restricted}／Confidential ${dataWeight.Confidential}／Internal ${dataWeight.Internal}／Public ${dataWeight.Public}）+${impact.crownJewel} 若為 crown jewel +${impact.entry} 若為可達 crown jewel 的入口（上限 ${impact.range[1]}）`,
       `分數 = 可能性 × 影響（${likelihood.range[0] * impact.range[0]}–${likelihood.range[1] * impact.range[1]}）；平衡胃納 P1 ≥ ${thresholds.balanced[0]}、P2 ≥ ${thresholds.balanced[1]}、P3 ≥ ${thresholds.balanced[2]}（嚴格 ${thresholds.strict.join('/')}；寬鬆 ${thresholds.tolerant.join('/')}）。`,
       `資料齊備程度：缺 0 類 → 高；缺 1–${confidence.lowMissing - 1} 類 → 中；缺 ${confidence.lowMissing} 類以上或清冊完整度 < ${confidence.inventoryThreshold}% → 低（只反映輸入是否齊全，不代表已經驗證）。攻擊路徑可行性 = 入口可能性×${feasibility.entry} + 最弱節點×${feasibility.weakest} + 身分／設定邊×${feasibility.trustEdge} − (跳數−1)×${feasibility.perHop}；無任何發現的節點取 ${feasibility.unknownNode}。`
@@ -1595,7 +1597,7 @@
     return [...risks];
   }
 
-  const api = { pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

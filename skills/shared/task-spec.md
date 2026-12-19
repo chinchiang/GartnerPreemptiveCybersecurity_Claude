@@ -37,7 +37,7 @@ version: 1.0.0
 | 編號 | 名稱 | 格式 | 主要欄位 | 缺少時 |
 |---|---|---|---|---|
 | I4 | 外部曝險（EASM 輸出） | JSON | `asset_id`、`hostname`、`ports`、`issues` | 以 `internet_exposed` 旗標近似；標示「未經 EASM 確認」。 |
-| I5 | 利用可能性訊號 | 欄位 | `exploit_public`、`epss`、`kev` | 以 CVSS 近似；資料齊備程度下修。 |
+| I5 | 利用可能性訊號 | 欄位 | `exploit_public`、`epss`、`kev` | 只以 CVSS 近似缺少的 EPSS，KEV 獨立判讀。資料齊備程度下修。 |
 | I6 | 身分與權限（identities） | CSV/JSON | `account`、`privilege_level`、`mfa_enabled`、`last_login_days`、`linked_assets` | 攻擊路徑假設中的身分邊全部標示「未知」。 |
 | I7 | 設定基準偏差（misconfigurations） | CSV/JSON | `asset_id`、`control`、`status`、`severity` | 略過設定因子；資料齊備程度下修。 |
 | I8 | 既有控制措施（controls） | JSON | `name`、`coverage_assets`、`gaps`、`maturity` | 假設無補償控制（保守）；標示。 |
@@ -125,7 +125,7 @@ likelihood = clamp(
   + min(1.5, misconfigs·0.75)·0.8
   − min(2, controls·0.6)·0.8 + min(1.5, gaps·0.4)·0.8
   + threat_intel_hit_weight(actor confidence high 2 / medium 1.5 / low 1), 0, 10)
-  # 缺 epss/kev：以 cvss_base/10·1.5 取代 3·epss + 3·[kev]，並標示「改用 CVSS 近似」
+  # 缺 epss：以 cvss_base/10·1.5 取代 3·epss，保留已知 KEV，缺 KEV 時標示未知，並標示「改用 CVSS 近似」
   # identity_issues = 連結到該資產且（mfa_enabled 為 false 或 partial、或 last_login_days > 90）的身分數
 impact = clamp(business_criticality·1.4 + data_weight(Restricted=3, Confidential=2, Internal=1, Public=0) + 2·[crown_jewel] + 2·[entry_to_crown_jewel], 0, 10)
   # entry_to_crown_jewel：至少一條 S4 攻擊路徑假設以該資產為入口（節點範圍與跳數上限同 S4）
@@ -168,3 +168,10 @@ path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or
 ### 控制成效與排序複核
 
 依 scoring-rules.md 的控制成效規則處理 effectiveness 及 assessed_on。以本機預先計算的分數表為準。模型不自行填 control_basis 與 stability。說明對外曝露、利用與情資訊號可能相關，控制部署和近期成效回報須分開。順位變化不表示實際曝險已改變。
+
+
+### 改善分類與複核
+
+合成弱點清單可用 remediation_type 標示 software（軟體）、configuration（設定）或 storage-policy（儲存桶政策）。只有明列的設定類別能以設定變更作為根本修正。其餘項目依 patch_available 判斷，缺少修補證據時只能先列暫時緩解。不得只憑標題、翻譯或備註認定可根治。正式資料投影不新增外傳欄位，無法判斷時交由資產負責人複核。
+
+P1 建議一天內複核，P2 建議七天內複核。變更排程及例外核准另行記錄，不能直接改寫原始分析的複核期限、計分或驗收狀態。

@@ -37,8 +37,8 @@ const likelihoodFormula = (R) => {
     '+', ...e.intel, ...L.range
   ];
 };
-// 缺 EPSS/KEV：以 cvss_base/10 × cvssFallback 取代「epss + kev」兩項
-const cvssApproximation = (R) => { const e = effective(R); return [10, e.cvssFallback, e.epss, '+', e.kev]; };
+// 缺 EPSS：以 cvss_base/10 × cvssFallback 只取代 epss
+const cvssApproximation = (R) => { const e = effective(R); return [10, e.cvssFallback, e.epss]; };
 const impactFormula = (R) => { const e = effective(R); return [e.criticality, '+', ...e.dataWeights, '+', e.crownJewel, '+', e.entry, ...R.impact.range]; };
 const thresholdOrder = ({ thresholds: T }) => [...T.balanced, ...T.strict, ...T.tolerant]; // 平衡（預設）、嚴格、寬鬆
 const feasibilityTerms = ({ feasibility: F }) => [F.entry, '+', F.weakest, '+', F.trustEdge, '−', '−', 1, F.perHop]; // − (跳數 − 1) × perHop
@@ -51,7 +51,7 @@ const confidenceRule = ({ confidence: C }) => [0, 1, C.lowMissing - 1, C.lowMiss
 // 任一份改了這兩節的寫法，就把它拆成自己的一組檢查。
 const CORE_PROMPT_AND_CUSTOM_GPT_CHECKS = [
   { rule: '可能性', start: 'likelihood = clamp(', expect: likelihoodFormula },
-  { rule: 'CVSS 近似與身分弱點定義', start: '缺 epss/kev 時：',
+  { rule: 'CVSS 近似與身分弱點定義', start: '缺 epss 時：',
     expect: (R) => [...cvssApproximation(R), R.identityIssue.staleLoginDays] },
   { rule: '影響', start: 'impact = clamp(', expect: impactFormula },
   { rule: '分數門檻', start: 'score = likelihood × impact', expect: thresholdOrder },
@@ -67,7 +67,7 @@ export const DOCUMENTS = [
   { path: 'skills/shared/core-prompt.md', checks: CORE_PROMPT_AND_CUSTOM_GPT_CHECKS },
   { path: 'skills/shared/task-spec.md', checks: [ // 附錄 A 的程式碼區塊，以及第 5 節的資料齊備程度規則
     { rule: '可能性', start: 'likelihood = clamp(', end: ', 0, 10)', expect: likelihoodFormula },
-    { rule: 'CVSS 近似', start: '# 缺 epss/kev：', expect: cvssApproximation },
+    { rule: 'CVSS 近似', start: '# 缺 epss：', expect: cvssApproximation },
     { rule: '身分弱點定義', start: '# identity_issues =', expect: (R) => [R.identityIssue.staleLoginDays] },
     { rule: '影響', start: 'impact = clamp(', expect: impactFormula },
     { rule: '分數範圍', start: 'score = likelihood × impact', expect: scoreRange },
@@ -90,7 +90,7 @@ export const DOCUMENTS = [
     { rule: '可能性：既有控制', start: '| 既有控制覆蓋 |', expect: ({ likelihood: L, weights: w }) => ['−', w.control, L.controls.cap, L.controls.perItem] },
     { rule: '可能性：控制缺口', start: '| 控制缺口 |', expect: ({ likelihood: L, weights: w }) => ['+', w.control, L.gaps.cap, L.gaps.perItem] },
     { rule: '可能性：威脅情資', start: '| 威脅情資命中', expect: (R) => effective(R).intel.flatMap(v => ['+', v]) },
-    { rule: 'CVSS 近似', start: '缺 EPSS/KEV 時：改用', expect: (R) => [10, effective(R).cvssFallback] },
+    { rule: 'CVSS 近似', start: '缺 EPSS 時：改用', expect: (R) => [10, effective(R).cvssFallback] },
     { rule: '影響範圍', start: '## 2. 影響（', expect: (R) => R.impact.range },
     { rule: '影響', start: '`impact = clamp(', // data_weight 沒有數字，所以出現連續兩個＋；資料等級權重寫在公式之後
       expect: (R) => { const e = effective(R); return [e.criticality, '+', '+', e.crownJewel, '+', e.entry, ...R.impact.range, ...e.dataWeights]; } },
@@ -105,7 +105,7 @@ export const DOCUMENTS = [
   ] },
   { path: 'skills/chatgpt/preemptive-exposure-analysis/SKILL.md', checks: [ // Codex 用的改寫版：評分規則的程式碼區塊、定義段落與資料齊備程度一節
     { rule: '可能性', start: 'likelihood = clamp(', end: ', 0, 10)', expect: likelihoodFormula },
-    { rule: 'CVSS 近似', start: '（缺 epss/kev：', expect: cvssApproximation },
+    { rule: 'CVSS 近似', start: '（缺 epss：', expect: cvssApproximation },
     { rule: '影響', start: 'impact     = clamp(', end: ', 0, 10)', expect: impactFormula },
     { rule: '分數門檻', start: 'score      = likelihood × impact', expect: thresholdOrder },
     { rule: '路徑可行性', start: '路徑可行性 = clamp(', expect: feasibilityFormula },

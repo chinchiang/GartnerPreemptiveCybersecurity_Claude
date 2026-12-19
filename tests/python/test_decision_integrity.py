@@ -13,12 +13,20 @@ import compare_reports as periods
 class DecisionIntegrity(unittest.TestCase):
     def test_shared(self):
         program = """import {cases} from './tests/decision-cases.mjs';
-        for (const row of cases()) console.log(JSON.stringify(row));"""
+        import {outputVerdict} from './scripts/output-verdict.mjs';
+        import {readFileSync} from 'node:fs';
+        const schema=JSON.parse(readFileSync('skills/shared/output-schema.json'));
+        for (const [name,valid,r] of cases()) {
+          const report=JSON.parse(JSON.stringify(r));
+          const verdict=outputVerdict(structuredClone(report),schema);
+          console.log(JSON.stringify([name,valid,report,verdict]));
+        }"""
         output = subprocess.check_output(["node", "--input-type=module", "-e", program], cwd=ROOT, timeout=60)
         for line in output.splitlines():
-            name, valid, report = json.loads(line)
+            name, valid, report, expected = json.loads(line)
             with self.subTest(name=name):
                 verdict = periods.workflow.output_verdict(report, periods.SCHEMA)
+                self.assertEqual(verdict, expected)
                 self.assertEqual(verdict is None, valid)
                 # 0% 是有效的空報告，但不能做跨期比較。
                 if valid and not name.startswith("0%"):
@@ -26,6 +34,23 @@ class DecisionIntegrity(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         periods.snapshot(report)
+
+    def test_partial_signals(self):
+        program = """import {prepare,scenarios} from './scripts/scenarios.mjs';
+        import demo from './assets/demo.js';
+        const {data}=prepare(scenarios[0]), v=data.vulnerabilities[1];
+        for(const epss of [undefined,0,0.25]) for(const kev of [undefined,false,true]){
+          v.epss_sim=epss;
+          v.kev_sim=kev;
+          console.log(JSON.stringify([data,demo.toSchema(demo.analyze(data),data)]));
+        }"""
+        output = subprocess.check_output(["node", "--input-type=module", "-e", program], cwd=ROOT, timeout=60)
+        self.assertEqual(len(output.splitlines()), 9)
+        for line in output.splitlines():
+            data, report = json.loads(line)
+            periods.snapshot(report)
+            audit = periods.workflow._review_basis(data)[0]["score_audit"]
+            self.assertEqual(audit, report["data_quality"]["decision_review"]["score_audit"])
 
     def test_inventory(self):
         rows = [{"asset_id": "A%02d" % n} for n in range(1, 13)]

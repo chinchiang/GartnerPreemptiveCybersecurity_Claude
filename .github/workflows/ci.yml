@@ -13,7 +13,7 @@ jobs:
     uses: ./.github/workflows/dependency-audit.yml
 
   unit:
-    # 兩版 Node：engines 是 >=22，本機常是更新的版本；node:test 在非 TTY 的預設輸出 22 是 TAP、24 是 spec，依 Node 版本而異的行為兩版都要跑到
+    # 兩版 Node：保留 22 相容性測試，本機常是更新的版本；node:test 在非 TTY 的預設輸出 22 是 TAP、24 是 spec，依 Node 版本而異的行為兩版都要跑到
     # 另跑 Windows 的 Node 24（本機 Windows 的版本）：行程、路徑分隔符、cmd.exe 的差異只在 Windows 出現（#79）
     runs-on: ${{ matrix.os }}
     strategy:
@@ -28,6 +28,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
+          check-latest: true
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs ${{ matrix.node }}
       - name: Unit tests (node:test, Node built-ins only)
         # 非 UTC 的時區：runner 是 UTC，誤用執行環境時區（getHours() 等）的程式碼在那裡結果剛好相同而測不出來
         env:
@@ -58,7 +61,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
+          check-latest: true
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs 24
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -76,7 +82,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
+          check-latest: true
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs 24
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # 兩版都裝，最後一行是預設的 python3；3.12 只用來另跑一次 Python 測試（見下面的步驟）
@@ -168,7 +177,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
+          check-latest: true
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs 24
       - name: Verify signed Pages navigation and mobile layout
         env:
           PEA_BROWSER: ${{ matrix.engine }}
@@ -197,8 +209,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
+          check-latest: true
           cache: npm
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs 24
       - name: Install Playwright (from package-lock.json) and Chromium
         timeout-minutes: 20
         run: |

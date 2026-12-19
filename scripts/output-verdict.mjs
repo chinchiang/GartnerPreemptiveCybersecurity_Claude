@@ -426,6 +426,89 @@ function sourceProblems(output, table, bundle, percent) {
  * Python 核心的 output_verdict 是同一個判定，由共用案例 tests/fixtures/verdict-cases.json 守住。
  */
 // 完整示範報告可離線重建。這只能查核內部一致性，不能確認外部事實。
+// 完整報告不含原始清冊。核對可重算的分項、排序、區間及管理敘述。
+function decisionEvidence(report, review, rows) {
+  const {weights:w,rows:audit}=review.score_audit;
+  const {impact:I,likelihood:L}=demo.RULES;
+  const {P1,P2,P3}=report.exposure_priorities.thresholds;
+  const levels=[P1,P2,P3];
+  const tier=n=>n>=P1?'P1':n>=P2?'P2':n>=P3?'P3':'P4';
+  const moves=new Map(review.rank_review.map(m=>[m.finding_id,m]));
+  const number=n=>Number.isFinite(n) && n>=0;
+  if (!(100>=P1 && P1>P2 && P2>P3 && P3>=0) || !levels.every(number) ||
+      !isDeepStrictEqual(Object.keys(w).sort(),Object.keys(demo.RULES.weights).sort()) ||
+      !Object.values(w).every(n=>number(n)&&n<=2) ||
+      moves.size!==review.rank_review.length || review.calibration.length!==rows.length) return false;
+  const label=report.meta.scoring_rules.split('；權重 ').slice(1).join('；權重 ');
+  if(report.meta.scoring_rules.includes('；權重 ') && !isDeepStrictEqual(JSON.parse(label),w)) return false;
+  const adjusted=rows.map(f=>moves.get(f.finding_id)?.score ?? f.score);
+  const ties=new Map(), adjustedTies=new Map();
+  rows.forEach(({score},i)=>{
+    ties.set(score,(ties.get(score)??0)+1);
+    adjustedTies.set(adjusted[i],(adjustedTies.get(adjusted[i])??0)+1);
+  });
+  const ranks=new Map();
+  [...adjusted].sort((a,b)=>b-a).forEach((n,i)=>{if(!ranks.has(n)) ranks.set(n,i+1);});
+  for(const [i,f] of rows.entries()){
+    const a=audit[i], x=a.inputs, c=review.calibration[i], next=adjusted[i];
+    const move=moves.get(f.finding_id);
+    if(move){
+      moves.delete(f.finding_id);
+      if(move.from!==a.rank || move.to!==a.adjusted_rank || move.score!==next ||
+         move.priority!==tier(next) || move.crosses!==(move.priority!==f.priority)) return false;
+    }
+    if(!number(next)||next>f.score || f.priority!==tier(f.score) ||
+       a.tied!==ties.get(f.score) || a.adjusted_tied!==adjustedTies.get(next) ||
+       a.solo_rank!==demo.soloRank(rows,f.score,next) || a.adjusted_rank!==ranks.get(next) ||
+       c.finding_id!==f.finding_id || !number(c.low)||!number(c.high)||c.low>next||c.high<f.score||c.high>100||
+       c.crosses!==(tier(c.low)!==tier(c.high)) ||
+       c.margin!==demo.round1(Math.min(...levels.map(t=>Math.abs(t-f.score))))) return false;
+    if(!Number.isInteger(x.criticality)||x.criticality<1||x.criticality>5 || !Object.values(I.dataWeight).includes(a.data) ||
+       a.business!==x.criticality*I.criticality || a.impact.base!==(a.business+a.data)*w.impact ||
+       a.impact.entry!==(x.entry?I.entry*w.impact:0)||a.impact.crown!==(x.crown?I.crownJewel*w.impact:0)) return false;
+    const l=a.likelihood;
+    if(['entry','crown','exploit','exposed','easm'].some(k=>typeof x[k]!=='boolean') ||
+       ['identities','configs','controls','gaps','intel_hits'].some(k=>!Number.isSafeInteger(x[k])||x[k]<0) ||
+       l.identity!==Math.min(L.identity.cap,x.identities)*w.identity ||
+       l.config!==Math.min(L.misconfig.cap,x.configs*L.misconfig.perItem)*w.control ||
+       l.credit!==-Math.min(L.controls.cap,x.controls*L.controls.perItem)*w.control ||
+       l.gap!==Math.min(L.gaps.cap,x.gaps*L.gaps.perItem)*w.control ||
+       !(x.intel_hits?Object.values(L.intel):[0]).some(v=>l.intel===v*w.intel)) return false;
+    if(('epss' in x)===('cvss' in x) || ['epss','cvss','kev'].some(k=>(k in x)!==(k in l)) ||
+       ('epss' in x && (!number(x.epss)||x.epss>1||l.epss!==L.epss*x.epss*w.exploit)) ||
+       ('cvss' in x && (!number(x.cvss)||x.cvss>10||l.cvss!==x.cvss/10*L.cvssFallback*w.exploit)) ||
+       ('kev' in x && (typeof x.kev!=='boolean'||l.kev!==(x.kev?L.kev*w.exploit:0))) ||
+       l.exploit!==(x.exploit?L.exploitPublic*w.exploit:0) ||
+       l.exposure!==(x.exposed?L.exposed*w.exposure:0)||l.easm!==(x.easm?L.easmIssues*w.exposure:0)) return false;
+  }
+  // 從完整精度分項還原節點可能性，邊的信任類型只取固定末尾。
+  const scorePath=demo.pathScorer(rows.map((f,i)=>({asset_id:f.asset_id,
+    likelihood:Math.min(10,Math.max(0,Object.values(audit[i].likelihood).reduce((n,v)=>n+v,0)))})));
+  for(const h of report.attack_path_hypotheses.items){
+    const edges=h.edges.map(line=>({trust:/；(identity|misconfig)）$/u.exec(line)?.[1]}));
+    if(edges.length!==h.node_ids.length || scorePath(h.node_ids,edges)!==h.feasibility) return false;
+  }
+  const actions=report.remediation.items, s=report.executive_summary;
+  if(moves.size || actions.length!==review.follow_up.length || actions.some((r,i)=>{
+    const due=review.follow_up[i];
+    return due.finding_id!==r.finding_id || due.review_days!==(r.priority==='P1'?1:7) || !nonBlank(due.checkpoint) ||
+      ![r.action,r.owner,r.effort,r.verify,r.approval_level].every(nonBlank) ||
+      [r,r.plan].some(v=>('verified' in v && v.verified!==false) ||
+        ['actual_savings_twd','verified_reduction','accepted_at'].some(k=>k in v));
+  })) return false;
+  const text=countText([s.text,...(s.decisions_requested??[])].join('\n'));
+  for(const [,p1,p2] of text.matchAll(/P1\s*\/\s*P2\s*(?:分別為|為|共|:|=)?\s*([0-9]+)\s*\/\s*([0-9]+)/gi))
+    if(+p1!==s.verified_counts.P1 || +p2!==s.verified_counts.P2) return false;
+  for(const [,k,n] of text.matchAll(/(P[1-4])\s*(?:共|為|有|:|=|\()?\s*([0-9]+)\s*[筆項件](?!\s*對外曝露)/gi))
+    if(+n!==s.verified_counts[k.toUpperCase()]) return false;
+  for(const [,n,k] of text.matchAll(/([0-9]+)\s*[筆項件]\s*(P[1-4])/gi))
+    if(+n!==s.verified_counts[k.toUpperCase()]) return false;
+  for(const [,n] of text.matchAll(/最高分\s*(?:為|:|=)?\s*([0-9]+(?:\.[0-9]+)?)/g))
+    if(+n!==rows[0]?.score) return false;
+  return !/已全數修復|已完成改善|已通過驗收/.test(text);
+}
+
+
 function consistentDecision(report) {
   const {data_quality:q, executive_summary:s} = report;
   const version = report.meta?.decision_version;
@@ -450,7 +533,7 @@ function consistentDecision(report) {
           (b.verified||0)+(b.deployed||0)!==a.inputs.controls || !isDeepStrictEqual(a.stability,trials[i])) return false;
     }
   }
-  if (audit.rows.length !== rows.length || review.path_checks.length !== paths.length) return false;
+  if (audit.rows.length !== rows.length || !decisionEvidence(report,review,rows) || review.path_checks.length !== paths.length) return false;
   for (const [i,f] of rows.entries()) {
     const a = audit.rows[i], prior = rows[i-1], inputs = a.inputs;
     if (!assets.has(f.asset_id) || f.finding_id !== a.finding_id ||
@@ -458,7 +541,7 @@ function consistentDecision(report) {
         a.rank !== (prior?.score === f.score ? audit.rows[i-1].rank : i+1) ||
         inputs.exposed !== f.factors.includes('對外曝露') ||
         (inputs.kev ?? false) !== f.factors.includes('模擬 KEV（已知遭利用）') ||
-        ('epss' in inputs && typeof inputs.kev !== 'boolean')) return false;
+        ('kev' in inputs && typeof inputs.kev !== 'boolean')) return false;
     let score = 1;
     for (const field of ['likelihood','impact']) {
       const values = Object.values(a[field]), raw = f.sensitivity['raw_' + field];
@@ -486,8 +569,9 @@ function consistentDecision(report) {
   const counts = demo.reportCounts(ids.map(asset_id=>({asset_id})),rows,paths,recs);
   if (!isDeepStrictEqual(counts,s.verified_counts)) return false;
   const topology = q.files.some(f=>f.name==='topology.json');
+  // applyDecision 會替換追溯表，必須把重算結果留在獨立物件，保留待驗報告。
   const R = {findings:rows,recs,hypotheses,validation,missingSummary:q.missing_inputs,
-    rows:{assets:ids},hidden:[],params:{inputs:{}},report:{data_quality:q,
+    rows:{assets:ids},hidden:[],params:{inputs:{}},report:{data_quality:{...q},
       executive_summary:{verified_counts:counts,decision:{topology}}}};
   let plan = null;
   if (d.status === 'selected') {

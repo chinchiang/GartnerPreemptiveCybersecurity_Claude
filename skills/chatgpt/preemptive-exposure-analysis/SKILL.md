@@ -86,7 +86,7 @@ likelihood = clamp(3·[對外曝露] + 0.5·[EASM 議題] + 2·[公開利用程�
              + min(2, 身分弱點數)·0.8 + min(1.5, 設定偏差數·0.75)·0.8
              − min(2, 既有控制數·0.6)·0.8 + min(1.5, 控制缺口數·0.4)·0.8
              + 情資命中權重（行為者信心 high 2／medium 1.5／low 1）, 0, 10)
-             （缺 epss/kev：以 cvss_base/10·1.5 取代 3·epss + 3·[kev]，並標示「改用 CVSS 近似」）
+             （缺 epss：以 cvss_base/10·1.5 取代 3·epss，保留已知 KEV，缺 KEV 時標示未知，並標示「改用 CVSS 近似」）
 impact     = clamp(business_criticality·1.4 + 資料等級權重{Restricted 3, Confidential 2, Internal 1, Public 0}
              + 2·[crown jewel] + 2·[可達 crown jewel 之入口], 0, 10)
              （可達 crown jewel 之入口：至少一條 S4 攻擊路徑假設以該資產為入口，節點範圍與跳數上限同 S4）
