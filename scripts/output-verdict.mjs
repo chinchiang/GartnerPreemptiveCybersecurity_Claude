@@ -596,8 +596,11 @@ function consistentDecision(report) {
       executive_summary:{verified_counts:counts,decision:{topology}}}};
   let plan = null;
   if (d.status === 'selected') {
-    plan = demo.planRemediation(R,t.reviews.map(r=>({id:r.finding_id,hours:r.hours,
-      state:r.state,after:r.after,checked:r.state==='reviewed'})),legacy ? {} : {rate:t.allocation.hourly_twd,budget:d.budget});
+    const a = legacy ? null : t.allocation.assessment;
+    plan = demo.planRemediation(R,t.reviews.map((r,i)=>({id:r.finding_id,hours:r.hours,
+      ...(a && {fit:a.fit[i],extra:a.extra_twd[i]}),
+      state:r.state,after:r.after,checked:r.state==='reviewed'})),legacy ? {} :
+      {rate:t.allocation.hourly_twd,budget:d.budget,...(a && {totalBudget:a.cap_twd})});
     if (!plan || plan.error) return false;
   }
   demo.applyDecision(R,plan,d.status==='invalid');

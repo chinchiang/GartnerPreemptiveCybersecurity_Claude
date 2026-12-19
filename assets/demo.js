@@ -824,6 +824,60 @@
       }};
   }
 
+  // 總預算採原排程順序，跳過不符條件者。未核准的費用不視為實際支出。
+  function assessPlan(findings, recs, order, inputs, {rate, budget, totalBudget}) {
+    const fit = [], extra_twd = [], outcomes = [], included = new Set();
+    let known = 0, missing = 0, spent = 0, labor = 0;
+    const cap = totalBudget ?? null;
+    for (const row of order) {
+      const choice = inputs.get(row.id);
+      const applicable = choice.fit ?? 'unknown', extra = choice.extra ?? null;
+      fit.push(applicable);
+      extra_twd.push(extra);
+      const wages = row.hours==null || rate==null ? null : row.hours*rate;
+      const amount = (wages??0)+(extra??0);
+      known += amount;
+      if (wages==null || extra==null) missing++;
+      let status;
+      if (applicable==='no') status = 'unsuitable';
+      else if (applicable!=='yes') status = 'unconfirmed';
+      else if (recs.get(row.id).plan.kind!=='根本修正') status = 'temporary';
+      else if (row.after.some(id=>!included.has(id))) status = 'dependency';
+      else if (wages==null || extra==null) status = 'cost';
+      else if (cap==null) status = 'unknown_budget';
+      else if (budget!=null && labor+wages>budget) status = 'labor_limit';
+      else if (spent+amount>cap) status = 'total_limit';
+      else {
+        status = 'included';
+        included.add(row.id);
+        spent += amount;
+        labor += wages;
+      }
+      outcomes.push(status);
+    }
+    if (!Number.isSafeInteger(known)) return null;
+    const high = findings.filter(f=>['P1','P2'].includes(f.priority));
+    const left = high.filter(f=>!included.has(f.finding_id));
+    const assets = rows=>new Set(rows.map(f=>f.asset_id)).size;
+    const fewer = assets(high)-assets(left);
+    const p1 = left.filter(f=>f.priority==='P1').length;
+    return {version:1, verified:false, fit, extra_twd, outcomes, cap_twd:cap, missing,
+      known_twd:known, total_twd:missing ? null : known,
+      minimum_shortfall_twd:cap==null ? null : Math.max(0,known-cap),
+      estimate:cap==null ? null : {included:included.size, labor_twd:labor, spent_twd:spent,
+        balance_twd:cap-spent, p1, p2:left.length-p1, fewer_assets:fewer,
+        per_asset_twd:fewer ? Math.ceil(spent/fewer) : null}};
+  }
+
+  function assessmentLine(a) {
+    const e = a.estimate;
+    const money = n=>n==null ? '待補' : n+' 元';
+    return '適用性與總預算　全選成本 '+money(a.total_twd)+'，已知至少 '+a.known_twd+' 元，缺成本 '+a.missing+
+      ' 項。'+(e ? '上限 '+a.cap_twd+' 元，納入 '+e.included+' 項，預估支出 '+e.spent_twd+
+      ' 元，剩餘 P1 '+e.p1+' 項、P2 '+e.p2+' 項，減少高優先資產 '+e.fewer_assets+' 筆。' :
+      '未填總預算，暫停估算。')+'僅為條件試算，未驗收，不與人力方案相加。';
+  }
+
   function planRemediation(result, choices, options = {}) {
     if (!Array.isArray(choices) || !choices.length || result.refused ||
         choices.some(c => !c || typeof c !== 'object') || !options) return null;
@@ -833,6 +887,10 @@
     const valid = n => n == null || (Number.isSafeInteger(n) && n >= 0 && n <= 1000000);
     if (![options.rate, options.budget].every(valid) || choices.some(c => !valid(c.hours)))
       return { error: '工時、時薪與預算請填 0 至 1,000,000 的整數，未知請留白。' };
+    const detailed = Object.hasOwn(options,'totalBudget') || choices.some(c=>'fit' in c || 'extra' in c);
+    if (!valid(options.totalBudget) || choices.some(c=>!valid(c.extra) ||
+        !['unknown','yes','no'].includes(c.fit??'unknown') || (c.fit==='no' && c.state==='reviewed')))
+      return {error:'請確認適用性。不適用不能回報已改善，其他費用與總預算限 0 至 1,000,000 的整數或留白。'};
     const pending = new Map(choices.map(c => [c.id, c]));
     const order = [], completed = new Set();
     const recommendations = new Map(result.recs.map(r => [r.finding_id, r]));
@@ -908,7 +966,10 @@
     const groups = groupActions(order, recommendations, eligible);
     const alternative = budgetScenario ? budgetAlternative(order, eligible, result.findings, options.rate, options.budget) : null;
     const effects = evaluateEffects(result.findings, order, eligible, completed, cost, budgetScenario, alternative);
-    return { ...simulation, order, groups, planned, benefits, effects, alternative, budget_scenario: budgetScenario,
+    const assessment = detailed && assessPlan(result.findings,recommendations,order,
+      new Map(choices.map(c=>[c.id,c])),options);
+    if (assessment===null) return {error:'合計超出可精確計算範圍。'};
+    return { ...simulation, order, groups, planned, benefits, effects, alternative, ...(assessment && {assessment}), budget_scenario: budgetScenario,
       resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
         known_cost_twd: knownCost, minimum_shortfall_twd: shortfall,
         balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
@@ -1574,6 +1635,7 @@
     const blocked = new Set(plan?.planned.blocked);
     return { version:2, assets:[...index.values()],
       allocation:plan ? {
+        ...(plan.assessment && {assessment:plan.assessment}),
         hourly_twd:plan.resources.hourly_twd, effects:plan.effects,
         scheduled:plan.budget_scenario?.included ?? null,
         alternative:plan.alternative && {
@@ -1595,6 +1657,7 @@
     const d = decisionData(R, report.data_quality.decision_review, summary.decision.topology,
       invalid ? null : plan, invalid);
     d.lines = decisionLines(summary.verified_counts, d, true);
+    if (!invalid && plan?.assessment) d.lines.push(assessmentLine(plan.assessment));
     summary.decision = d;
     report.data_quality.traceability = traceability(R, invalid ? null : plan);
   }
@@ -1621,7 +1684,8 @@
           ['selected','blocked','reported','remaining_planned','remaining_reported','remaining_funded','fewer_assets']
             .some(k=>!count(decision[k],high))) throw Error('數值異常');
     }
-    const shared = decision ? summary + '\n' + decisionLines(counts, decision).slice(1).join('\n') : summary;
+    const shared = decision ? summary + '\n' + decisionLines(counts, decision).slice(1).join('\n') +
+      (decision.status==='selected' ? '\n人力方案未計入適用性與其他費用，請另核對完整報告。' : '') : summary;
     if (!technical) return shared;
     const aliases = new Map(visible.map((a, i) => [a.asset_id, '資產' + (i + 1)]));
     const asset = id => {
@@ -1693,7 +1757,7 @@
     return [...risks];
   }
 
-  const api = { precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
