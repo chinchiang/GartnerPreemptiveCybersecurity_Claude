@@ -1,0 +1,13 @@
+group,split,context,criticality,classification,external,effectiveness,priorities,reason
+A,dev,醫院掛號入口,5,Restricted,1,verified,322111,對外且含敏感病歷，近期測試仍須複核已知利用
+B,dev,工廠維修排程,4,Internal,0,deployed,443222,內部作業不可因已部署就假定攔截成功
+C,dev,金融結算系統,5,Confidential,0,failed,433211,高度營運衝擊且已回報控制失效
+D,dev,零售會員網站,4,Confidential,1,partial,332211,對外服務的部分防護仍留有缺口
+E,dev,校園公開公告,2,Public,1,unknown,443333,公開內容衝擊低但需查核實際涵蓋
+F,dev,物流測試資料庫,2,Internal,0,verified,444333,內部測試用途且控制近期核對
+G,dev,能源監控入口,5,Restricted,1,deployed,322111,關鍵系統不可依安裝紀錄宣稱已阻斷
+H,holdout,保險理賠入口,5,Confidential,1,unknown,322111,外部服務涉及個資且控制成效未明
+I,holdout,醫療影像交換,4,Restricted,0,partial,433212,隔離區仍有敏感資料及切換風險
+J,holdout,製造商公開型錄,1,Public,1,failed,444333,對外但資料可公開且可快速替換
+K,holdout,交通調度中心,5,Internal,0,verified,443222,營運關鍵且須確認近期控制是否持續有效
+L,holdout,供應鏈採購平臺,3,Confidential,1,deployed,332211,供應商入口需補查控制與情資關聯

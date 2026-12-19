@@ -154,6 +154,8 @@ try {
   await page.click('#copy-md');
   const markdown = await page.evaluate(() => window.lastCopy);
   assert.ok(decision.lines.every(line => markdown.includes(line)));
+  assert.match(markdown,/僅折抵近期回報有效的控制為 69.2 分。再只留最強訊號為 45.2 分/);
+  assert.match(await page.textContent('#case-output'),/距分級門檻不超過 1 分/);
   assert.match(markdown,/F001 · 人工回報已改善，證據待查/);
   await page.click('#copy-summary');
   const summary = await page.evaluate(() => window.lastCopy);

@@ -433,6 +433,16 @@ function consistentDecision(report) {
       !unique(rows.map(f=>f.finding_id)) || !unique(paths.map(h=>h.id))) return false;
   const assets = new Set(ids), findings = new Map(rows.map(f=>[f.finding_id,f]));
   const audit = review.score_audit;
+  if (audit.rows.some(r=>'stability' in r || 'control_basis' in r)) {
+    const th = report.exposure_priorities.thresholds;
+    const trials = demo.stabilityReview(audit,[th.P1,th.P2,th.P3]);
+    for (const [i,a] of audit.rows.entries()) {
+      const b = a.control_basis;
+      if (!isObject(b) || Object.entries(b).some(([k,v])=>
+          !['deployed','verified','partial','failed','unknown'].includes(k) || !Number.isSafeInteger(v) || v<1) ||
+          (b.verified||0)+(b.deployed||0)!==a.inputs.controls || !isDeepStrictEqual(a.stability,trials[i])) return false;
+    }
+  }
   if (audit.rows.length !== rows.length || review.path_checks.length !== paths.length) return false;
   for (const [i,f] of rows.entries()) {
     const a = audit.rows[i], prior = rows[i-1], inputs = a.inputs;

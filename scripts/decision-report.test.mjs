@@ -11,6 +11,10 @@ test('移除新增決策與追溯欄位後，八種報告摘要符合 2212ea7', 
   assert.equal(scenarios.length,8);
   for (const spec of scenarios) {
     const { report } = runScenario(spec);
+    for (const row of report.data_quality.decision_review?.score_audit.rows ?? []) {
+      delete row.stability;
+      delete row.control_basis;
+    }
     delete report.meta.decision_version;
     delete report.executive_summary.decision;
     delete report.data_quality.traceability;

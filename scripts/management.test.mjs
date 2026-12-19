@@ -301,3 +301,53 @@ test('逐段來源僅在本機可見範圍，停用拓樸及兩種分享版均�
       assert.doesNotMatch(JSON.stringify(demo.shareReport(result, technical)), /segments|PrivateLink901|FilteredLink|last_observed/);
   }
 });
+
+test('聯合試算只取最強訊號並只保留近期回報有效的控制折抵，原始分級不變',()=>{
+  const data = sample();
+  function run(params={}) {
+    const result = demo.analyze(data, params);
+    result.report = demo.toSchema(result,data);
+    const rows = result.report.data_quality.decision_review.score_audit.rows;
+    for (const row of rows) {
+      assert.equal(row.stability.rank, 1+rows.filter(x=>x.stability.combined>row.stability.combined).length);
+      assert.equal(row.stability.near, result.thresholds.some(t=>Math.abs(t-result.findings[row.rank-1].score)<=1));
+    }
+    assert.doesNotMatch(JSON.stringify(demo.shareReport(result,true)),/control_basis|verified_only|assessed_on|stability/);
+    return Object.fromEntries(rows.map(row=>[row.finding_id,row]));
+  }
+  const base=run();
+  assert.deepEqual(base.F006.stability,{signals:3,overlap:2.4,verified_only:69.2,combined:45.2,
+    priority:'P2',capped:false,near:true,rank:9});
+  assert.equal(base.F001.stability.capped,true);
+  assert.equal(base.F001.stability.combined,76.2);
+  assert.equal(base.F009.stability.priority,'P2');
+  assert.equal(base.F009.rank,3);
+  assert.equal(base.F009.stability.rank,8);
+  assert.equal(run({weights:{impact:0}}).F009.stability.rank,1);
+  const fallback = run({inputs:{epss:false}}).F001;
+  assert.equal(fallback.stability.signals,3);
+  assert.equal(fallback.likelihood.kev,undefined);
+  assert.equal(fallback.likelihood.epss,undefined);
+});
+
+test('控制狀態矛盾、失效、僅偵測、過期與未來日期均不折抵',()=>{
+  const data=sample();
+  const control={name:'合成',control_id:'K',coverage_assets:['A01'],gaps:[],mode:'preventive',
+    maturity:'managed',effectiveness:'verified',assessed_on:'2026-06-10'};
+  function run(...controls) {
+    data.controls={controls};
+    const r=demo.analyze(data);
+    return demo.toSchema(r,data).data_quality.decision_review.score_audit.rows.find(x=>x.finding_id==='F001');
+  }
+  const one=run(control,control);
+  assert.deepEqual(one.control_basis,{verified:1});
+  assert.equal(one.likelihood.credit,-0.48);
+  for(const patch of [{mode:'detect_only'},{gaps:['A01']},{assessed_on:'2026-06-09'},
+    {assessed_on:'2026-09-09'},{assessed_on:'2026-02-30'},{assessed_on:undefined},{effectiveness:'failed'},
+    {effectiveness:'partial'},{effectiveness:'unknown'}]) {
+    const other={...control,...patch};
+    assert.equal(run(other).inputs.controls,0);
+    assert.deepEqual(run(control,other).control_basis,{unknown:1});
+    assert.deepEqual(run(other,control).control_basis,{unknown:1});
+  }
+});
