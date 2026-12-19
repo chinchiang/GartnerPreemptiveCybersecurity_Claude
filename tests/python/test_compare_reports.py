@@ -101,6 +101,7 @@ class PeriodComparison(unittest.TestCase):
         import { prepare, scenarios } from './scripts/scenarios.mjs';
         const { data } = prepare(scenarios[0]);
         const report = input => demo.toSchema(demo.analyze(input), input);
+        for (const e of data.topology.edges) Object.assign(e, {valid_from:'2026-09-01', valid_until:'2026-09-30'});
         const before = report(data);
         data.scope.analysis_date = '2026-09-15';
         data.vulnerabilities = data.vulnerabilities.filter(f => f.asset_id !== 'A01');
@@ -134,6 +135,18 @@ class PeriodComparison(unittest.TestCase):
         self.assertEqual(follow["回報通過且本期未見"], 1)
         self.assertEqual(follow["未通過或未回報且本期未見"], 1)
         self.assertIn("成員不同", blocked(swapped))
+        changed = periods.compare(before, swapped)
+        self.assertIn("路徑假設", periods.compare(before, after))
+        self.assertIsNotNone(periods.path_sequences(swapped))
+        self.assertNotIn("持續項目變化", changed)
+        self.assertNotIn("路徑假設", changed)
+        self.assertIn("清冊", changed["限制"])
+        ids = before["data_quality"]["decision_review"]["inventory_ids"]
+        new_ids = swapped["data_quality"]["decision_review"]["inventory_ids"]
+        mapping = {hashes[0]: {i: "D_" + i for i in ids}, hashes[1]: {i: "D_" + i for i in new_ids}}
+        mapping[hashes[1]]["X99"] = "A01"
+        with self.assertRaises(ValueError):
+            periods.device_review([before, swapped], hashes, mapping)
         # 有完整決策時，清冊缺欄需直接拒收。另保留舊版無決策欄位的降級處理測試。
         broken = copy.deepcopy(after)
         del broken["data_quality"]["decision_review"]["inventory_ids"]
@@ -255,6 +268,20 @@ class PeriodComparison(unittest.TestCase):
         self.assertNotIn(b"PRIVATE", bad.stderr)
         self.assertFalse(bad.stdout)
 
+    def test_review_kinds(self):
+        hashes = ("a"*64, "b"*64)
+        rows = [dict(finding_id=k, reviewed_on="2026-09-10", outcome="accepted", evidence_ref="PRIVATE")
+                for k in ("F001", "F009")]
+        ledger = dict(previous_sha256=hashes[0], current_sha256=hashes[1], reviews=rows)
+        def summary():
+            return periods.follow_up(self.old, self.new, ledger, hashes)["驗收追蹤"]
+        result = summary()
+        self.assertEqual(result["通過回報分類"], {"根本修正": 1, "暫時緩解": 1, "類別待查": 0})
+        self.assertFalse(result["已查驗修復"])
+        self.assertNotIn("PRIVATE", str(result))
+        rows[0]["outcome"] = "partial"
+        self.assertEqual(summary()["通過回報分類"]["根本修正"], 0)
+
     def test_review_record(self):
         hashes = ("a"*64, "b"*64)
         row = dict(finding_id="F001", reviewed_on="2026-09-10", outcome="accepted", evidence_ref="PRIVATE")
@@ -363,6 +390,12 @@ class PeriodComparison(unittest.TestCase):
             cmd = [sys.executable, "-X", "utf8", str(ROOT / "scripts/compare_reports.py"),
                    str(ROOT / "tests/fixtures/full-report.json"), str(path)]
             good = subprocess.run(cmd, check=True, capture_output=True, encoding="utf-8")
+            invalid = Path(tmp) / "PRIVATE-devices.json"
+            invalid.write_text("null", encoding="utf-8")
+            bad = subprocess.run([*cmd, "--devices", str(invalid)], capture_output=True, encoding="utf-8")
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertFalse(bad.stdout)
+            self.assertNotIn("PRIVATE", bad.stderr)
             self.assertEqual(json.loads(good.stdout)["本期未見"], 0)
             self.assertIn("未核實來源", json.loads(good.stdout)["查核範圍"])
             reviews = Path(tmp) / "reviews.json"

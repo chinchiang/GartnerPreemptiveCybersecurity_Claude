@@ -1,5 +1,9 @@
 {
   "credential": [
+    "https://demo:sample@example",
+    "https%3A%2F%2Fdemo%3Asample%40example",
+    "to\u00adken=demo",
+    "p\u061cwd=sample",
     "p%2577d%253Dsynthetic",
     "%2574oken%253Dsynthetic",
     "p&#37;77d&#37;3Dsynthetic",
@@ -68,6 +72,8 @@
     "VND-035"
   ],
   "safe": [
+    "https://example.org:443/guide",
+    "https://example.org/path:info@local",
     "&#xFFFFFF;",
     "100% complete",
     "A123456788",
