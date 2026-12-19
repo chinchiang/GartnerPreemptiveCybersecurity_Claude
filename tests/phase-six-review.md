@@ -1,5 +1,41 @@
 # 第六階段全面複查與結案審查
 
+## 功能結案決議（2026-12-19 UTC）
+
+**第六階段功能正式結案。** 以 [PR #376](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/376) 合併提交 `80924a18af51b1ab63fbf8136cee0bf1c10a6fe3` 為結案版本。P5-01 至 P5-33 的程式功能已發布，P5-36 功能複審完成。P5-34 的儲存庫管制與 P5-35 的站外復原驗證依維護者決議另案追蹤。保留現有檢查、稽核失敗紀錄及後續發布要求。
+
+功能驗收涵蓋純靜態發布與線上復原、風險分級與排序試算、路徑假設補證、有限預算改善排程及跨期驗收。清冊換機或證據不足時，兩項未見統計均回傳空值。正式版兩輪 CI 各 14 項成功，Windows 各 784 項，三種瀏覽器的完整報告摘要一致，離線開啟與正式視覺基準通過。正式站回讀及 41 個檔案的線上來源復原成功。合成測試未驗證真實事件預測能力。
+
+### 獨立列管清單
+
+| 項目 | 最近狀態 | 建議負責角色與解除條件 |
+|---|---|---|
+| P5-34a 分支保護 | 10/14，手動稽核失敗 | 儲存庫管理員補齊四項，確認有效規則 14/14 且手動稽核成功 |
+| P5-34b Dependabot | 弱點警示查詢回傳 false，自動安全更新未確認 | 儲存庫管理員提供兩項功能均已啟用的可核對紀錄 |
+| P5-35 站外復原 | 七版均僅完成無簽章重建，最早兩份產物於臺灣時間 2027-01-17 到期 | 發布維護者於到期前保存七組原件與 Git 歷史，從獨立備份取回並逐版通過簽章、摘要與復原驗證 |
+| 真實付費模型 | 六平臺僅完成離線驗收 | 另行核定受保護環境、費用及模型後取得真實驗收紀錄 |
+| P2-01 | Gartner 外部原文待重新核實 | 內容維護者逐條核對可取得的原文、出處及日期 |
+
+後續開發見[第七階段修正計畫](phase-seven-plan.md)。下列時間點的審查保留當時的結論，現行功能狀態以上述決議為準。
+
+## 結案前複驗（2026-12-19 01:17 UTC）
+
+**暫緩正式結案。** 本次核對 main 提交 `80924a18af51b1ab63fbf8136cee0bf1c10a6fe3`，未變更遠端設定。
+
+- P5-34　[相依稽核](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50424186122)只在分支規則比對失敗。有效規則 26537215 已啟用，直接強制 10/14 項，缺 Firefox、WebKit、Claude SDK 與供應鏈稽核。GitHub GraphQL 的 `hasVulnerabilityAlertsEnabled` 回傳 `false`。兩項 Dependabot 管理端點均回傳 HTTP 403，自動安全更新狀態無法確認。
+- P5-35　七份產物尚未過期，最早一份於臺灣時間 2027-01-17 16:16 到期。兩次下載七份原件均遭拒，未取得站外複本。補充包 315 個檔案摘要相符，七筆發布紀錄、七份物料清單摘要與 14 份簽證內容已對照 GitHub。七版各重建 39 個檔案，與補充包逐檔相同，均未帶原始簽章。待從站外取回七組原件並驗證簽章與復原。
+- P5-36　[正式站巡檢](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50424188678)核對 40 個檔案含 9 份 ZIP，線上來源的簽證復原共 41 個檔案，目錄摘要與前次相同。本機相依、復原及詞彙測試 14 項與靜態檢查 46 項均通過。
+
+## P5-34 至 P5-36 結案複審（2026-12-19 UTC）
+
+**應用程式發布驗收通過，正式結案待補證。** 以下結果接續先前的本機審查。P5-32 至 P5-33 已由 [PR #376](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/376) 合併至 `80924a18af51b1ab63fbf8136cee0bf1c10a6fe3`。第一項跨期清冊問題已解除。
+
+- P5-34　[手動稽核](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50423144367) 的 npm、Python 直接相依、重建及 PyPI 查驗全部成功。唯一失敗步驟是必要檢查比對。規則 26537215 仍直接要求 10/14 項。GitHub 拒絕整合帳號更新規則及啟用、查詢兩項 Dependabot 設定（HTTP 403）。管理員應保留原有規則，補入下列四項並綁定 GitHub Actions，確認弱點警示與自動安全更新兩者都已啟用。再執行手動稽核，保存成功的執行紀錄。
+- P5-35　[發布索引](release-history.json)七筆逐一與 GitHub 部署核對，七份物料清單摘要相符。另保存 14 份簽證套件，逐份核對主體摘要、來源提交及執行身分。工作區無法初始化 Sigstore 驗證器，實際簽證驗證由發布工作流程執行。七個版本分別在新目錄重建 39 個檔案，未帶原始簽章。最新版本的[遠端巡檢](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50422886219)已復原含簽章與控制檔的 41 個檔案。發布工作流程回讀三份證據成功，工作區另行下載時遭拒。產物 17282497138 保存至 2027-03-19 01:04 UTC。須於各版到期前依[部署指南](../docs/guides/deployment.md)在受保護的站外位置保存三份原件，再從該位置執行含簽章復原並留存結果。
+- P5-36　[分支](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50422296275)及 [PR](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50422300619) 各 14 項工作全數通過，Windows 各 784 項，含離線開啟與五組容量測試。兩輪各 13 張截圖符合正式基準，分支採用核准的雙圖變體。工作區以註記交叉核對摘要，未下載原圖。三種瀏覽器各兩次下載的 7,955,506 位元組報告皆符合[新版摘要](static-analysis-validation.md)。[正式站回讀](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50422720946/job/155577031757)首次成功，40 個檔案含 9 份 ZIP。索引更新後重新執行相依、復原與詞彙測試 14 項及靜態檢查 46 項，全部通過。
+
+## PR #375 時點的審查紀錄
+
 審查範圍為 PR #369 至 #375。P5-27 至 P5-31 已正式發布。第六階段暫緩結案，須先處理跨期清冊比對及 GitHub 管制缺口，補齊佐證後再審。查核日期為 2026-12-19（UTC）。
 
 ## 本次發布證據

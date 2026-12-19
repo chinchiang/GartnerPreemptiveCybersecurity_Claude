@@ -6,6 +6,37 @@ import demo from '../assets/demo.js';
 
 const sample = () => prepare(scenarios[0]).data;
 
+test('完整精度重算與單筆順位對照，分享摘要不含識別碼或輸入明細', () => {
+  const data = sample();
+  for (const weights of [{}, {control:0, impact:1.8, identity:0.32}, {impact:0}]) {
+    const result = demo.analyze(data, {weights});
+    result.report = demo.toSchema(result, data);
+    const review = result.report.data_quality.decision_review;
+    const audit = review.score_audit;
+    const bounded = terms => Math.min(10, Math.max(0, Object.values(terms).reduce((a,b) => a+b, 0)));
+    for (const [i, row] of audit.rows.entries()) {
+      const f = result.findings[i];
+      assert.equal(row.finding_id, f.finding_id);
+      assert.equal(row.impact.base, (row.business + row.data) * audit.weights.impact);
+      assert.equal(demo.round1(bounded(row.likelihood) * bounded(row.impact)), f.score);
+      const trial = review.rank_review.find(m => m.finding_id === row.finding_id);
+      const next = trial?.score ?? f.score;
+      assert.equal(row.solo_rank, 1 + result.findings.filter(x => x !== f && x.score > next).length);
+      assert.equal(row.adjusted_rank, trial?.to ?? row.rank);
+      assert.equal(Boolean(row.drivers.length), review.calibration[i].crosses);
+      if (weights.impact === 0) assert.deepEqual([row.rank,row.tied,row.adjusted_tied], [1,14,14]);
+    }
+    if (!Object.keys(weights).length) {
+      const row = audit.rows.find(r => r.finding_id === 'F009');
+      assert.deepEqual([row.rank,row.solo_rank,row.adjusted_rank,row.cause], [3,3,1,'其他項目移動']);
+      assert.deepEqual(audit.rows.find(r => r.finding_id === 'F006').drivers, ['權重','訊號重疊','控制折抵']);
+      assert.match(demo.shareReport(result), /4 項分數不變/);
+    }
+    for (const technical of [true,false])
+      assert.doesNotMatch(JSON.stringify(demo.shareReport(result,technical)), /score_audit|F009|inventory_ids|intel_hits/);
+  }
+});
+
 test('逐入口複核保留有獨立證據的路線，另列分數未變但名次改變的發現', () => {
   const data = sample();
   function run() {

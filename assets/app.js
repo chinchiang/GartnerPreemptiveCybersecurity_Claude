@@ -428,6 +428,23 @@
     return `單項試算 ${row.low} 至 ${row.high} 分，原分數距最近門檻 ${row.margin} 分。${row.crosses ? '可能跨級，請先核對假設' : '本次試算未跨級'}。範圍僅供複核，無法推估發生機率。`;
   }
 
+  function auditNote(audit, index) {
+    const row = audit.rows[index];
+    const names = { exposure:'對外曝露', easm:'外部議題', exploit:'公開利用', epss:'EPSS', kev:'KEV',
+      cvss:'CVSS 近似', identity:'身分', config:'設定偏差', credit:'控制折抵', gap:'控制缺口', intel:'情資' };
+    const show = n => Number(n.toPrecision(12));
+    const terms = Object.entries(row.likelihood).map(([key, n]) => names[key] + ' ' + show(n));
+    const w = audit.weights;
+    return [
+      `原順位 ${row.rank}，只調整本筆為第 ${row.solo_rank} 名，全部調整為第 ${row.adjusted_rank} 名。同分筆數（含本筆）${row.tied} → ${row.adjusted_tied}。入口證據試算結果為${row.cause}`,
+      '跨級因素（各自試算）為' + (row.drivers.join('、') || '無') + '。試算範圍不代表統計信賴區間',
+      `權重依序為曝露 ${w.exposure}、利用 ${w.exploit}、身分 ${w.identity}、控制 ${w.control}、情資 ${w.intel}、影響 ${w.impact}`,
+      '可能性各項加權後相加，' + terms.join('、'),
+      `影響為（業務 ${show(row.business)} ＋ 資料 ${row.data}${row.internal_default ? '，未標或未知等級採 Internal' : ''}）× ${w.impact} ＋ 關鍵資產 ${show(row.impact.crown)} ＋ 入口 ${show(row.impact.entry)}`,
+      '兩者各限於 0 至 10，使用未捨入值相乘後四捨五入至一位小數。完整精度見 JSON'
+    ].join('。');
+  }
+
   function rankNote(row) {
     return row ? `只採證據齊備的網路入口，順位 ${row.from} → ${row.to}，試算 ${row.score} 分（${row.priority}）` :
       '只採證據齊備的網路入口時，分數與順位不變';
@@ -728,6 +745,7 @@
         <tbody>${rows(R.findings, '曝險優先序', (f, index) => `<tr><td><span class="score ${f.priority}">${f.priority}</span>${weightNote(R, index)}</td><td>${esc(f.asset.name)}<br><span class="small">${esc(f.asset.type)}${f.asset.internet_exposed ? ' · 對外' : ''}</span></td><td>${esc(f.title)}<br><span class="small">${esc(f.vuln_id)} · CVSS ${f.cvss_base}</span></td><td><strong>${f.score}</strong><progress class="bar" aria-hidden="true" value="${f.score}" max="100"></progress></td><td>${window.DEMO.format1(f.likelihood)}</td><td>${window.DEMO.format1(f.impact)}</td><td>${f.confidence}${f.missing.length ? `<br><span class="small">缺：${f.missing.map(esc).join('、')}</span>` : ''}</td><td class="small">${f.factors.map(esc).join('；')}<details><summary>核對來源與試算</summary>vulnerabilities.csv · ${esc(f.finding_id)}<br>assets.csv · ${esc(f.asset_id)}
           <br>${esc(calibrationNote(review.calibration[index]))}
           <br>${esc(rankNote(ranks.get(f.finding_id)))}
+          <br>${esc(auditNote(review.score_audit, index))}
           <br>不計入口加分 → ${trial.get(f.finding_id)?.score ?? f.score}（${trial.get(f.finding_id)?.priority ?? f.priority}），僅供試算
           <br>限制範圍前的可能性 × 影響為 ${f.sensitivity.raw_likelihood} × ${f.sensitivity.raw_impact}（顯示至一位小數）
           <br>利用與情資加分 ${f.sensitivity.signal_sum}，控制減分 ${f.sensitivity.control_credit}
@@ -784,7 +802,7 @@
       const { evidence, follow_up, calibration, path_checks } = review;
       const ranks = new Map(review.rank_review.map(r => [r.finding_id,r]));
       const trial = new Map(evidence.without_entry.map(f => [f.finding_id, f]));
-      return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n${R.report.executive_summary.decision_note}\n\n${window.DEMO.decisionBrief(review)}。詳見曝險優先序與路徑段次。\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map((f, i) => `| ${f.priority} | ${f.asset.name} | ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${[...f.factors, rankNote(ranks.get(f.finding_id)), calibrationNote(calibration[i]), ...(trial.has(f.finding_id) ? ['不計入口加分試算 ' + trial.get(f.finding_id).score + ' ' + trial.get(f.finding_id).priority] : []), ...R.report.exposure_priorities.items[i].weight_changes.map(changeLabel)].join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${R.hypotheses.map((h, i) => `${h.id}. ${R.report.attack_path_hypotheses.items[i].period_review} · ${evidence.path_basis[i]} · ${pathNote(path_checks[i])} · internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map((r, i) => `- ${r.finding_id} [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）。建議 ${follow_up[i].review_days} 天內複核，${follow_up[i].checkpoint}。${r.plan.dependency}。驗收方式為${r.verify}。${r.plan.residual}。`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
+      return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n${R.report.executive_summary.decision_note}\n\n${window.DEMO.decisionBrief(review)}。詳見曝險優先序與路徑段次。\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map((f, i) => `| ${f.priority} | ${f.asset.name} | ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${[...f.factors, rankNote(ranks.get(f.finding_id)), calibrationNote(calibration[i]), auditNote(review.score_audit, i), ...(trial.has(f.finding_id) ? ['不計入口加分試算 ' + trial.get(f.finding_id).score + ' ' + trial.get(f.finding_id).priority] : []), ...R.report.exposure_priorities.items[i].weight_changes.map(changeLabel)].join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${R.hypotheses.map((h, i) => `${h.id}. ${R.report.attack_path_hypotheses.items[i].period_review} · ${evidence.path_basis[i]} · ${pathNote(path_checks[i])} · internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map((r, i) => `- ${r.finding_id} [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）。建議 ${follow_up[i].review_days} 天內複核，${follow_up[i].checkpoint}。${r.plan.dependency}。驗收方式為${r.verify}。${r.plan.residual}。`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
     }
     const setParamsFromUI = () => {
       $$('[data-input]', el).forEach(c => { params.inputs[c.dataset.input] = c.checked; });

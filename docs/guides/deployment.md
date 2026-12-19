@@ -94,6 +94,10 @@ npm run verify:links    # 靜態檢查 + 來源連結 HEAD 檢查（不含瀏覽
 
 網站案例頁的「示範規則摘要」卡片由引擎的 `rulesSummary()` 依規則資料產生，不需要另外同步。
 
+在「曝險優先序」展開「核對來源與試算」，先看原順位、只調整本筆與全部調整後的順位，再看跨級因素、加減分及同分筆數。先複核高優先級中可能跨級的項目，同級時可先查距門檻較近者。試算不改寫原始分數。只因其他項目移動而升至第一名時，應檢查排序依據，不能據此宣稱風險升高。
+
+完整 JSON 的 `data_quality.decision_review.score_audit` 保存權重與逐筆明細。依發現代碼配對，將 `likelihood` 欄位按報告順序相加（控制折抵已帶負號），另加總 `impact` 的基礎值、關鍵資產與入口加分。兩者各限制在 0 至 10，以未捨入值相乘後才四捨五入至一位小數。EPSS 或 KEV 不可用時採用 CVSS 近似，資料等級未知時以 Internal 計。完整報告含授權範圍內的資料，對外分享請使用管理摘要。舊版無明細時，請以原輸入重新分析。
+
 Python 分析工作流程核心讀的規則數值是 `skills/shared/scoring-rules.json`（ADR 0010）：建置在 `vm` 裡執行 `assets/demo.js` 取出 `RULES`，加上 `_note` 寫成 JSON，並複製到 Claude、Gemini 技能資料夾的 `references/`。它是建置產物，不要手改；改了 `RULES` 沒重建時，`scripts/scoring-rules.test.mjs` 與建置產物的整合檢查都會失敗。六支 `api-workflow.py` 送出前用它算出每項發現的分數（`precomputed_scores`，平衡胃納），以「腳本預先計算的曝險分數」區塊放進第 1 段提示詞（`--dry-run` 印得出來）；核心提示詞要求模型照用、不重新計算（#229）。示範引擎也有對等的分數表，兩份實作由共用案例 `tests/fixtures/score-table-cases.json` 守住（說明文字逐字相同，#230）。對話介面路徑沒有腳本可以先算，照舊由模型依規則計算。
 
 `examples/demo-snapshot.txt` 是 `run-demo.mjs` 的黃金輸出（規則資料套用在合成資料上的結果），`npm test`（`scripts/demo-output.test.mjs`）會逐位元組比對。
