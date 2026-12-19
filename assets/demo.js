@@ -1513,9 +1513,16 @@
     ].join('。\n') + '。';
     const decision = result.report?.executive_summary?.decision;
     // 僅重建數值摘要，不沿用完整報告中的文字、成本、識別碼或追蹤紀錄。
-    if (decision && ['highest','pending_paths','conflicts','ambiguous','unsupported','inactive','selected','blocked','reported',
-        'remaining_planned','remaining_reported','remaining_funded','fewer_assets'].some(k =>
-          decision[k] != null && !Number.isFinite(decision[k]))) throw Error('數值異常');
+    if (decision) {
+      const high = counts.P1 + counts.P2;
+      const count = (n, limit) => n == null || (Number.isSafeInteger(n) && n >= 0 && n <= limit);
+      if (decision.highest !== (result.findings[0]?.score ?? null) ||
+          (decision.highest != null && (!Number.isFinite(decision.highest) || decision.highest < 0 || decision.highest > 100)) ||
+          !count(decision.pending_paths, counts.paths) ||
+          ['conflicts','ambiguous','unsupported','inactive'].some(k=>!count(decision[k],Number.MAX_SAFE_INTEGER)) ||
+          ['selected','blocked','reported','remaining_planned','remaining_reported','remaining_funded','fewer_assets']
+            .some(k=>!count(decision[k],high))) throw Error('數值異常');
+    }
     const shared = decision ? summary + '\n' + decisionLines(counts, decision).slice(1).join('\n') : summary;
     if (!technical) return shared;
     const aliases = new Map(visible.map((a, i) => [a.asset_id, '資產' + (i + 1)]));
@@ -1559,9 +1566,9 @@
     }
     const plain = normalize(text);
     scan(plain);
-    // 一次解碼，只供比對。UTF-8 多位元組必須一起處理，不能逐位元組轉成字元。
+    // 最多兩輪解碼，只供比對。UTF-8 多位元組必須一起處理，不能逐位元組轉成字元。
     const decoder = new TextDecoder();
-    const decoded = normalize(plain.replace(/(?:%[a-f\d]{2})+/ig, word =>
+    const decodeLayer = value => normalize(value.replace(/(?:%[a-f\d]{2})+/ig, word =>
       decoder.decode(Uint8Array.from(word.slice(1).split('%'), byte => parseInt(byte, 16))))
       .replace(/&#(?:x([a-f\d]{1,6})|(\d{1,7}));/ig, (original, hex, dec) => {
         const point = hex ? parseInt(hex, 16) : Number(dec);
@@ -1569,12 +1576,20 @@
       })
       .replace(/&equals;/g, '=').replace(/&colon;/g, ':').replace(/&commat;/g, '@')
       .replace(/\\u([a-f\d]{4})/ig, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
-    if (decoded !== plain) scan(decoded);
+    let decoded = plain;
+    for (let layer = 0; layer < 2; layer++) {
+      const next = decodeLayer(decoded);
+      if (next === decoded) break;
+      scan(next);
+      decoded = next;
+    }
     for (const [word] of decoded.matchAll(/[a-z\d+/_-]{8,}={0,2}/ig)) {
       if (word.length % 4 === 1) continue;
       try {
         const raw = atob(word.replaceAll('-', '+').replaceAll('_', '/'));
-        scan(normalize(decoder.decode(Uint8Array.from(raw, c => c.charCodeAt(0)))));
+        const inner = normalize(decoder.decode(Uint8Array.from(raw, c => c.charCodeAt(0))));
+        scan(inner);
+        if (/[&%\\]/.test(inner)) scan(decodeLayer(inner));
       } catch { /* 非 Base64 */ }
     }
     return [...risks];

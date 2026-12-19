@@ -80,15 +80,25 @@ def _check(text, blocked, key=False):
 
     plain = normalize(text)
     scan(plain)
-    decoded = normalize(re.sub(r"\\u([a-fA-F0-9]{4})", lambda m: chr(int(m[1], 16)), html.unescape(unquote(plain))))
-    if decoded != plain:
-        scan(decoded)
+    def decode_layer(value):
+        return normalize(re.sub(r"\\u([a-fA-F0-9]{4})", lambda m: chr(int(m[1], 16)), html.unescape(unquote(value))))
+
+    decoded = plain
+    for _ in range(2):
+        candidate = decode_layer(decoded)
+        if candidate == decoded:
+            break
+        scan(candidate)
+        decoded = candidate
     for token in re.findall(r"[a-zA-Z0-9+/_-]{8,}={0,2}", decoded):
         try:
             raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
         except binascii.Error:
             continue
-        scan(normalize(raw.decode(errors="replace")))
+        inner = normalize(raw.decode(errors="replace"))
+        scan(inner)
+        if any(c in inner for c in ("&", "%", "\\")):
+            scan(decode_layer(inner))
 
 
 def inspect_data(value, blocked=(), depth=0):

@@ -73,7 +73,10 @@ try {
       window.DEMO[method] = (...args) => {
         const start = performance.now();
         const result = run(...args);
-        if (method === "toSchema") window.testReport = result;
+        if (method === "toSchema") {
+          window.testReport = result;
+          window.testResult = args[0];
+        }
         times[method] = performance.now() - start;
         return result;
       };
@@ -195,6 +198,21 @@ try {
       assert.match(await page.textContent('#toast'), /超過 16 MiB/);
     }
   }
+  // 全選時仍使用網站下載按鈕與相同的機敏資訊檢查，不以記憶體物件代替檔案。
+  const selected = await page.evaluate(() => {
+    const r = window.testResult;
+    delete r.report.padding;
+    const rows = r.recs.map(f=>({id:f.finding_id,state:'pending',hours:5,after:[]}));
+    window.DEMO.applyDecision(r,window.DEMO.planRemediation(r,rows,{rate:800,budget:900000}));
+    return rows.length;
+  });
+  assert.equal(selected,1003);
+  const [planned] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
+  const full = await readFile(await planned.path());
+  const selectedSha256 = createHash('sha256').update(full).digest('hex');
+  assert.equal(full.length,16017084);
+  assert.equal(selectedSha256,'980ee185eb4dd53521951394c9588ae86c42658b2209cede329960754b1a0441');
+  assert.equal(JSON.parse(full).data_quality.traceability.allocation.effects.scheduled.p2,778);
   await page.evaluate(() => {
     document.querySelector('#reset').click();
     location.hash = '#/skills';
@@ -205,7 +223,7 @@ try {
   assert.deepEqual(errors, []);
   const evidence = { engine, version: browser.version(), commit: process.env.GITHUB_SHA,
     run: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT,
-    assets:1000, findings:items.length, ...measure,
+    assets:1000, findings:items.length, selected, selectedBytes:full.length, selectedSha256, ...measure,
     renderAndWait:measure.total - measure.analyze - measure.toSchema, download, bytes:bytes.length, sha256 };
   for (const key of ['analyze', 'toSchema', 'total', 'download'])
     assert.ok(Number.isFinite(evidence[key]) && evidence[key] > 0, key);

@@ -1,5 +1,7 @@
 // 純合成分數表量測。不連線、不接受外部清冊。兩個引擎使用相同輸入。
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { strict as assert } from 'node:assert';
@@ -71,6 +73,60 @@ if (process.argv[2] === '--worker') {
       .every(kib => kib > 0 && kib <= 512 * 1024), '程序峰值超過 512 MiB 或缺少量測');
   }
   checkPathLimit();
+  checkSelectedReports();
+}
+
+// 另以明列授權參照的兩份合成報告驗證跨期比較。預設範例保留空參照拒絕案例。
+function checkSelectedReports() {
+  const folder = mkdtempSync(join(tmpdir(),'report-capacity-'));
+  try {
+    for (const day of ['2026-10-15','2026-10-16']) {
+      const input = complete(1000);
+      input.threatIntel = input.threat_intel;
+      input.scope.analysis_date = day;
+      input.scope.authorized_scope.authorization_reference = 'SYN-CAPACITY';
+      const r = demo.analyze(input);
+      r.report = demo.toSchema(r,input,'demo-engine (website) / skill 1.0.0');
+      const rows = r.recs.map(f=>({id:f.finding_id,state:'pending',hours:5,after:[]}));
+      assert.equal(rows.length,1003);
+      demo.applyDecision(r,demo.planRemediation(r,rows,{rate:800,budget:900000}));
+      const json = JSON.stringify(r.report,null,2);
+      assert.ok(Buffer.byteLength(json) <= 16*1024*1024);
+      if (day==='2026-10-16') {
+        assert.equal(Buffer.byteLength(json),16017096);
+        assert.equal(createHash('sha256').update(json).digest('hex'),
+          'ab64f8a8f24a8859c15544b9cee876434c8ee41045b5cb7128e6d3a3b485dcbf');
+      }
+      writeFileSync(join(folder,day+'.json'),json);
+    }
+    const result = spawnSync('python3',['-c',`
+import sys
+from pathlib import Path
+sys.path.insert(0,'scripts')
+import compare_reports as c
+old,new = [c.load(p) for p in sorted(Path(sys.argv[1]).glob('*.json'))]
+summary = c.compare(old,new)
+assert summary['持續出現']==4000 and summary['本期新增']==summary['本期未見']==0
+assert '路徑比較限制' in summary and '清冊限制' not in summary
+effect = new['data_quality']['traceability']['allocation']['effects']['scheduled']
+assert (effect['p2'],effect['fewer_assets'],effect['partial_assets'])==(778,224,1)
+def rejected():
+    try:
+        c.snapshot(new)
+    except ValueError:
+        return
+    raise AssertionError('應拒絕不完整或矛盾的報告')
+effect['p2'] = 0
+rejected()
+effect['p2'] = 778
+new['meta']['scope_reference'] = ''
+rejected()
+`,folder],{encoding:'utf8',timeout:120000});
+    if (result.status!==0) throw result.error || Error(result.stderr);
+    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16017096}));
+  } finally {
+    rmSync(folder,{recursive:true,force:true});
+  }
 }
 
 function checkPathLimit() {

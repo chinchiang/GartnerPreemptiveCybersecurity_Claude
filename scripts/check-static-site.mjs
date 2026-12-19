@@ -114,6 +114,40 @@ try {
   await page.getByText(/共 60 次試算/).first().waitFor();
   await page.locator('#weights > summary').click();
   await page.check('[data-remedy][value="F001"]');
+  const guarded = await page.evaluate(() => {
+    const scan = window.DEMO.exportRisks, share = window.DEMO.shareReport;
+    const original = URL.createObjectURL, confirm = window.confirm;
+    const descriptor = Object.getOwnPropertyDescriptor(navigator,'clipboard');
+    const calls = {downloads:0,copies:0,dialogs:0,messages:[]};
+    try {
+      URL.createObjectURL = () => { calls.downloads++; return 'blob:blocked'; };
+      window.confirm = () => { calls.dialogs++; return true; };
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{ calls.copies++; }}});
+      const click = id => {
+        document.querySelector(id).click();
+        calls.messages.push(document.querySelector('#toast').textContent);
+      };
+      window.DEMO.exportRisks = () => { throw Error('synthetic-marker'); };
+      for (const id of ['#dl-json','#dl-safe','#dl-comparison','#copy-summary','#copy-md']) click(id);
+      window.DEMO.exportRisks = scan;
+      window.DEMO.shareReport = () => { throw Error('synthetic-marker'); };
+      click('#dl-safe');
+      window.DEMO.shareReport = () => '臺'.repeat(5592406);
+      click('#copy-summary');
+      click('#dl-safe');
+    } finally {
+      window.DEMO.exportRisks = scan;
+      window.DEMO.shareReport = share;
+      URL.createObjectURL = original;
+      window.confirm = confirm;
+      if (descriptor) Object.defineProperty(navigator,'clipboard',descriptor);
+      else delete navigator.clipboard;
+    }
+    return calls;
+  });
+  assert.equal(guarded.downloads+guarded.copies+guarded.dialogs,0);
+  assert.ok(guarded.messages.slice(0,6).every(m=>m.includes('阻擋匯出') && !m.includes('synthetic-marker')));
+  assert.ok(guarded.messages.slice(6).every(m=>m.includes('超過 16 MiB')));
   const trial = await download('#dl-comparison');
   assert.match(confirmations.pop(), /改善試算/);
   assert.equal(trial.verified, false);
@@ -214,7 +248,7 @@ try {
   const initial = files.get('data/case.js');
   // 使用合成文字確認攔截發生在確認視窗與下載之前，狀態訊息不得回顯原文。
   files.set('data/case.js', Buffer.from(initial.toString() +
-    '\nwindow.CASE_DATA.vulnerabilities[0].title = "p&#x77;d=synthetic-marker";'));
+    '\nwindow.CASE_DATA.vulnerabilities[0].title = "p%2577d%253Dsynthetic-marker";'));
   await page.reload();
   const dialogsBefore = confirmations.length;
   const unexpected = [];
