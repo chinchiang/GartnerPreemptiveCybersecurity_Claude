@@ -508,6 +508,90 @@ function replayScores(review, rows, tier) {
   return !entries.size && review.sensitive_findings===sensitive;
 }
 
+// 路徑最多五跳，列舉沿途資產的非空子序列。控制名稱與備註本身也可能有括號。
+function coverageMatches(path) {
+  if (!Array.isArray(path.control_coverage)) return false;
+  const groups=[[]];
+  for (const id of path.node_ids) groups.push(...groups.map(ids=>[...ids,id]));
+  const labels=groups.slice(1).map(ids=>'（'+ids.join('、')+'）');
+  return path.control_coverage.every(v=>nonBlank(v) && labels.some(label=>v.includes(label)));
+}
+
+// 僅限有完整追溯的網站報告。模型提案沒有網站走訪統計，另外依來源核對。
+function replayPaths(report, review, findings) {
+  const paths=report.attack_path_hypotheses.items;
+  const {search}=review.path_assurance;
+  const segments=review.evidence.segments;
+  const inventory=new Set(review.inventory_ids), names=new Map(), inputs=new Map();
+  const targets=new Set(paths.map(p=>p.target_id));
+  for (const [i,f] of findings.entries()) {
+    const x=review.score_audit.rows[i].inputs;
+    if (names.has(f.asset_id) && (names.get(f.asset_id)!==f.asset_name ||
+        inputs.get(f.asset_id).crown!==x.crown || inputs.get(f.asset_id).exposed!==x.exposed)) return false;
+    names.set(f.asset_id,f.asset_name);
+    inputs.set(f.asset_id,x);
+    if (x.crown) targets.add(f.asset_id);
+  }
+  const pairs=new Map();
+  let undated=0, inactive=0;
+  if (segments.source!=='topology.json') return false;
+  for (const r of segments.rows) {
+    if ((r.from!=='internet' && !inventory.has(r.from)) || !inventory.has(r.to) ||
+        r.permission!=='待核對授權範圍' || !['有紀錄','待查'].includes(r.network) ||
+        !['未知','有關聯，待核實'].includes(r.identity) ||
+        (r.connection_id!==null && (typeof r.connection_id!=='string' || !/^[A-Za-z0-9_-]{1,64}$/.test(r.connection_id)))) return false;
+    if (['觀測無效、逾九十天或超出時序','期間無效或不適用'].includes(r.reason)) { inactive++; continue; }
+    if (!r.valid_from || !r.valid_until) undated++;
+    if (['信任類型或同代碼描述矛盾','平行連線識別不足','清冊不支持此關係'].includes(r.reason)) continue;
+    if (!['日期齊備','待補日期'].includes(r.reason)) return false;
+    const key=JSON.stringify([r.from,r.to]), prior=pairs.get(key);
+    if (prior && prior.identity!==r.identity) return false;
+    pairs.set(key,r);
+  }
+  if (inactive!==review.inactive || undated!==review.incomplete_periods) return false;
+  if (review.evidence.network_basis==='not_found' && (!pairs.size || search?.depth_cuts ||
+      review.conflict || review.unsupported || review.omitted_assets || undated ||
+      review.evidence.rejected_observations || review.evidence.observation_gaps)) return false;
+  // Python 另存的完整報告不保留網站走訪統計，仍須比對節點序列及入口證據。
+  const actual=demo.walkPaths(pairs.values(),targets);
+  if ((search && (actual.visits!==search.visits || actual.depthCuts!==search.depth_cuts)) ||
+      actual.paths.length!==paths.length || (actual.depthCuts && review.evidence.network_basis==='not_found')) return false;
+  const trails=new Set(actual.paths.map(route=>JSON.stringify(route.map(e=>e.to))));
+  const links=new Map();
+  for (const [i,p] of paths.entries()) {
+    const prior=paths[i-1];
+    if (prior && (prior.feasibility<p.feasibility || (prior.feasibility===p.feasibility &&
+        (prior.node_ids.length>p.node_ids.length || (prior.node_ids.length===p.node_ids.length &&
+         JSON.stringify(prior.node_ids)>JSON.stringify(p.node_ids)))))) return false;
+    if (!trails.delete(JSON.stringify(p.node_ids)) || p.id!=='H'+(i+1) || p.nodes[0]!=='internet' ||
+        p.nodes.length!==p.node_ids.length+1 || p.entry!==p.nodes[1] || p.target!==p.nodes.at(-1) ||
+        inputs.get(p.target_id)?.crown===false || p.blocking_controls.length || p.evidence!=null ||
+        !coverageMatches(p)) return false;
+    const offset=p.prerequisites.length-p.node_ids.length;
+    if (![0,1].includes(offset) || (offset && p.prerequisites[0]!=='間接入口，須先核對接入方式，不能推定服務直接對外') ||
+        (inputs.has(p.entry_id) && inputs.get(p.entry_id).exposed!==!offset)) return false;
+    const access=[];
+    for (const [j,to] of p.node_ids.entries()) {
+      const from=j?p.node_ids[j-1]:'internet', name=p.nodes[j+1], edge=p.edges[j];
+      const key=JSON.stringify([from,to]), r=pairs.get(key);
+      if (!nonBlank(name) || (names.has(to) && names.get(to)!==name)) return false;
+      names.set(to,name);
+      const trust=/；(network|exposed|identity|misconfig|app-trust|user-pivot|data)）$/u.exec(edge)?.[1];
+      if (!trust || !edge.startsWith(p.nodes[j]+' → '+name+'（') ||
+          (trust==='data' && j!==p.node_ids.length-1) || (trust==='identity')!==(r.identity==='有關聯，待核實')) return false;
+      const network=trust==='network' || (!j && trust==='exposed');
+      if (!network) access.push(j+1);
+      const note=p.prerequisites[j+offset];
+      if (![true,false].some(flag=>note===from+' → '+to+'（'+trust+'）：'+
+          demo.prerequisites({trust},{identities:flag,misconfig:flag}))) return false;
+      if (links.has(key) && !isDeepStrictEqual(links.get(key),[edge,note])) return false;
+      links.set(key,[edge,note]);
+    }
+    if (!isDeepStrictEqual(access,review.path_checks[i].non_network)) return false;
+  }
+  return !trails.size;
+}
+
 function decisionEvidence(report, review, rows) {
   const {weights:w,rows:audit}=review.score_audit;
   const {impact:I,likelihood:L}=demo.RULES;
@@ -563,6 +647,7 @@ function decisionEvidence(report, review, rows) {
        l.exposure!==(x.exposed?L.exposed*w.exposure:0)||l.easm!==(x.easm?L.easmIssues*w.exposure:0)) return false;
   }
   if (report.meta.score_version && !replayScores(review,rows,tier)) return false;
+  if (report.meta.path_version && !replayPaths(report,review,rows)) return false;
   // 從完整精度分項還原節點可能性，邊的信任類型只取固定末尾。
   const scorePath=demo.pathScorer(rows.map((f,i)=>({asset_id:f.asset_id,
     likelihood:Math.min(10,Math.max(0,Object.values(audit[i].likelihood).reduce((n,v)=>n+v,0)))})));
@@ -662,7 +747,7 @@ function consistentDecision(report) {
     const grades = details.support.grades;
     if (!Array.isArray(review.evidence.path_basis) || review.evidence.path_basis.length!==grades.length ||
         report.attack_path_hypotheses.items.some(p=>!p.period_review)) return false;
-    if (details.search!==null) {
+    if (details.search!==null || report.meta.decision_version===2) {
       const entries = report.attack_path_hypotheses.items
         .filter((_,i)=>['same_day','distributed'].includes(grades[i])).map(h=>h.node_ids[0]);
       if (!isDeepStrictEqual([...new Set(entries)].sort(),review.evidence.segments.supported_entries)) return false;

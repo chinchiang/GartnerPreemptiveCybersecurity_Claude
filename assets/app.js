@@ -491,7 +491,8 @@
       ...points.map(({asset_id,paths,recorded,coverage,gaps})=>{
         const state = coverage ? `回報有效 ${coverage.verified||0}、已部署 ${coverage.deployed||0}、部分 ${coverage.partial||0}、失效 ${coverage.failed||0}、待查 ${coverage.unknown||0}、缺口 ${gaps}` : '缺少控制評分資料';
         const id = /^[a-zA-Z0-9-]+$/.test(asset_id) ? asset_id : '請依序對照完整 JSON';
-        return `共用節點 ${id} 涉及 ${paths} 條，其中 ${recorded} 條全段有紀錄。${state}。`;
+        const caution = conflicts && recorded ? '全段有紀錄仍須排除時序不符的路徑。' : '';
+        return `共用節點 ${id} 涉及 ${paths} 條，其中 ${recorded} 條全段有紀錄。${caution}${state}。`;
       })];
   }
 

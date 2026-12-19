@@ -514,6 +514,39 @@
     return Number(asset?.business_criticality) >= 5 ? '需變更委員會與系統擁有者核准' : '一般變更流程';
   }
 
+  function walkPaths(edges, targets) {
+    // S4 攻擊路徑：從 internet 出發，沿 S3 用的同一組邊到 crown jewels（簡單 DFS，跳數上限見 F.maxHops）。
+    // 限制搜尋工作量與結果數，超過任一上限就停止整份報告。分數表不經過這裡。
+    let visits = 0, depthCuts = 0;
+    const paths = [];
+    const byFrom = new Map();
+    for (const e of edges) {
+      if (!byFrom.has(e.from)) byFrom.set(e.from, []);
+      byFrom.get(e.from).push(e);
+    }
+    const dfs = (node, trail, seen) => {
+      if (trail.length >= F.maxHops) {
+        // 只計仍有後續紀錄的前綴，不宣稱未列路徑的數量。
+        if (byFrom.has(node)) depthCuts++;
+        return;
+      }
+      for (const e of byFrom.get(node) || []) {
+        if (++visits > PATH_VISITS || (paths.length >= PATH_COUNT && targets.has(e.to) && !seen.has(e.to))) {
+          const error = new RangeError('拓樸超過路徑分析容量，請縮小分析範圍。未產生報告。');
+          error.code = 'PATH_LIMIT';
+          throw error;
+        }
+        if (seen.has(e.to)) continue;
+        const t = [...trail, e];
+        if (targets.has(e.to)) paths.push(t);
+        else dfs(e.to, t, new Set([...seen, e.to]));
+      }
+    };
+    dfs('internet', [], new Set(['internet']));
+
+    return { paths, visits, depthCuts };
+  }
+
   function analyze(data, params = DEFAULTS) {
     const S = scoring(data, params, new Map(), true);
     const { P, th } = S;
@@ -536,34 +569,7 @@
     const roles = new Set(['CISO', 'CIO', 'CEO', 'Reviewer', 'IT 主管', '廠務主管', '資安主管', '董事會', '管理層']);
     const audience = maskIds ? [...new Set(scope.reporting.audience.map(role => roles.has(role) ? role : '管理層'))] : scope.reporting.audience;
 
-    // S4 攻擊路徑：從 internet 出發，沿 S3 用的同一組邊到 crown jewels（簡單 DFS，跳數上限見 F.maxHops）。
-    // 限制搜尋工作量與結果數，超過任一上限就停止整份報告。分數表不經過這裡。
-    let visits = 0, depthCuts = 0;
-    const paths = [];
-    const byFrom = new Map();
-    for (const e of edges) {
-      if (!byFrom.has(e.from)) byFrom.set(e.from, []);
-      byFrom.get(e.from).push(e);
-    }
-    const dfs = (node, trail, seen) => {
-      if (trail.length >= F.maxHops) {
-        // 只計仍有後續紀錄的前綴，不宣稱未列路徑的數量。
-        if (byFrom.has(node)) depthCuts++;
-        return;
-      }
-      for (const e of byFrom.get(node) || []) {
-        if (++visits > PATH_VISITS || (paths.length >= PATH_COUNT && crownJewels.includes(e.to) && !seen.has(e.to))) {
-          const error = new RangeError('拓樸超過路徑分析容量，請縮小分析範圍。未產生報告。');
-          error.code = 'PATH_LIMIT';
-          throw error;
-        }
-        if (seen.has(e.to)) continue;
-        const t = [...trail, e];
-        if (crownJewels.includes(e.to)) paths.push(t);
-        else dfs(e.to, t, new Set([...seen, e.to]));
-      }
-    };
-    dfs('internet', [], new Set(['internet']));
+    const { paths, visits, depthCuts } = walkPaths(edges, new Set(crownJewels));
 
     // S4 攻擊路徑假設：上面找到的路徑，配合 S3 的節點可能性計算可行性
     // 節點可能性：有發現者取最高可能性（可為 0）；完全無發現者取 F.unknownNode（未知）
@@ -1970,7 +1976,7 @@
     return [...risks];
   }
 
-  const api = { rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
