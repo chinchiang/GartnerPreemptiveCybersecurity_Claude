@@ -137,3 +137,25 @@ test('工時留白不當作零，部分改善不移除發現，根本修正須�
   assert.ok(demo.planRemediation(result, [{...b, state:'reviewed', checked:true}]).error);
   assert.deepEqual(result, original);
 });
+
+test('第六階段獨立預算基準：每個預算均對照 256 種子集合', () => {
+  const data = sample();
+  const ids = ['F001','F003','F009','F012','F005','F006','F008','F002'];
+  const rows = ids.map((id,i) => choice(id,i+1));
+  for (let budget=0; budget<=36; budget++) {
+    const values = [];
+    for (let mask=0; mask<256; mask++) {
+      const selected = ids.map((_,i) => (mask >> i) & 1);
+      const cost = selected.reduce((sum,x,i) => sum + x*(i+1),0);
+      if (cost > budget || selected[2] || selected[4]) continue;
+      const [a,b,,c,,d,e,f] = selected;
+      values.push([a+b+c,b+c+d+e+a*f,d+e+f,-cost,-cost]);
+    }
+    const best = values.sort((a,b) => {
+      for (let i=0; i<a.length; i++) if (a[i] !== b[i]) return b[i]-a[i];
+      return 0;
+    })[0];
+    const alt = demo.planRemediation(data, rows, {rate:1,budget}).alternative;
+    assert.deepEqual([alt.p1,alt.fewer_assets,alt.p2,-alt.cost_twd,-alt.hours],best,'預算 '+budget);
+  }
+});
