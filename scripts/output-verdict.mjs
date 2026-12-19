@@ -433,8 +433,81 @@ function checkMetrics(output, details, p1, p2, exposed, paths, percent, unlisted
  * schema 驗證是遞迴的，但陣列沒有 items 限制時不逐項檢查，深度只受 schema 的結構限制（#281）；schema 用了不支援的關鍵字會丟出例外，這裡不攔。
  * Python 核心的 output_verdict 是同一個判定，由共用案例 tests/fixtures/verdict-cases.json 守住。
  */
-// 完整示範報告可離線重建。這只能查核內部一致性，不能確認外部事實。
-// 完整報告不含原始清冊。核對可重算的分項、排序、區間及管理敘述。
+// 完整報告不必附上原始清冊。依已核對的分項重播試算，不用捨入後的分數反推。
+function replayScores(review, rows, tier) {
+  const {weights:w, rows:audit} = review.score_audit;
+  const {likelihood:L, impact:I} = demo.RULES;
+  const trials = Object.keys(demo.DEFAULTS.weights).flatMap(key => [-0.1,0.1]
+    .map(delta => ({key,weight:Number((w[key]+delta).toPrecision(15))}))
+    .filter(t => t.weight>=0 && t.weight<=2));
+  const moves = new Map(review.rank_review.map(m=>[m.finding_id,m]));
+  const supported = new Set(review.evidence.segments.supported_entries);
+  const entries = new Map(review.evidence.without_entry.map(e=>[e.finding_id,e]));
+  if (entries.size!==review.evidence.without_entry.length ||
+      review.weight_trials!==(rows.length ? trials.length : 0)) return false;
+  const cap = n=>Math.max(0,Math.min(10,n));
+  const score = (l,i)=>demo.round1(cap(l)*cap(i));
+  let sensitive = 0;
+  for (const [i,f] of rows.entries()) {
+    const a=audit[i], x=a.inputs, l=a.likelihood, id=f.finding_id;
+    if (Object.keys(l).length!==9+Number('kev' in x) ||
+        !isDeepStrictEqual(Object.keys(a.impact).sort(),['base','crown','entry'])) return false;
+    const raw=l.exposure+l.easm+l.exploit+(l.epss??l.cvss)+(l.kev??0)+l.identity+l.config+l.credit+l.gap+l.intel;
+    const impact=a.impact.base+a.impact.crown+a.impact.entry;
+    const signals=[l.exploit,l.epss??l.cvss,l.kev??0,l.intel];
+    const total=signals.reduce((v,n)=>v+n,0);
+    const scenario=n=>({score:n,priority:tier(n)});
+    const strongest=score(raw-(total-Math.max(...signals)),impact);
+    const unprotected=score(raw-l.credit,impact);
+    if (!isDeepStrictEqual(f.sensitivity,{strongest_only:scenario(strongest),without_credit:scenario(unprotected),
+      raw_likelihood:demo.round1(raw),raw_impact:demo.round1(impact),
+      signal_sum:demo.round1(total),control_credit:demo.round1(Math.abs(l.credit))})) return false;
+    const without=score(raw,a.impact.base+a.impact.crown);
+    if (without!==f.score) {
+      if (!isDeepStrictEqual(entries.get(id),{finding_id:id,...scenario(without)})) return false;
+      entries.delete(id);
+    }
+    const next=supported.has(f.asset_id)?f.score:without;
+    const changed=next!==f.score;
+    const cause=changed ? (a.solo_rank===a.adjusted_rank?'自身分數改變':'自身分數與其他項目均改變') :
+      (a.rank===a.adjusted_rank?'分數與順位不變':'其他項目移動');
+    if (a.cause!==cause || moves.has(id)!==(changed || a.rank!==a.adjusted_rank) ||
+        (moves.get(id)?.score??f.score)!==next) return false;
+
+    // 情資權重為零時，分項無法反推情資等級。三個合法值中須有同一個能解釋整組試算。
+    const intel=x.intel_hits?Object.values(L.intel):[0];
+    if (!intel.some(signal=>{
+      if (signal*w.intel!==l.intel) return false;
+      const changes=[];
+      let low=Math.min(f.score,strongest,without), high=Math.max(f.score,unprotected);
+      for (const {key,weight} of trials) {
+        const v={...w,[key]:weight};
+        const likelihood=(x.exposed?L.exposed:0)*v.exposure + (x.easm?L.easmIssues:0)*v.exposure +
+          (x.exploit?L.exploitPublic:0)*v.exploit +
+          ('epss' in x?L.epss*x.epss:x.cvss/10*L.cvssFallback)*v.exploit +
+          (x.kev?L.kev:0)*v.exploit + Math.min(L.identity.cap,x.identities)*v.identity +
+          Math.min(L.misconfig.cap,x.configs*L.misconfig.perItem)*v.control -
+          Math.min(L.controls.cap,x.controls*L.controls.perItem)*v.control +
+          Math.min(L.gaps.cap,x.gaps*L.gaps.perItem)*v.control + signal*v.intel;
+        const n=score(likelihood,(a.business+a.data)*v.impact+(x.crown?I.crownJewel:0)*v.impact+
+          (x.entry?I.entry:0)*v.impact);
+        low=Math.min(low,n);
+        high=Math.max(high,n);
+        if (tier(n)!==f.priority) changes.push({key,weight,priority:tier(n)});
+      }
+      const c=review.calibration[i];
+      return c.low===low && c.high===high && isDeepStrictEqual(f.weight_changes,changes);
+    })) return false;
+    const drivers=[];
+    if (f.weight_changes.length) { sensitive++; drivers.push('權重'); }
+    if (tier(strongest)!==f.priority) drivers.push('訊號重疊');
+    if (tier(unprotected)!==f.priority) drivers.push('控制折抵');
+    if (tier(without)!==f.priority) drivers.push('入口加分');
+    if (!isDeepStrictEqual(a.drivers,drivers)) return false;
+  }
+  return !entries.size && review.sensitive_findings===sensitive;
+}
+
 function decisionEvidence(report, review, rows) {
   const {weights:w,rows:audit}=review.score_audit;
   const {impact:I,likelihood:L}=demo.RULES;
@@ -489,6 +562,7 @@ function decisionEvidence(report, review, rows) {
        l.exploit!==(x.exploit?L.exploitPublic*w.exploit:0) ||
        l.exposure!==(x.exposed?L.exposed*w.exposure:0)||l.easm!==(x.easm?L.easmIssues*w.exposure:0)) return false;
   }
+  if (report.meta.score_version && !replayScores(review,rows,tier)) return false;
   // 從完整精度分項還原節點可能性，邊的信任類型只取固定末尾。
   const scorePath=demo.pathScorer(rows.map((f,i)=>({asset_id:f.asset_id,
     likelihood:Math.min(10,Math.max(0,Object.values(audit[i].likelihood).reduce((n,v)=>n+v,0)))})));

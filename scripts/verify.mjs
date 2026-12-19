@@ -301,7 +301,7 @@ const SCENARIOS = [
       await toggle.click();
       const content = await toggle.locator('..').innerText();
       ok('案例：' + (check ?? '展開' + label), content.includes(evidence) &&
-        (label !== '核對來源與試算' || (content.includes('單項試算 66 至 94.6 分') && content.includes('順位 1 → 2'))) &&
+        (label !== '核對來源與試算' || (content.includes('套用上下限後為 86 分，分數較高者 0 筆') && content.includes('單項試算 66 至 94.6 分') && content.includes('順位 1 → 2'))) &&
         (label !== '核對拓樸與必要條件' || content.includes('需另查存取條件（第 3 段）')));
       await toggle.click();
     }
@@ -335,7 +335,7 @@ const SCENARIOS = [
     ok('案例：輸出 JSON 下載', (await dl3.suggestedFilename()).endsWith('.json'));
     await page.click('#copy-md');
     const clip2 = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
-    ok('案例：複製報告 Markdown', clip2.includes('改善建議 1 → 發現 1') && clip2.includes('暫時緩解保留原風險') && clip2.includes('先制型曝險分析報告') && clip2.includes('precision-1 試算') && clip2.includes('未證實端到端可達'));
+    ok('案例：複製報告 Markdown', clip2.includes('改善建議 1 → 發現 1') && clip2.includes('暫時緩解保留原風險') && clip2.includes('先制型曝險分析報告') && clip2.includes('套用上下限後為') && clip2.includes('分數較高者 0 筆') && clip2.includes('precision-1 試算') && clip2.includes('未證實端到端可達'));
     await shot(page, 'case-interactive', { fullPage: true });
     await page.evaluate(() => {
       Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.reject(Error('拒絕')) });

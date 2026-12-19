@@ -447,6 +447,7 @@
     const flags = [t.capped && '可能性達上限',t.near && '距分級門檻不超過 1 分',
       row.tied > 1 && '同分並列', row.rank !== t.rank && '聯合試算順位改變'].filter(Boolean);
     return [
+      window.DEMO.rankingNote(row),
       `原順位 ${row.rank}，只調整本筆為第 ${row.solo_rank} 名，全部調整為第 ${row.adjusted_rank} 名。同分筆數（含本筆）${row.tied} → ${row.adjusted_tied}。入口證據試算結果為${row.cause}`,
       '跨級因素（各自試算）為' + (row.drivers.join('、') || '無') + '。試算範圍不代表統計信賴區間',
       `權重依序為曝露 ${w.exposure}、利用 ${w.exploit}、身分 ${w.identity}、控制 ${w.control}、情資 ${w.intel}、影響 ${w.impact}`,
