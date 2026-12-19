@@ -68,6 +68,56 @@ class PeriodComparison(unittest.TestCase):
         self.assertEqual(reverse["本期新增"], 1)
         self.assertEqual(reverse["持續項目變化"]["移出P1"], 1)
 
+    def test_inventory_turnover(self):
+        program = """
+        import demo from './assets/demo.js';
+        import { prepare, scenarios } from './scripts/scenarios.mjs';
+        const { data } = prepare(scenarios[0]);
+        const report = input => demo.toSchema(demo.analyze(input), input);
+        const before = report(data);
+        data.scope.analysis_date = '2026-09-15';
+        data.vulnerabilities = data.vulnerabilities.filter(f => f.asset_id !== 'A01');
+        data.assets.reverse();
+        const swapped = JSON.parse(JSON.stringify(data).replaceAll('A01', 'X99'));
+        console.log(JSON.stringify([before, report(data), report(swapped)]));
+        """
+        before, after, swapped = json.loads(subprocess.check_output(
+            ["node", "--input-type=module", "-e", program], cwd=ROOT, timeout=30))
+        self.assertEqual(periods.snapshot(before)[2], periods.snapshot(swapped)[2])
+        self.assertNotIn("inventory_ids", str(after["executive_summary"]))
+        hashes = ("a"*64, "b"*64)
+        row = dict(finding_id="F001", reviewed_on="2026-09-12", outcome="accepted", evidence_ref="CAB-7")
+        ledger = dict(previous_sha256=hashes[0], current_sha256=hashes[1], reviews=[row])
+
+        def audit(current):
+            result = periods.follow_up(before, current, ledger, hashes)
+            for private in ("A01", "X99", "CAB-7", "F001", "inventory_ids"):
+                self.assertNotIn(private, str(result))
+            return result["驗收追蹤"]
+
+        def blocked(current):
+            follow = audit(current)
+            self.assertFalse(follow["可統計未見項目"])
+            self.assertIsNone(follow["回報通過且本期未見"])
+            self.assertIsNone(follow["未通過或未回報且本期未見"])
+            return follow["提醒"]
+
+        follow = audit(after)
+        self.assertTrue(follow["可統計未見項目"])
+        self.assertEqual(follow["回報通過且本期未見"], 1)
+        self.assertEqual(follow["未通過或未回報且本期未見"], 1)
+        self.assertIn("成員不同", blocked(swapped))
+        review = after["data_quality"]["decision_review"]
+        ids = review.pop("inventory_ids")
+        blocked(after)
+        for bad in (None, ids[:-1], ids + ["X99"], ids[:-1] + [ids[0]],
+                    ["X99"] + ids[1:], ids[:-1] + [" "], ids[:-1] + [[]]):
+            review["inventory_ids"] = bad
+            blocked(after)
+        review["inventory_ids"] = ids
+        before["data_quality"]["decision_review"].pop("inventory_ids")
+        blocked(after)
+
     def test_path_evidence(self):
         for report in (self.old, self.new):
             report["data_quality"]["decision_review"] = dict(
@@ -140,6 +190,8 @@ class PeriodComparison(unittest.TestCase):
         result = periods.follow_up(self.old, self.new, ledger, hashes)
         self.assertEqual(result["驗收追蹤"]["回報通過但仍有相同資產與弱點"], 1)
         self.assertEqual(result["驗收追蹤"]["本期殘餘高優先資產"], 7)
+        self.assertFalse(result["驗收追蹤"]["可統計未見項目"])
+        self.assertIsNone(result["驗收追蹤"]["回報通過且本期未見"])
         self.assertNotIn("PRIVATE", str(result))
         self.assertNotIn("F001", str(result))
         for patch in [dict(previous_sha256="x"), dict(current_sha256="x"), dict(reviews=[row, row]),

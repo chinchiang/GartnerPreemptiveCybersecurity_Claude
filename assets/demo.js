@@ -945,6 +945,7 @@
     }
     const sensitive = [...changes.values()].filter(list => list.length).length;
     const quality = { empty_or_disabled: gaps, omitted_assets: inventory.hidden.length,
+      inventory_ids: inventory.visible.map(a => a.asset_id),
       ...R.edgeReview, incomplete_periods: undated, weight_trials: trials.length, sensitive_findings: sensitive };
     const base = new Map(R.findings.map(f => [f.finding_id, f.score]));
     evidence.without_entry = scoring({ ...data, topology: { ...data.topology, edges: [] } }, R.params)

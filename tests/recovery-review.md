@@ -1,5 +1,9 @@
 # 第六階段發布與復原驗收
 
+## P5-27 至 P5-31 正式發布
+
+[第六階段結案審查](phase-six-review.md)記錄 PR #375 的雙重簽證、正式站回讀、隔離復原、回歸結果與待改善事項。
+
 ## P5-24 至 P5-26 正式發布
 
 [PR #374](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/374) 的[推送](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50309564608)與 [PR 驗證](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50309626329) 各 14 項工作通過，Windows 兩輪各 782 項，無略過。工作區下載截圖壓縮檔失敗，改用工作註記核對兩輪各 13 張核准摘要，含來源頁與部署頁的成對版本。Chromium、Firefox、WebKit 兩輪各自匯出的 7,227,902 位元組完整報告 SHA-256 相同。

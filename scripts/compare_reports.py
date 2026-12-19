@@ -110,6 +110,28 @@ def path_sequences(report):
     return sequences
 
 
+def inventory_limit(previous, current):
+    """清冊須涵蓋無發現的資產，不能從發現清單反推。"""
+    members = []
+    for report in (previous, current):
+        quality = report["data_quality"]
+        inventory = quality["inventory_basis"]
+        review = quality.get("decision_review", {})
+        ids = review.get("inventory_ids")
+        count = inventory["analyzed_assets"]
+        if (count != inventory["authorized_assets"] or review.get("omitted_assets") != 0
+                or quality["inventory_completeness_estimate"] != 100):
+            return "清冊不完整或缺少涵蓋證據"
+        if (not isinstance(ids, list) or len(ids) != count
+                or any(not isinstance(i, str) or not i or i.strip() != i for i in ids)):
+            return "缺少完整資產代碼或格式不符"
+        group = set(ids)
+        if len(group) != count or any(f["asset_id"] not in group for f in report["exposure_priorities"]["items"]):
+            return "清冊代碼重複或與發現不符"
+        members.append(group)
+    return None if members[0] == members[1] else "兩期資產清冊成員不同"
+
+
 def compare(previous, current):
     scope, start, basis, old = snapshot(previous)
     other, end, next_basis, new = snapshot(current)
@@ -121,6 +143,9 @@ def compare(previous, current):
     result = {"前期": start, "本期": end, "前期發現": len(old), "本期發現": len(new),
               "本期新增": len(new) - len(common), "本期未見": len(old) - len(common), "持續出現": len(common),
               "提醒": "本期未見須核對清冊與驗收證據，不能據此認定已修復。"}
+    limit = inventory_limit(previous, current)
+    if limit:
+        result["清冊限制"] = limit + "，新增與未見僅表示發現編號差異，不能據此認列改善。"
     if basis != next_basis:
         result["限制"] = "評分規則或資料涵蓋不同，暫停比較優先級與分數。"
     elif not common:
@@ -173,15 +198,19 @@ def follow_up(previous, current, ledger, hashes):
     # 代碼重編不能把同一資產與弱點組合誤列為改善。未再出現仍需人工複核。
     present = {row[:2] for row in new.values()}
     remaining = {key for key in targets if old[key][:2] in present}
-    inventory = current["data_quality"]["inventory_basis"]
-    comparable = basis == other and inventory["authorized_assets"] == inventory["analyzed_assets"]
+    limit = result.get("清冊限制")
+    if not limit and basis != other:
+        limit = "評分規則或資料涵蓋不同。"
+    comparable = not limit
     result["驗收追蹤"] = {
         "前期建議": len(targets), "未回報": len(targets - seen), "部分改善或未通過": len(seen - accepted),
         "回報通過但仍有相同資產與弱點": len(accepted & remaining),
         "回報通過且本期未見": len(accepted - remaining) if comparable else None,
         "未通過或未回報且本期未見": len(targets - accepted - remaining) if comparable else None,
         "本期殘餘高優先資產": len({r[0] for r in new.values() if r[2] in ("P1", "P2")}),
-        "提醒": "僅核對人工回報及報告內容，未查驗原始證據。清冊或基準不同時不認列未見項目。"}
+        "可統計未見項目": comparable,
+        "提醒": ((limit + "兩項未見統計為空值，請先核對兩期清冊與基準。") if limit else
+               "兩期資產代碼集合一致。僅核對人工回報及報告內容，未查驗原始證據，未見不代表已修復。")}
     return result
 
 
