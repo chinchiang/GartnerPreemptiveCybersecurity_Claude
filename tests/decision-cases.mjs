@@ -119,6 +119,11 @@ export function* cases() {
   empty.data_quality.decision_review.evidence.network_basis = 'candidate';
   yield ['未列假設卻宣稱有候選',false,empty];
   const changes = {
+    路徑假設總計:x=>x.executive_summary.decision_note='路徑假設共九十九條',
+    改善建議總計:x=>x.executive_summary.decision_note='改善建議總共９９項',
+    驗證提案總計:x=>x.executive_summary.decisions_requested=['驗證提案共計 ９\u2060９ 筆'],
+    未經證實可達:x=>x.executive_summary.decision_note='路徑假設全數已證實可達',
+    未經證實效益:x=>x.executive_summary.decisions_requested=['預估效益已實現'],
     竄改判斷依據:x=>x.data_quality.decision_review.evidence.path_basis[0]='近期網路紀錄支持假設，仍須核對現況',
     缺少判斷依據:x=>x.data_quality.decision_review.evidence.path_basis.pop(),
     多列判斷依據:x=>x.data_quality.decision_review.evidence.path_basis.push('已驗證'),

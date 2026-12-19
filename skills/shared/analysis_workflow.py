@@ -2171,8 +2171,17 @@ def _decision_evidence(report, review, rows):
     return True
 
 
-def _summary_claims(text, rows, actions=()):
+def _summary_claims(text, rows, actions=(), report=None):
     text = re.sub(r"\s+", " ", count_text(text))
+    report = report or {}
+    totals = {"路徑假設": len(report.get("attack_path_hypotheses", {}).get("items", [])),
+              "改善建議": len(actions), "驗證提案": len(report.get("validation_plan", {}).get("items", []))}
+    for label, n in re.findall(r"(路徑假設|改善建議|驗證提案)\s*(?:總計|合計|總共|共有|共計|共|總數為)\s*([0-9]+)\s*[條項筆件]", text):
+        if (n.lstrip("0") or "0") != str(totals[label]):
+            return False
+    if re.search(r"(?:路徑假設|攻擊路徑)(?:均|全部|全數|皆)?已(?:證實|確認|驗證)(?:可達|阻斷)|"
+                 r"(?:預估效益|改善措施)(?:均|全部|全數|皆)?已(?:實現|驗收完成)", re.sub(r"\s+", "", text)):
+        return False
     counts = Counter(f["priority"] for f in rows)
     if re.search(r"風險\s*(?:均|都|全數|全部|已){1,3}\s*(?:消除|解除|歸零)|(?:無須|不需|不必)再?(?:人工)?複核", text):
         return False
@@ -2202,7 +2211,7 @@ def _consistent_decision(report):
     q, s = report.get("data_quality", {}), report.get("executive_summary", {})
     if not report.get("refused") and s and "items" in report.get("exposure_priorities", {}):
         text = "\n".join([s.get("text", ""), s.get("decision_note", ""), *s.get("decisions_requested", [])])
-        if not _summary_claims(text, report["exposure_priorities"]["items"], report.get("remediation", {}).get("items", [])):
+        if not _summary_claims(text, report["exposure_priorities"]["items"], report.get("remediation", {}).get("items", []), report):
             return False
     version = report.get("meta", {}).get("decision_version")
     review = q.get("decision_review", {})
@@ -2449,8 +2458,8 @@ def local_summary(data, bundle, counts):
 def draft_matches(report, data):
     """技術草稿核對明列的分級筆數、最高分、驗收宣稱與 H、V 代碼，未標示的自然語言仍須人工複核。"""
     import unicodedata
-    text = re.sub(r"[\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", report))
-    if not _summary_claims(text, data["exposure_priorities"]["items"], data.get("remediation", {}).get("items", [])):
+    text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", unicodedata.normalize("NFKC", report))
+    if not _summary_claims(text, data["exposure_priorities"]["items"], data.get("remediation", {}).get("items", []), data):
         return False
     for prefix, key in (("H", "attack_path_hypotheses"), ("V", "validation_plan")):
         allowed = {row["id"] for row in data[key]["items"]}
