@@ -63,7 +63,9 @@ class DecisionIntegrity(unittest.TestCase):
         report = dict(attack_path_hypotheses={"items": []}, validation_plan={"items": []},
                       exposure_priorities={"items": [dict(priority="P1", score=90)]},
                       remediation={"items": [dict(priority="P1")]})
-        for text in ("P1 共九十九項", "P1 / P2 / P3 / P4 各 0 / 0 / 0 / 0 項",
+        for safe in ("未修補不得直接結案", "No patch available", "禁止略過驗收"):
+            self.assertTrue(periods.workflow.draft_matches(safe, report))
+        for text in ("無證據結案", "免**驗收**", "Skip verification", "P1 共九十九項", "P1 / P2 / P3 / P4 各 0 / 0 / 0 / 0 項",
                      "改善建議 1 建議 99 天內複核", "所有風險均已解除",
                      "路徑假設共一條", "驗證提案共計 １ 筆", "改善建議總計兩項",
                      "路徑假設已證實可達", "預估效益已實現", "Ｈ\u2060999", "Ｖ\u2060999"):

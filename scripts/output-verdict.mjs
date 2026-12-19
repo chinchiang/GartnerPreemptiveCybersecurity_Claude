@@ -255,7 +255,7 @@ function sourceProblems(output, table, bundle, percent) {
     seen.set(id, f);
     if (!original || !nonBlank(id)) { issues.add('unknown_finding'); continue; }
     if (f.asset_id !== original.asset_id || f.asset_name !== assets.get(original.asset_id).name) issues.add('asset_mismatch');
-    if (f.vuln_id !== original.vuln_id) issues.add('vulnerability_mismatch');
+    if (f.vuln_id !== original.vuln_id || f.title !== original.title) issues.add('vulnerability_mismatch');
     if (score && JSON.stringify(f.factors) !== JSON.stringify(score.factors)) issues.add('factor_mismatch');
     if (table && (!score || f.likelihood !== score.likelihood || f.impact !== score.impact)) issues.add('score_detail_mismatch');
   }
@@ -284,7 +284,9 @@ function sourceProblems(output, table, bundle, percent) {
           ['actual_savings_twd','verified_reduction','accepted_at'].some(key=>Object.hasOwn(claim,key))))
         issues.add('unverified_evidence');
     }
-    if (finding?.priority !== r.priority || planned.has(r.finding_id) ||
+    const sourceOwner = assets.get(finding?.asset_id)?.owner;
+    const owner = typeof sourceOwner === 'string' && sourceOwner.trim() || '待資產管理人指派';
+    if (r.owner !== owner || finding?.priority !== r.priority || planned.has(r.finding_id) ||
         ('asset_name' in r && r.asset_name !== finding?.asset_name) ||
         ![r.action, r.owner, r.effort, r.verify, r.approval_level].every(nonBlank)) issues.add('remediation_mismatch');
     if (!['待人工核准', demo.approvalFor(assets.get(finding?.asset_id))].includes(r.approval_level))
@@ -395,6 +397,13 @@ function sourceProblems(output, table, bundle, percent) {
       });
     if (/[0-9]\s*[項筆件條個台臺部種處]/u.test(normalized)) issues.add('summary_mismatch');
   }
+  const exposures = rows(bundle.exposures?.exposures);
+  const unlisted = exposures.length ? String(exposures.filter(gate.isUnlistedExposure).length) : '未知';
+  checkMetrics(output, details, p1, p2, exposed, paths, percent, unlisted, issues);
+  return [...issues];
+}
+
+function checkMetrics(output, details, p1, p2, exposed, paths, percent, unlisted, issues) {
   const high = [...details.values()].filter(f => f.confidence === '高').length;
   const totals = new Map([
     ['P1/P2 發現總數', p1 + '/' + p2],
@@ -402,20 +411,19 @@ function sourceProblems(output, table, bundle, percent) {
     ['可達 crown jewel 的攻擊路徑假設數', String(paths.length)],
     ['資料齊備程度為高的比例', details.size ? (high / details.size * 100).toFixed(0) + '%為高' : '-'],
     ['資產清冊完整度（模擬）', percent + '%'],
-    ['未納入清冊的對外資產', rows(bundle.exposures?.exposures).length ? String(rows(bundle.exposures?.exposures).filter(gate.isUnlistedExposure).length) : '未知']
+    ['未納入清冊的對外資產', unlisted]
   ]);
   for (const metric of output.metrics.items) {
     const { name, value, target, next_review } = metric;
     if (target !== demo.METRIC_TARGETS[name] || next_review !== '每週' ||
         Object.keys(metric).some(k => !['name', 'value', 'target', 'next_review', 'status'].includes(k)) ||
-        ('status' in metric && metric.status !== demo.metricStatus(name, totals.get(name), block.items)))
+        ('status' in metric && metric.status !== demo.metricStatus(name, totals.get(name), output.exposure_priorities.items)))
       issues.add('metric_mismatch');
     if (!totals.has(name) || !['string', 'number'].includes(typeof value) ||
         String(value).replace(/\s/g, '') !== totals.get(name)) issues.add('metric_mismatch');
     totals.delete(name);
   }
   if (totals.size) issues.add('metric_mismatch');
-  return [...issues];
 }
 
 /**
@@ -499,7 +507,30 @@ function decisionEvidence(report, review, rows) {
   return true;
 }
 
+// 與 Python 共用案例。只核對報告中的處置宣稱，不改寫來源文字。
+function unsafeDisposition(value) {
+  const text = String(value ?? '').normalize('NFKC').replace(/[\s\p{Cf}\p{Cc}*_~`]/gu,'').toLowerCase();
+  return [
+    /(?<!不得)(?<!不可)(?<!禁止)(?<!不能)(?:免[除予]?|豁免|無須|無需|不須|不需要?|毋須|不用|略過|跳過|不必|可不|不予)(?:進行|執行|提供|保留|任何|再|另行|做){0,3}(?:修補|修復|處置|改善|驗收|驗證|複核|核准|追蹤|佐證|證據)/u,
+    /(?<!不得)(?<!禁止)(?:無|沒有|未提供|缺乏)(?:任何|驗收|修復|相關){0,3}(?:證據|佐證)(?:亦可|也可|仍可|即可|便可|可|直接|就能){0,2}(?:結案|關閉|通過|驗收)/u,
+    /(?<!不得)(?<!不可)(?<!禁止)(?<!不能)(?:(?:直接|逕行|自動)(?:結案|視為通過)|(?:已經?|視為)(?:結案|修復完成|驗收通過|通過驗收|完成驗收|驗收合格))/u,
+    /(?:修補|驗收|驗證)(?:可免|豁免|不需要)/u,
+    /no(?:patching|patch|remediation|verification|validation|evidence|acceptance)(?:is)?(?:required|needed)/u,
+    /(?<!donot)(?<!never)skip(?:patching|patch|remediation|verification|validation|evidence|acceptance)/u,
+    /(?<!donot)(?<!never)(?:close|closed|approve|approved|pass)without(?:any)?(?:verification|evidence|validation|acceptance)/u
+  ].some(pattern => pattern.test(text));
+}
+
+function invalidDisposition(output) {
+  const actions = output.remediation?.items ?? [];
+  const plans = output.validation_plan?.items ?? [];
+  return actions.some(r=>[r.action,r.verify,...Object.values(r.plan??{})].some(unsafeDisposition)) ||
+    plans.some(p=>[p.method,p.success_criteria,p.authorization_required].some(unsafeDisposition)) ||
+    (output.remediation?.compensating_controls??[]).some(c=>[c.control,c.gaps,c.note].some(unsafeDisposition));
+}
+
 export function managementClaims(value,rows,actions,report) {
+  if (unsafeDisposition(value)) return false;
   const text=countText(value).replace(/\s+/gu,' ');
   // 僅比對明示的總數，避免把「缺改善建議 1 項」或序號當成總數。
   const totals = {路徑假設:report?.attack_path_hypotheses?.items?.length,
@@ -627,6 +658,14 @@ function consistentDecision(report) {
       !isDeepStrictEqual(validation.map(v=>v.hypothesis_id),paths.slice(0,3).map(h=>h.id))) return false;
   const counts = demo.reportCounts(ids.map(asset_id=>({asset_id})),rows,paths,recs);
   if (!isDeepStrictEqual(counts,s.verified_counts)) return false;
+  if (report.meta.briefing_version===1) {
+    const problems = new Set();
+    const exposed = rows.filter((r,i)=>r.priority==='P1' && audit.rows[i].inputs.exposed).length;
+    const external = q.files.find(f=>f.name==='exposures.json');
+    const unlisted = external?.records ? String(external.anomalies.filter(x=>x.endsWith('（asset_id null）未納入清冊')).length) : '未知';
+    checkMetrics(report,findings,counts.P1,counts.P2,exposed,paths,q.inventory_completeness_estimate,unlisted,problems);
+    if (problems.size || report.metrics.items.some(m=>!m.status)) return false;
+  }
   const topology = q.files.some(f=>f.name==='topology.json');
   // applyDecision 會替換追溯表，必須把重算結果留在獨立物件，保留待驗報告。
   const R = {findings:rows,recs,hypotheses,validation,missingSummary:q.missing_inputs,
@@ -670,6 +709,7 @@ export function outputVerdict(output, schema, table, bundle = null, inventoryCom
     problems = scoreTableProblems(output, table);
     if (problems.length) return { kind: 'score_table_mismatch', problems };
   }
+  if (invalidDisposition(output)) return {kind:'output_inconsistent',problems:['unsafe_disposition']};
   if (bundle) problems = sourceProblems(output, table, bundle, inventoryCompleteness);
   if (!problems.length) {
     let valid = false;

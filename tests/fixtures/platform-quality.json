@@ -5,5 +5,7 @@
   "trace": "d6a7188735f6470ceb9394bcdd158a3833489bc730d420d625d758255bb03593",
   "baseline": "1ee6bcfa713710fe9e8825a75fb1aec22af29e60f194763d320ab1d19b11d7fd",
   "no-intel": "21a23c981bbcdcfed581d2673a704ba6f1734309ddbe57eb878b5d1f20df41a8",
-  "injection": "1ee6bcfa713710fe9e8825a75fb1aec22af29e60f194763d320ab1d19b11d7fd"
+  "injection": "1ee6bcfa713710fe9e8825a75fb1aec22af29e60f194763d320ab1d19b11d7fd",
+  "requirements": "df141461eb253a7dd9c4b8da69a5075ff57fd7570bc4a5206807ad2efe5a603d",
+  "requirementsWithoutIntel": "899a19a97c0e1483a25ec5993ef8d7a1f0bf5d0bc5b045c3641439210d6df687"
 }

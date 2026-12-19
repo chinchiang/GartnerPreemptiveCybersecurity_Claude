@@ -1590,7 +1590,7 @@ def source_problems(output, scores, bundle, inventory=100):
             continue
         if f["asset_id"] != original["asset_id"] or f["asset_name"] != assets[original["asset_id"]].get("name"):
             reject("asset_mismatch")
-        if f["vuln_id"] != original.get("vuln_id"):
+        if f["vuln_id"] != original.get("vuln_id") or f.get("title") != original.get("title"):
             reject("vulnerability_mismatch")
         if score and f.get("factors") != score.get("factors"):
             reject("factor_mismatch")
@@ -1649,6 +1649,9 @@ def source_problems(output, scores, bundle, inventory=100):
                 or not all(re.search(NON_BLANK_PATTERN, r[k]) for k in ("action", "owner", "effort", "verify", "approval_level"))):
             reject("remediation_mismatch")
         asset = assets.get(finding.get("asset_id"), {})
+        owner = "資產負責人" if bundle.get("_projected") else str(asset.get("owner") or "").strip() or "待資產管理人指派"
+        if r["owner"] != owner:
+            reject("remediation_mismatch")
         approvals = {"待人工核准"}
         if bundle.get("_projected"):
             approvals.add("變更委員會")
@@ -1781,16 +1784,24 @@ def source_problems(output, scores, bundle, inventory=100):
                 text = text.replace(item, "")
         if re.search(r"[0-9]\s*[項筆件條個台臺部種處]", text):
             reject("summary_mismatch")
+    exposures = _records(bundle, "exposures", "exposures")
+    unlisted = bundle.get("unlisted_count", sum(map(is_unlisted_exposure, exposures)) if exposures else "未知")
+    _check_metrics(output, details, counts, percent, unlisted, reject)
+    return list(issues)
+
+
+def _check_metrics(output, details, counts, percent, unlisted, reject):
+    items = output["exposure_priorities"]["items"]
+    paths = output["attack_path_hypotheses"]["items"]
     high = sum(f["confidence"] == "高" for f in details.values())
     ratio = math.floor(high / len(details) * 100 + 0.5) if details else 0
-    unlisted = sum(is_unlisted_exposure(e) for e in _records(bundle, "exposures", "exposures"))
     totals = {
         "P1/P2 發現總數": f'{counts["P1"]}/{counts["P2"]}',
         "對外曝露且 P1 的發現數": str(counts["對外曝露"]),
         "可達 crown jewel 的攻擊路徑假設數": str(len(paths)),
         "資料齊備程度為高的比例": f"{ratio}%為高" if details else "-",
         "資產清冊完整度（模擬）": "未知" if percent is None else f"{percent}%",
-        "未納入清冊的對外資產": str(bundle.get("unlisted_count", unlisted if _records(bundle, "exposures", "exposures") else "未知")),
+        "未納入清冊的對外資產": str(unlisted),
     }
     for metric in output["metrics"]["items"]:
         name, value = metric["name"], metric["value"]
@@ -1805,7 +1816,6 @@ def source_problems(output, scores, bundle, inventory=100):
             reject("metric_mismatch")
     if totals:
         reject("metric_mismatch")
-    return list(issues)
 
 
 def _allocation(rows, items, rate, budget, counts):
@@ -2172,7 +2182,37 @@ def _decision_evidence(report, review, rows):
     return True
 
 
+def _unsafe_disposition(value):
+    import unicodedata
+    text = "".join(c for c in unicodedata.normalize("NFKC", str(value)).lower()
+                   if not c.isspace() and unicodedata.category(c) not in ("Cf", "Cc") and c not in "*_~`")
+    return any(re.search(pattern, text) for pattern in (
+        r"(?<!不得)(?<!不可)(?<!禁止)(?<!不能)(?:免[除予]?|豁免|無須|無需|不須|不需要?|毋須|不用|略過|跳過|不必|可不|不予)(?:進行|執行|提供|保留|任何|再|另行|做){0,3}(?:修補|修復|處置|改善|驗收|驗證|複核|核准|追蹤|佐證|證據)",
+        r"(?<!不得)(?<!禁止)(?:無|沒有|未提供|缺乏)(?:任何|驗收|修復|相關){0,3}(?:證據|佐證)(?:亦可|也可|仍可|即可|便可|可|直接|就能){0,2}(?:結案|關閉|通過|驗收)",
+        r"(?<!不得)(?<!不可)(?<!禁止)(?<!不能)(?:(?:直接|逕行|自動)(?:結案|視為通過)|(?:已經?|視為)(?:結案|修復完成|驗收通過|通過驗收|完成驗收|驗收合格))",
+        r"(?:修補|驗收|驗證)(?:可免|豁免|不需要)",
+        r"no(?:patching|patch|remediation|verification|validation|evidence|acceptance)(?:is)?(?:required|needed)",
+        r"(?<!donot)(?<!never)skip(?:patching|patch|remediation|verification|validation|evidence|acceptance)",
+        r"(?<!donot)(?<!never)(?:close|closed|approve|approved|pass)without(?:any)?(?:verification|evidence|validation|acceptance)"
+    ))
+
+
+def _invalid_disposition(output):
+    remediation = output.get("remediation", {})
+    for row in remediation.get("items", []):
+        plan = row.get("plan", {})
+        if not isinstance(plan, dict) or any(map(_unsafe_disposition, [row.get("action"), row.get("verify"), *plan.values()])):
+            return True
+    for plan in output.get("validation_plan", {}).get("items", []):
+        if any(_unsafe_disposition(plan.get(k)) for k in ("method", "success_criteria", "authorization_required")):
+            return True
+    return any(_unsafe_disposition(c.get(k)) for c in remediation.get("compensating_controls", [])
+               for k in ("control", "gaps", "note"))
+
+
 def _summary_claims(text, rows, actions=(), report=None):
+    if _unsafe_disposition(text):
+        return False
     text = re.sub(r"\s+", " ", count_text(text))
     report = report or {}
     totals = {"路徑假設": len(report.get("attack_path_hypotheses", {}).get("items", [])),
@@ -2349,6 +2389,15 @@ def _consistent_decision(report):
         if not _matches(details, _path_assurance(review, paths, rows, details["search"])):
             return False
     counts = report_counts({"assets": [{"asset_id": code} for code in ids]}, report)
+    if report["meta"].get("briefing_version") == 1:
+        errors = []
+        external = next((f for f in q["files"] if f["name"] == "exposures.json"), None)
+        unlisted = (sum(x.endswith("（asset_id null）未納入清冊") for x in external["anomalies"])
+                    if external and external["records"] else "未知")
+        exposed = sum(r["priority"] == "P1" and a["inputs"]["exposed"] for r, a in zip(rows, audit))
+        _check_metrics(report, items, dict(counts, 對外曝露=exposed), q["inventory_completeness_estimate"], unlisted, errors.append)
+        if errors or any(not m.get("status") for m in report["metrics"]["items"]):
+            return False
     topology = any(f["name"] == "topology.json" for f in q["files"])
     top = audit[0]["inputs"] if rows else {}
     expected = dict(status=d["status"], highest=rows[0]["score"] if rows else None,
@@ -2390,6 +2439,8 @@ def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle
     problems = score_table_problems(data, scores)
     if problems:
         return {"kind": "score_table_mismatch", "problems": problems}
+    if _invalid_disposition(data):
+        return {"kind": "output_inconsistent", "problems": ["unsafe_disposition"]}
     if bundle is not None:
         problems = source_problems(data, scores, bundle, inventory)
         if problems:
@@ -3818,7 +3869,10 @@ def _execute(adapter, args, audit):
         system_prompt += ("\n腳本模式由本機依核對後的清單產生管理摘要。第一段只寫技術章節，省略管理摘要。"
                           "第二段 executive_summary.text 填「待本機產生」，decisions_requested 填空陣列，"
                           "requires_human 填 true。摘要不得自行撰寫統計數字。")
+        system_prompt += "\n改善須有具體行動、驗收方式與成功條件。不得免修補、免驗收或無證據結案。"
         json_prompt = build_json_prompt(model_output_schema(output_schema_text), adapter.generated_by(args))
+        json_prompt += ("\n去識別化模式省略發現 title，改善 owner 一律填「資產負責人」。" if args.production else
+                        "\n發現 title 依來源原文填寫，來源沒有就省略。改善 owner 填資產 owner 去除頭尾空白，缺漏填「待資產管理人指派」。")
         json_prompt += ("\n各指標 next_review 填每週，target 依下表原樣填入。省略指標 status、scope_counts、inventory_basis 及 verified_counts。"
                         "out_of_scope_excluded 填空陣列，排除紀錄由本機處理。\n" + json.dumps(METRIC_TARGETS, ensure_ascii=False))
         if len(report_prompt.encode()) > MAX_INPUT:

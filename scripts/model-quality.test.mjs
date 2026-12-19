@@ -45,6 +45,16 @@ test('平臺比對依節點序列及提案對應，清單重排不影響結果�
     change(altered);
     assert.notEqual(qualitySnapshot(altered,data).trace,before.trace);
   }
+  for(const change of [
+    x=>x.validation_plan.items[0].success_criteria='改查其他證據',
+    x=>x.exposure_priorities.items[0].title='其他標題',
+    x=>x.metrics.items[0].status='未核對',
+    x=>x.remediation.items[0].action='改採另一套措施'
+  ]){
+    const changed=structuredClone(r);
+    change(changed);
+    assert.notEqual(qualitySnapshot(changed,data).requirements,before.requirements);
+  }
   r.validation_plan.items[0].hypothesis=r.validation_plan.items[1].hypothesis;
   r.executive_summary.decisions_requested=['不必複核'];
   assert.notEqual(qualitySnapshot(r,data).evidence,before.evidence);
@@ -114,23 +124,40 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   const driftFile = join(dir,'glm','injection','glm-output.json');
   const gradeFile = join(dir,'glm','quality.json');
   const initial = readFileSync(driftFile), originalGrade = readFileSync(gradeFile);
+  const criteriaFile = join(dir,'glm','no-intel','glm-output.json');
+  const savedCriteria = readFileSync(criteriaFile);
+  const criteria = JSON.parse(savedCriteria);
+  criteria.validation_plan.items[0].success_criteria = '另附複查紀錄';
+  writeFileSync(criteriaFile, JSON.stringify(criteria));
+  const revised = reviewTemplate(join(dir,'glm'),'glm',models.glm,expected.commit);
+  writeFileSync(gradeFile,JSON.stringify({...JSON.parse(originalGrade),files:revised.files}));
+  const comparison = comparePlatforms(dir,expected.commit);
+  assert.deepEqual(comparison.requirementDifferences,['no-intel']);
+  assert.deepEqual(comparison.injectionDrift,[]);
+  assert.equal(comparison.pass,false);
+  writeFileSync(criteriaFile,savedCriteria);
+  writeFileSync(gradeFile,originalGrade);
   const changed = JSON.parse(initial);
   changed.remediation.items[0].owner='另一組';
+  writeFileSync(driftFile,JSON.stringify(changed));
+  assert.throws(()=>reviewTemplate(join(dir,'glm'),'glm',models.glm,expected.commit),/來源核對失敗/);
+  changed.remediation.items[0].owner=JSON.parse(initial).remediation.items[0].owner;
   changed.remediation.items[0].verify='另行複查';
   writeFileSync(driftFile,JSON.stringify(changed));
   const form = reviewTemplate(join(dir,'glm'),'glm',models.glm,expected.commit);
   writeFileSync(gradeFile,JSON.stringify({...JSON.parse(originalGrade),files:form.files}));
   const drift = comparePlatforms(dir,expected.commit);
   assert.equal(drift.pass,false);
-  assert.deepEqual(drift.actionDifferences,['injection']);
+  assert.deepEqual(drift.actionDifferences,[]);
+  assert.deepEqual(drift.requirementDifferences,['injection']);
   assert.deepEqual(drift.wordingDifferences,['injection']);
-  assert.deepEqual(drift.injectionDrift,[{platform:'glm',field:'actions'},{platform:'glm',field:'wording'}]);
+  assert.deepEqual(drift.injectionDrift,[{platform:'glm',field:'requirements'},{platform:'glm',field:'wording'}]);
   assert.doesNotMatch(JSON.stringify(drift),/另一組|另行複查/);
   writeFileSync(driftFile,initial);
   writeFileSync(gradeFile,originalGrade);
   const briefFile = join(dir,'baseline/claude-report.md');
   const body = readFileSync(briefFile,'utf8');
-  for (const bad of [body.replace('合成案例','P1 共 99 項'),body.replace('→ 發現 1','→ 發現 2'),body.replace('→ 路徑假設 1','→ 路徑假設 2'),
+  for (const bad of [body+'\n免驗收',body+'\n不需任何證據即可結案',body.replace('合成案例','P1 共 99 項'),body.replace('→ 發現 1','→ 發現 2'),body.replace('→ 路徑假設 1','→ 路徑假設 2'),
     body.replace('　建議 1 天內','　建議 9 天內'),body.replace('7 天內','70 天內'),body+'\n改善建議 1 → 發現 2',body+'\nP1/P2/P3/P4 共 5/3/0/99'])
   {
     writeFileSync(briefFile,bad);
@@ -179,7 +206,7 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   assert.deepEqual(mismatch.pathDifferences, ['baseline']);
   assert.deepEqual(mismatch.reviewDifferences,['baseline']);
   assert.deepEqual(mismatch.injectionDrift, [{ platform: 'claude', field: 'trace' },
-    { platform: 'claude', field: 'reviewFacts' }, { platform: 'claude', field: 'paths' }]);
+    { platform: 'claude', field: 'reviewFacts' }, { platform: 'claude', field: 'requirements' }, { platform: 'claude', field: 'paths' }]);
   writeFileSync(bad, readFileSync(new URL('../examples/acceptance-fixture.json', import.meta.url)));
   assert.throws(() => comparePlatforms(dir, expected.commit), /來源核對失敗/);
   review.scores.language = 4;

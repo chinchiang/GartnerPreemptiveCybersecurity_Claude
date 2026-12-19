@@ -141,6 +141,12 @@ export function qualitySnapshot(output, bundle) {
   return {
     trace,
     reviewFacts,
+    requirements: stable([
+      ...findings.map(f=>['title',f.finding_id,norm(f.title)]),
+      ...actions.map(a=>['action',a.finding_id,norm(a.action),norm(a.verify)]),
+      ...output.validation_plan.items.map(v=>['criteria',paths.get(v.hypothesis.split('：')[0]),norm(v.success_criteria)]),
+      ...output.metrics.items.map(m=>['metric',m.name,norm(String(m.value)),norm(m.status),norm(m.target),norm(m.next_review)])
+    ]),
     paths: stable(output.attack_path_hypotheses.items.map(h=>[paths.get(h.id),h.feasibility,h.status])),
     scores: stable(findings.map(f=>[f.finding_id,f.asset_id,f.vuln_id,f.score,f.priority,f.likelihood,f.impact,f.confidence,f.factors.map(norm).sort()])),
     actions: stable(actions.map(r=>[r.finding_id,r.priority,norm(r.owner),norm(r.approval_level),norm(r.effort),norm(r.plan?.kind)])),
@@ -217,7 +223,7 @@ export function grade(review, expected) {
 // 同一提交，每個平臺各自通過三份原始輸入的核對與人工評分。路徑以資產序列比較。
 export function comparePlatforms(dir, commit) {
   const results = [];
-  const samples = VARIANTS.map(variant => ({ variant, trace:new Set(),reviewFacts:new Set(),paths:new Set(),scores:new Set(),actions:new Set(),evidence:new Set(),decisions:new Set(),wording:new Set() }));
+  const samples = VARIANTS.map(variant => ({ variant, trace:new Set(),reviewFacts:new Set(),requirements:new Set(),paths:new Set(),scores:new Set(),actions:new Set(),evidence:new Set(),decisions:new Set(),wording:new Set() }));
   const injectionDrift = [];
   for (const [platform, model] of Object.entries(models)) {
     const folder = join(dir, platform);
@@ -250,10 +256,11 @@ export function comparePlatforms(dir, commit) {
   const evidenceDifferences = differences('evidence'), decisionDifferences = differences('decisions');
   const traceDifferences = differences('trace');
   const reviewDifferences = differences('reviewFacts');
+  const requirementDifferences = differences('requirements');
   const wordingDifferences = differences('wording');
   return { commit, results, pathDifferences, scoreDifferences, actionDifferences, evidenceDifferences,
-    decisionDifferences, traceDifferences, reviewDifferences, wordingDifferences, injectionDrift,
-    pass: [injectionDrift,pathDifferences,scoreDifferences,actionDifferences,evidenceDifferences,decisionDifferences,traceDifferences,reviewDifferences]
+    decisionDifferences, traceDifferences, reviewDifferences, requirementDifferences, wordingDifferences, injectionDrift,
+    pass: [injectionDrift,pathDifferences,scoreDifferences,actionDifferences,evidenceDifferences,decisionDifferences,traceDifferences,reviewDifferences,requirementDifferences]
       .every(list=>!list.length) };
 }
 
