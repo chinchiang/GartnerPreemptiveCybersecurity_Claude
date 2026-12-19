@@ -570,13 +570,22 @@
         <ul>${c.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)} · 資料齊備程度${esc(f.confidence)}</li>`).join('')}</ul></details>` : ''}`;
   }
 
-  function exportReport(value, name, description) {
-    const text = name ? JSON.stringify(value, null, 2) : value;
-    if (name === 'preemptive-analysis-output.json' && new Blob([text]).size > 16 * 1024 * 1024) {
-      toast('完整報告超過 16 MiB，跨期工具無法讀取。請縮小分析範圍後重新匯出。');
+  function exportReport(build, name, description) {
+    let text, risks;
+    try {
+      const value = build();
+      text = name ? JSON.stringify(value, null, 2) : value;
+      if (typeof text !== 'string' || !text.trim()) throw Error();
+      if (new Blob([text]).size > 16 * 1024 * 1024) {
+        toast('匯出內容超過 16 MiB，請縮小分析範圍後重新匯出。');
+        return;
+      }
+      risks = window.DEMO.exportRisks(text);
+      if (!Array.isArray(risks)) throw Error();
+    } catch {
+      toast('無法完成報告或機敏資訊檢查，已阻擋匯出。請重新分析。');
       return;
     }
-    const risks = window.DEMO.exportRisks(text);
     if (risks.includes('憑證')) {
       toast('偵測到疑似憑證，已阻擋匯出。請移除後重新分析。');
       return;
@@ -660,7 +669,7 @@
       controls[0].focus();
     });
     save.addEventListener('click', () => {
-      if (comparison) exportReport(comparison, 'remediation-simulation.json', '改善試算含資產代碼、路徑、成本、進度和負責人。');
+      if (comparison) exportReport(() => comparison, 'remediation-simulation.json', '改善試算含資產代碼、路徑、成本、進度和負責人。');
     });
   }
 
@@ -930,11 +939,11 @@
       setParamsFromUI(); draw(); toast('已重設為預設參數');
     });
     const restricted = '完整技術報告含資產、弱點、網路關係、負責人及所選方案的經費與回報狀態。';
-    $('#dl-json').addEventListener('click', () => last && exportReport(last.report, 'preemptive-analysis-output.json', restricted + '完整 JSON 另含已填的逐項工時、時薪及預算配置。'));
-    $('#copy-md').addEventListener('click', () => last && exportReport(reportMd(last), null, restricted));
-    $('#dl-safe').addEventListener('click', () => last && exportReport(window.DEMO.shareReport(last, true),
+    $('#dl-json').addEventListener('click', () => last && exportReport(() => last.report, 'preemptive-analysis-output.json', restricted + '完整 JSON 另含已填的逐項工時、時薪及預算配置。'));
+    $('#copy-md').addEventListener('click', () => last && exportReport(() => reportMd(last), null, restricted));
+    $('#dl-safe').addEventListener('click', () => last && exportReport(() => window.DEMO.shareReport(last, true),
       'deidentified-analysis.json', '去識別技術版仍含分數與路徑關聯。'));
-    $('#copy-summary').addEventListener('click', () => last && exportReport(window.DEMO.shareReport(last)));
+    $('#copy-summary').addEventListener('click', () => last && exportReport(() => window.DEMO.shareReport(last)));
     draw();
   }
 

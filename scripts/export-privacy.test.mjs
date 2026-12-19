@@ -53,3 +53,26 @@ test('匯出檢查與 Python 共用分類案例，警告不含比對原文', () 
     assert.deepEqual(demo.exportRisks(JSON.stringify(sample)), ['憑證']);
   assert.deepEqual(demo.exportRisks(Buffer.from('密碼=合成').toString('base64')), ['憑證']);
 });
+
+test('分享內容拒絕異常決策數值，忽略完整報告的識別資訊與效益明細', () => {
+  const {data} = prepare(scenarios[0]);
+  const r = demo.analyze(data);
+  r.report = demo.toSchema(r,data);
+  const rows = [{id:'F001',hours:1,state:'pending',after:[]}];
+  demo.applyDecision(r,demo.planRemediation(r,rows,{rate:987654,budget:987655}));
+  const d = r.report.executive_summary.decision;
+  const q = r.report.data_quality;
+  d.lines.push('PRIVATE');
+  q.traceability.allocation.effects.planned.worst.finding_id='PRIVATE';
+  q.decision_review.path_assurance.points[0].asset_id='PRIVATE';
+  for (const mode of [true,false]) {
+    assert.doesNotMatch(JSON.stringify(demo.shareReport(r,mode)),/PRIVATE|98765|F001|asset_id|effects|path_assurance/);
+    for (const [key,value] of [['selected',-1],['reported',0.5],['pending_paths',10],['highest',99],
+      ['remaining_funded',9],['unsupported',Infinity]]) {
+      const old=d[key];
+      d[key]=value;
+      assert.throws(()=>demo.shareReport(r,mode),/數值異常/);
+      d[key]=old;
+    }
+  }
+});

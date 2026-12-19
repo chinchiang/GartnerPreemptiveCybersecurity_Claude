@@ -1,5 +1,9 @@
 {
   "credential": [
+    "p%2577d%253Dsynthetic",
+    "%2574oken%253Dsynthetic",
+    "p&#37;77d&#37;3Dsynthetic",
+    "cCU3N2Q9c3ludGhldGlj",
     "p&#x77;d=test",
     "%E5%AF%86%E7%A2%BC=test",
     "&#x74;oken&equals;demo",
@@ -28,6 +32,7 @@
     "+886 912 345 678"
   ],
   "email": [
+    "demo%2540example%252Eorg",
     "user&commat;example.org",
     "user@example.org",
     "user%40example.org"
