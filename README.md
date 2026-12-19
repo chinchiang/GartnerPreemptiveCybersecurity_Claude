@@ -7,6 +7,7 @@
 ## 網站
 
 - 網站網址（已由 GitHub Actions 部署，2026-09-13 確認可用）：`https://chinchiang.github.io/GartnerPreemptiveCybersecurity_Claude/`
+- 建置及發布採 Node.js 24 LTS，使用 `nvm install && nvm use` 套用 `.nvmrc`。本機可執行 `node scripts/node-policy.mjs` 檢查版本。最低支援 24.24.0，另保留 22.24.0 起的 22.x 相容性測試。其他主版本、預發行版及已停止支援的版本會被建置程序拒絕。
 - 本機預覽：`npm run build && npx http-server -p 8080 .`，或直接開啟 `index.html`。建置與靜態驗證只用 Node 內建模組，不需要 `npm install`。
 
 網站包含：方法論導覽（8 章研究文件全文）、可執行流程（8 步驟互動）、Inputs／Outputs 對照（可篩選，含合成範例）、平臺比較、Skills 專區（一鍵複製／下載／ZIP）、安裝與使用教學（切換平臺）、案例互動展示（合成資料，可切換輸入與權重；輸出 JSON 符合 output-schema）、證據與來源（查證等級可篩選、原始證據檔、待驗證清單、連結檢查表）、部署與維護（附驗證報告）。支援桌面與行動裝置、淺／深色主題、全站搜尋、基本無障礙。

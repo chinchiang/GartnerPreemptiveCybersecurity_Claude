@@ -21,8 +21,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '24'
+          check-latest: true
           package-manager-cache: false
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs 24
       - name: Verify published files and rehearse recovery
         env:
           GH_TOKEN: ${{ github.token }}

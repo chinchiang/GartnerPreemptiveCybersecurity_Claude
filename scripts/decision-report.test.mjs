@@ -110,7 +110,10 @@ test('無來源檔時核對決策、追溯、試算與舊版，固定清冊不�
   const schema=JSON.parse(readFileSync(new URL('../skills/shared/output-schema.json',import.meta.url)));
   const sets=new Map();
   for (const [name,valid,report] of cases()) {
+    const original=structuredClone(report);
     const verdict=outputVerdict(report,schema);
+    assert.deepEqual(report,original,name);
+    assert.deepEqual(outputVerdict(report,schema),verdict,name);
     assert.equal(verdict===null,valid,name+JSON.stringify(verdict));
     if (!name.includes('%')) continue;
     const p=parseInt(name);

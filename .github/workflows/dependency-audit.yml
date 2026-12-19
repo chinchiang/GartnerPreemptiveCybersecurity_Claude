@@ -19,7 +19,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          check-latest: true
           package-manager-cache: false
+      - name: Verify Node.js runtime
+        run: node scripts/node-policy.mjs 24
+      - name: Monitor Node.js security releases and end of support
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl --fail --silent --show-error --retry 2 --max-time 30 https://nodejs.org/dist/index.json -o "$RUNNER_TEMP/node-index.json"
+          curl --fail --silent --show-error --retry 2 --max-time 30 https://raw.githubusercontent.com/nodejs/Release/main/schedule.json -o "$RUNNER_TEMP/node-schedule.json"
+          node scripts/node-policy.mjs 24 "$RUNNER_TEMP/node-index.json" "$RUNNER_TEMP/node-schedule.json"
       - name: Check npm lock including development dependencies
         run: |
           npm audit --include=dev --audit-level=low --registry=https://registry.npmjs.org --json > "$RUNNER_TEMP/npm-audit.json" || status=$?

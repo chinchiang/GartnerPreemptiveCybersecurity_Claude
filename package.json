@@ -5,7 +5,7 @@
   "license": "MIT",
   "description": "Gartner Preemptive Cybersecurity 研究、六平臺 skills 與互動網站（純靜態，建置與驗證只用 Node 內建模組；Playwright 僅用於瀏覽器驗證）",
   "engines": {
-    "node": ">=22"
+    "node": "^22.24.0 || ^24.24.0"
   },
   "scripts": {
     "build": "node scripts/build-data.mjs",

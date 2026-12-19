@@ -2014,6 +2014,116 @@ def _decision_lines(c, d):
     return lines
 
 
+def _decision_evidence(report, review, rows):
+    """只核對完整報告內可重算的資料，與 decisionEvidence 共用案例。"""
+    rules = load_scoring_rules()
+    impact, likelihood = rules["impact"], rules["likelihood"]
+    w = review["score_audit"]["weights"]
+    levels = [report["exposure_priorities"]["thresholds"][k] for k in ("P1", "P2", "P3")]
+
+    def number(n):
+        return type(n) in (float, int) and math.isfinite(n) and n >= 0
+
+    def tier(n):
+        return "P"+str(1+sum(n < v for v in levels))
+
+    moves = {m["finding_id"]: m for m in review["rank_review"]}
+    if (not all(map(number, levels)) or not 100 >= levels[0] > levels[1] > levels[2]
+            or w.keys() != rules["weights"].keys() or not all(number(v) and v <= 2 for v in w.values())
+            or len(moves) != len(review["rank_review"]) or len(review["calibration"]) != len(rows)):
+        return False
+    label = report["meta"]["scoring_rules"].partition("；權重 ")[2]
+    if "；權重 " in report["meta"]["scoring_rules"] and not _matches(json.loads(label), w):
+        return False
+    values = {}
+    original = [-f["score"] for f in rows]
+    adjusted = sorted(-moves.get(f["finding_id"], f)["score"] for f in rows)
+    ties, adjusted_ties = Counter(original), Counter(adjusted)
+    for i, f in enumerate(rows):
+        a = review["score_audit"]["rows"][i]
+        x, c = a["inputs"], review["calibration"][i]
+        move = moves.pop(f["finding_id"], None)
+        n = (move or f)["score"]
+        if move and (not _matches(move["from"], a["rank"]) or not _matches(move["to"], a["adjusted_rank"])
+                     or move["priority"] != tier(n) or move["crosses"] is not (move["priority"] != f["priority"])):
+            return False
+        if (not number(n) or n > f["score"] or f["priority"] != tier(f["score"])
+                or not _matches(a["tied"], ties[-f["score"]]) or not _matches(a["adjusted_tied"], adjusted_ties[-n])
+                or not _matches(a["solo_rank"], 1+bisect_left(original, -n)-int(f["score"] > n))
+                or not _matches(a["adjusted_rank"], 1+bisect_left(adjusted, -n))
+                or c["finding_id"] != f["finding_id"] or not number(c["low"]) or not number(c["high"])
+                or not c["low"] <= n <= f["score"] <= c["high"] <= 100
+                or c["crosses"] is not (tier(c["low"]) != tier(c["high"]))
+                or not _matches(c["margin"], round1(min(abs(f["score"]-v) for v in levels)))):
+            return False
+        if (not number(x["criticality"]) or x["criticality"] not in range(1,6) or not number(a["data"])
+                or a["data"] not in impact["dataWeight"].values()
+                or not _matches(a["business"], x["criticality"]*impact["criticality"])
+                or not _matches(a["impact"]["base"], (a["business"]+a["data"])*w["impact"])
+                or not _matches(a["impact"]["entry"], impact["entry"]*w["impact"] if x["entry"] else 0)
+                or not _matches(a["impact"]["crown"], impact["crownJewel"]*w["impact"] if x["crown"] else 0)):
+            return False
+        parts = a["likelihood"]
+        values[f["asset_id"]] = max(values.get(f["asset_id"], 0), min(10, sum(parts.values())))
+        if (any(type(x[k]) is not bool for k in ("entry","crown","exploit","exposed","easm"))
+                or any(not number(x[k]) or x[k] > 9007199254740991 or x[k] != int(x[k])
+                       for k in ("identities","configs","controls","gaps","intel_hits"))
+                or parts["identity"] != min(likelihood["identity"]["cap"], x["identities"])*w["identity"]
+                or parts["config"] != min(likelihood["misconfig"]["cap"], x["configs"]*likelihood["misconfig"]["perItem"])*w["control"]
+                or parts["credit"] != -min(likelihood["controls"]["cap"], x["controls"]*likelihood["controls"]["perItem"])*w["control"]
+                or parts["gap"] != min(likelihood["gaps"]["cap"], x["gaps"]*likelihood["gaps"]["perItem"])*w["control"]
+                or parts["intel"] not in [v*w["intel"] for v in (likelihood["intel"].values() if x["intel_hits"] else [0])]):
+            return False
+        if (("epss" in x) == ("cvss" in x)
+                or any((k in x) != (k in parts) for k in ("epss", "cvss", "kev"))
+                or ("epss" in x and (not number(x["epss"]) or x["epss"] > 1
+                    or parts["epss"] != likelihood["epss"]*x["epss"]*w["exploit"]))
+                or ("cvss" in x and (not number(x["cvss"]) or x["cvss"] > 10
+                    or parts["cvss"] != x["cvss"]/10*likelihood["cvssFallback"]*w["exploit"]))
+                or ("kev" in x and (type(x["kev"]) is not bool
+                    or parts["kev"] != (likelihood["kev"]*w["exploit"] if x["kev"] else 0)))
+                or parts["exploit"] != (likelihood["exploitPublic"]*w["exploit"] if x["exploit"] else 0)
+                or parts["exposure"] != (likelihood["exposed"]*w["exposure"] if x["exposed"] else 0)
+                or parts["easm"] != (likelihood["easmIssues"]*w["exposure"] if x["easm"] else 0)):
+            return False
+    rule = rules["feasibility"]
+    for h in report["attack_path_hypotheses"]["items"]:
+        nodes = [values.get(n, rule["unknownNode"]) for n in h["node_ids"]]
+        bonus = sum(bool(re.search(r"；(identity|misconfig)）$", line)) for line in h["edges"])
+        raw = nodes[0]*rule["entry"] + min(nodes)*rule["weakest"] + bonus*rule["trustEdge"] - (len(nodes)-1)*rule["perHop"]
+        if len(nodes) != len(h["edges"]) or not _matches(h["feasibility"], round1(max(0,min(10,raw)))):
+            return False
+    actions = report["remediation"]["items"]
+    if moves or len(actions) != len(review["follow_up"]):
+        return False
+    for r, due in zip(actions, review["follow_up"]):
+        if (due["finding_id"] != r["finding_id"] or not _matches(due["review_days"], 1 if r["priority"] == "P1" else 7)
+                or not isinstance(due["checkpoint"], str) or not due["checkpoint"].strip()
+                or not all(isinstance(r[k], str) and r[k].strip() for k in ("action","owner","effort","verify","approval_level"))
+                or any(v.get("verified", False) is not False or {"actual_savings_twd","verified_reduction","accepted_at"} & v.keys()
+                       for v in (r,r["plan"]))):
+            return False
+    s = report["executive_summary"]
+    return _summary_claims("\n".join([s["text"], *s.get("decisions_requested", [])]), rows)
+
+
+def _summary_claims(text, rows):
+    text = count_text(text)
+    counts = Counter(f["priority"] for f in rows)
+    for a,b in re.findall(r"P1\s*/\s*P2\s*(?:分別為|為|共|:|=)?\s*([0-9]+)\s*/\s*([0-9]+)", text, re.I):
+        if (a.lstrip("0") or "0", b.lstrip("0") or "0") != (str(counts["P1"]), str(counts["P2"])):
+            return False
+    claims = re.findall(r"(P[1-4])\s*(?:共|為|有|:|=|\()?\s*([0-9]+)\s*[筆項件](?!\s*對外曝露)", text, re.I)
+    claims.extend((k,n) for n,k in re.findall(r"([0-9]+)\s*[筆項件]\s*(P[1-4])", text, re.I))
+    if any((n.lstrip("0") or "0") != str(counts[k.upper()]) for k,n in claims):
+        return False
+    highest = max((f["score"] for f in rows), default=None)
+    for n in re.findall(r"最高分\s*(?:為|:|=)?\s*([0-9]+(?:\.[0-9]+)?)", text):
+        if float(n) != highest:
+            return False
+    return not re.search("已全數修復|已完成改善|已通過驗收", text)
+
+
 def _consistent_decision(report):
     q, s = report.get("data_quality", {}), report.get("executive_summary", {})
     version = report.get("meta", {}).get("decision_version")
@@ -2044,6 +2154,8 @@ def _consistent_decision(report):
         return index.setdefault(key, dict(asset_id=key, findings=[], paths=[], actions=[]))
 
     items = {r["finding_id"]: r for r in rows}
+    if not _decision_evidence(report, review, rows):
+        return False
     audit = review["score_audit"]["rows"]
     if any("stability" in r or "control_basis" in r for r in audit):
         th = report["exposure_priorities"]["thresholds"]
@@ -2064,7 +2176,7 @@ def _consistent_decision(report):
         asset(r["asset_id"])["findings"].append(key)
         if (key != a["finding_id"] or inputs["exposed"] is not ("對外曝露" in r["factors"])
                 or inputs.get("kev", False) is not ("模擬 KEV（已知遭利用）" in r["factors"])
-                or ("epss" in inputs and type(inputs["kev"]) is not bool)):
+                or ("kev" in inputs and type(inputs["kev"]) is not bool)):
             return False
         tied = i and rows[i-1]["score"] == r["score"]
         if ((i and rows[i-1]["score"] < r["score"]) or
@@ -2206,13 +2318,11 @@ def local_summary(data, bundle, counts):
 
 
 def draft_matches(report, data):
-    """技術草稿只核對明列的分級筆數與 H、V 代碼，未標示的自然語言仍須人工複核。"""
+    """技術草稿核對明列的分級筆數、最高分、驗收宣稱與 H、V 代碼，未標示的自然語言仍須人工複核。"""
     import unicodedata
     text = re.sub(r"[\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", report))
-    counts = Counter(row["priority"] for row in data["exposure_priorities"]["items"])
-    for a, b in re.findall(r"P1\s*/\s*P2\s*(?:為|共|:|=)\s*([0-9]+)\s*/\s*([0-9]+)(?![0-9/])", text, re.I):
-        if (a.lstrip("0") or "0", b.lstrip("0") or "0") != (str(counts["P1"]), str(counts["P2"])):
-            return False
+    if not _summary_claims(text, data["exposure_priorities"]["items"]):
+        return False
     for prefix, key in (("H", "attack_path_hypotheses"), ("V", "validation_plan")):
         allowed = {row["id"] for row in data[key]["items"]}
         for ref in re.findall(r"(?<![A-Z0-9_-])" + prefix + r"[0-9]+(?![A-Z0-9_-])", text):
@@ -2970,27 +3080,29 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
         if v.get("exploit_public") is True:
             likelihood += signals[0]
             factors.append("公開利用程式")
-        has_signals = on["epss"] and _is_js_number(raw_epss) and math.isfinite(epss) and 0 <= epss <= 1 and isinstance(raw_kev, bool)
+        known = on["epss"] and isinstance(raw_kev, bool)
+        direct = on["epss"] and _is_js_number(raw_epss) and math.isfinite(epss) and 0 <= epss <= 1
         absent = [label for key, label in MISSING_LABELS.items() if key not in data]
-        if not has_signals:
-            absent.append("EPSS/KEV（改用 CVSS 近似）")
+        if not direct:
+            absent.append("EPSS（改用 CVSS 近似）" if known else "EPSS/KEV（改用 CVSS 近似）")
+        elif not known:
+            absent.append("KEV（未知）")
         missing = len(absent)
         completeness = "低" if missing >= rules["confidence"]["lowMissing"] else "中" if missing else "高"
         threshold = rules["confidence"]["inventoryThreshold"]
         if inventory < threshold:
             completeness = "低"
             absent.append(f"資產清冊完整度 {inventory}% < {threshold}%")
-        if has_signals:
-            signals.extend([L["epss"] * epss * W["exploit"], L["kev"] * W["exploit"] if raw_kev else 0])
-            likelihood += signals[1]
-            if epss >= 0.5:
-                factors.append(f"模擬 EPSS {js_number(epss)}")
-            if raw_kev is True:
+        cvss = _js_num(v.get("cvss_base", _UNDEFINED))
+        signals.append((L["epss"] * epss if direct else cvss / 10 * L["cvssFallback"]) * W["exploit"])
+        likelihood += signals[1]
+        if direct and epss >= 0.5:
+            factors.append(f"模擬 EPSS {js_number(epss)}")
+        if known:
+            signals.append(L["kev"] * W["exploit"] if raw_kev else 0)
+            if raw_kev:
                 likelihood += signals[2]
                 factors.append("模擬 KEV（已知遭利用）")
-        else:
-            signals.append((_js_num(v.get("cvss_base", _UNDEFINED)) / 10) * L["cvssFallback"] * W["exploit"])
-            likelihood += signals[1]
         asset_id = v["asset_id"]
         if asset_id not in effects:
             effects[asset_id] = (identity_issues(asset_id), misconfigs(asset_id),
@@ -3059,15 +3171,18 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
                          "vuln_id": v.get("vuln_id"), "title": v.get("title"), "likelihood": likelihood, "impact": impact,
                          "score": score, "priority": priority, "factors": factors, "sensitivity": sensitivity, "confidence": completeness, "missing": absent})
         if audit:
-            signal = dict(epss=signals[1], kev=signals[2]) if has_signals else dict(cvss=signals[1])
+            signal = dict(epss=signals[1]) if direct else dict(cvss=signals[1])
+            source = dict(epss=epss) if direct else dict(cvss=cvss)
+            if known:
+                signal["kev"] = signals[2]
+                source["kev"] = raw_kev
             findings[-1]["calculation"] = dict(
                 control_basis=control_basis,
                 inputs=dict(criticality=_js_num(a.get("business_criticality", _UNDEFINED)),
                             exposed=a.get("internet_exposed") is True, easm=bool(issues and _is_string_list(issues)),
                             exploit=v.get("exploit_public") is True, identities=len(ids), configs=len(mc),
                             controls=len(ctl), gaps=len(gaps), intel_hits=len(hits), crown=asset_id in crown_jewels,
-                            entry=asset_id in entry_nodes, **(dict(epss=epss, kev=raw_kev) if has_signals else
-                                                            dict(cvss=_js_num(v.get("cvss_base", _UNDEFINED))))),
+                            entry=asset_id in entry_nodes, **source),
                 likelihood=dict(exposure=exposure, easm=easm, exploit=signals[0], **signal,
                                 identity=identity, config=config, credit=-credit, gap=gap, intel=intel if hits else 0),
                 business=business, data=data_weight, internal_default=a.get("data_classification") not in I["dataWeight"],

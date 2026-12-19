@@ -63,6 +63,22 @@ export function* cases() {
   }
 
   const changes = {
+    可行性:x=>x.attack_path_hypotheses.items[0].feasibility=0,
+    摘要最高分:x=>x.executive_summary.text='最高分 10 分',
+    摘要成對:x=>x.executive_summary.text='P1/P2 為 0/0',
+    缺口:x=>x.data_quality.decision_review.score_audit.rows[0].inputs.gaps=0,
+    重要性:x=>x.data_quality.decision_review.score_audit.rows[0].inputs.criticality=1,
+    機率:x=>x.data_quality.decision_review.score_audit.rows[0].inputs.epss=0,
+    權重:x=>x.data_quality.decision_review.score_audit.weights.impact=0.1,
+    並列:x=>x.data_quality.decision_review.score_audit.rows[0].tied=2,
+    調整並列:x=>x.data_quality.decision_review.score_audit.rows[0].adjusted_tied=300,
+    排名:x=>x.data_quality.decision_review.score_audit.rows[0].solo_rank=300,
+    區間:x=>x.data_quality.decision_review.calibration[0].high=0,
+    期限:x=>x.data_quality.decision_review.follow_up[0].review_days=365,
+    負責人:x=>x.remediation.items[0].owner=' ',
+    假成果:x=>x.remediation.items[0].verified=true,
+    摘要:x=>x.executive_summary.text='本期 P1 為 0 筆，所有路徑為假設。',
+    成本歸零:(_,d,t)=>t.allocation.effects.delta.extra_twd=0,
     最高分: (_,d)=>d.highest=0,
     假驗收: (_,d)=>d.verified=true,
     追溯: (_,d,t)=>t.assets[0].findings=['F999'],

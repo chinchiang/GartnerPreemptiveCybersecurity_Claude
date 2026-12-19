@@ -10,7 +10,9 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildOutputs, inputFilesFrom } from './build-outputs.mjs';
+import { checkRuntime } from './node-policy.mjs';
 
+checkRuntime(process.versions.node, new Date().toISOString().slice(0,10));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const files = inputFilesFrom(ROOT);
 const outputs = buildOutputs(files);

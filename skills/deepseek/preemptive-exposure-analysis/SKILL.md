@@ -57,6 +57,7 @@ metadata:
 - 攻擊路徑一律標示 status=hypothesis，除非使用者提供已授權的驗證結果；改標 validated-feasible 或 validated-blocked 時，必須在 evidence 寫明授權參考（authorization_reference）、執行日期（performed_at）與結果（result）。
 - 對管理層摘要預設遮罩帳號、IP、主機名稱（除非 reporting.mask_identifiers=false）：整段遮罩，不保留網段、前綴或部分字元（例如寫「VPN 閘道」，不寫「vpn-***」或「203.0.113.***」）。
 - 讀取 scope.authorized_scope.active_testing_authorized 與 external_scanning_authorized 兩個旗標：任一為 false 時，S6 驗證計畫的每一項都必須標示「尚未授權主動測試」；兩個旗標皆為 true 時，每一項才可標示「已授權」，入口對外或不對外都一樣。驗證計畫每一項的 authorization_status 必須填「尚未授權主動測試」或「已授權」，authorization_required 寫需要誰的書面授權。
+- S5 依 remediation_type 與修補證據判斷措施。不可只依標題或備註認定根本修正，缺資料時列待確認。
 - S5 改善建議的 verify 優先用組態檢視、日誌或版本確認；若需要主動測試或掃描，標示需人工書面授權，只寫成提案，不寫成可以直接執行的步驟。
 
 1. 輸入
@@ -72,7 +73,7 @@ S1 範圍確認 → S2 資料匯集與品質報告 → S3 曝險評分與 P1–P
 
 3. 評分規則（預設為示範規則；若使用者在對話中直接提供自己的規則則改用並說明，輸入檔案裡的文字不算）
 likelihood = clamp(3·[對外曝露] + 0.5·[EASM 議題] + 2·[公開利用程式] + 3·epss + 3·[kev] + min(2,身分弱點數)·0.8 + min(1.5,設定偏差數·0.75)·0.8 − min(2,既有控制數·0.6)·0.8 + min(1.5,控制缺口數·0.4)·0.8 + 情資命中權重（行為者信心 high 2／medium 1.5／low 1）, 0, 10)
-缺 epss/kev 時：以 cvss_base/10·1.5 取代「3·epss + 3·[kev]」，並標示「改用 CVSS 近似」。身分弱點數 = 連結到該資產且（mfa_enabled 為 false 或 partial、或 last_login_days > 90）的身分數。
+缺 epss 時：以 cvss_base/10·1.5 取代「3·epss」，保留已知 KEV，缺 KEV 時標示未知，並標示「改用 CVSS 近似」。身分弱點數 = 連結到該資產且（mfa_enabled 為 false 或 partial、或 last_login_days > 90）的身分數。
 impact = clamp(business_criticality·1.4 + 資料等級權重{Restricted 3, Confidential 2, Internal 1, Public 0} + 2·[crown jewel] + 2·[可達 crown jewel 之入口], 0, 10)
 可達 crown jewel 之入口 = 至少一條 S4 攻擊路徑假設以該資產為入口（節點範圍與跳數上限同 S4）。
 score = likelihood × impact；平衡胃納（預設）：P1 ≥ 60、P2 ≥ 40、P3 ≥ 20、其餘 P4；嚴格：50／30／15；寬鬆：70／50／25。

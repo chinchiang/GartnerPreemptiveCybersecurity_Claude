@@ -145,7 +145,8 @@ def compare(previous, current):
     common = old.keys() & new.keys()
     if any(old[key][:2] != new[key][:2] for key in common):
         raise ValueError
-    result = {"前期": start, "本期": end, "前期發現": len(old), "本期發現": len(new),
+    result = {"查核範圍": "僅核對報告內可重算的資料。未核實來源或現場修復，舊版缺欄不回推。",
+              "前期": start, "本期": end, "前期發現": len(old), "本期發現": len(new),
               "本期新增": len(new) - len(common), "本期未見": len(old) - len(common), "持續出現": len(common),
               "提醒": "本期未見須核對清冊與驗收證據，不能據此認定已修復。"}
     limit = inventory_limit(previous, current)

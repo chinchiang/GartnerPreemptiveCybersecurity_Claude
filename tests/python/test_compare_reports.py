@@ -308,6 +308,7 @@ class PeriodComparison(unittest.TestCase):
                    str(ROOT / "tests/fixtures/full-report.json"), str(path)]
             good = subprocess.run(cmd, check=True, capture_output=True, encoding="utf-8")
             self.assertEqual(json.loads(good.stdout)["本期未見"], 0)
+            self.assertIn("未核實來源", json.loads(good.stdout)["查核範圍"])
             reviews = Path(tmp) / "reviews.json"
             reviews.write_text(json.dumps(dict(previous_sha256=periods.read_document(Path(cmd[-2]))[1],
                                                 current_sha256=periods.read_document(path)[1], reviews=[])))

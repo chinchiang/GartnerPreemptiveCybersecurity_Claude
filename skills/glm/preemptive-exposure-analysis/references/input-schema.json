@@ -74,6 +74,7 @@
           "epss": { "type": "number", "minimum": 0, "maximum": 1 },
           "kev": { "type": "boolean" },
           "first_seen": { "type": "string", "format": "date" },
+          "remediation_type": { "type": "string", "enum": ["software", "configuration", "storage-policy"] },
           "patch_available": { "type": "boolean" },
           "notes": { "type": "string" }
         }

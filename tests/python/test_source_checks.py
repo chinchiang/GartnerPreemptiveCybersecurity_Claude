@@ -198,7 +198,8 @@ class SourceChecks(unittest.TestCase):
 
     def test_draft_pairs(self):
         self.assertTrue(aw.draft_matches("Ｐ１／Ｐ２ 為 ５／３，版本 v2", BASE))
-        for text in ("P1/P2 共 8/0", "參考 Ｈ\u200b999", "參考 V999", "P1/P2：" + "9"*5000 + "/3"):
+        self.assertTrue(aw.draft_matches("P1 共 5 筆，最高分 86 分", BASE))
+        for text in ("P1 共 0 筆", "最高分 10 分", "已通過驗收", "P1/P2 共 8/0", "參考 Ｈ\u200b999", "參考 V999", "P1/P2：" + "9"*5000 + "/3"):
             self.assertFalse(aw.draft_matches(text, BASE))
 
     def test_benefit_claims(self):
