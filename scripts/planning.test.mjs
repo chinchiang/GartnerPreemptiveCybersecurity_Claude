@@ -159,3 +159,58 @@ test('第六階段獨立預算基準：每個預算均對照 256 種子集合', 
     assert.deepEqual([alt.p1,alt.fewer_assets,alt.p2,-alt.cost_twd,-alt.hours],best,'預算 '+budget);
   }
 });
+
+test('整併相同作業保留每筆期限、驗收、前置及未知工時，分開核對責任人', () => {
+  const result = sample();
+  const first = result.recs.find(r => r.finding_id === 'F001');
+  const next = result.recs.find(r => r.finding_id === 'F002');
+  Object.assign(next, { action:first.action, verify:first.verify, plan:{...first.plan} });
+  const choices = [{...choice('F001',2,[],'reviewed'),checked:true}, choice('F002',3,['F001'])];
+  const plan = () => demo.planRemediation(result,choices,{rate:100,budget:500});
+  const p = plan();
+  assert.equal(p.groups.length,1);
+  const [g] = p.groups;
+  assert.equal(g.hours,5);
+  assert.equal(g.review_days,1);
+  assert.equal(g.verify,first.verify);
+  assert.deepEqual(g.members.map(m => [m.finding_id,m.review_days,m.after]),[['F001',1,[]],['F002',7,['F001']]]);
+  assert.equal(p.reported.completed,1);
+  assert.equal(p.benefits.reported.fewer,0);
+  assert.equal(p.benefits.planned.fewer,1);
+  choices[1].hours = null;
+  assert.equal(plan().groups[0].hours,null);
+  assert.equal(plan().alternative,null);
+  next.owner = '不同單位';
+  assert.equal(plan().groups.length,2);
+});
+
+test('暫時緩解阻斷多層相依時，工時效益與剩餘風險使用同一排程', () => {
+  const p = demo.planRemediation(sample(),[choice('F009',1),choice('F001',2,['F009']),
+    choice('F002',3,['F001'])],{rate:1,budget:6});
+  assert.deepEqual(p.resources.estimated_removed,{P1:0,P2:0});
+  assert.equal(p.resources.hours_per_removal,null);
+  assert.deepEqual(p.planned.blocked,['F001','F002']);
+  assert.deepEqual(p.planned.snapshot,p.before);
+  assert.equal(p.planned.residual.length,14);
+  assert.equal(p.estimated.count,12);
+  assert.equal(p.groups.flatMap(g=>g.members).some(m=>m.eligible),false);
+});
+
+test('十七項候選只列可行方案，跳過超支項與相依者，不宣稱最佳', () => {
+  const data = sample();
+  const rows = Array.from({length:17},(_,i)=>choice('N'+i,i===0 ? 3 : i===1 ? 0 : 1,i===1 ? ['N0'] : []));
+  for (const r of rows) {
+    data.findings.push({...data.findings[0],finding_id:r.id});
+    data.recs.push({...data.recs[0],finding_id:r.id});
+  }
+  const run = budget => demo.planRemediation(data,rows,{rate:10,budget}).alternative;
+  assert.deepEqual(run(0).included,[]);
+  const alt = run(20);
+  assert.equal(alt.status,'limit');
+  assert.match(alt.method,/無法證明最佳/);
+  assert.deepEqual(alt.included,['N2','N3']);
+  assert.equal(alt.cost_twd,20);
+  assert.equal(alt.fewer_assets,0);
+  assert.equal(alt.p1,2);
+  assert.equal(alt.deferred.length,15);
+});

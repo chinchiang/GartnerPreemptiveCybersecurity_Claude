@@ -216,6 +216,76 @@ class PeriodComparison(unittest.TestCase):
         self.new["meta"]["scoring_rules"] += "變動"
         self.assertIsNone(periods.follow_up(self.old, self.new, ledger, hashes)["驗收追蹤"]["回報通過且本期未見"])
 
+    def test_device_history(self):
+        program = """
+        import demo from './assets/demo.js';
+        import { prepare, scenarios } from './scripts/scenarios.mjs';
+        const { data } = prepare(scenarios[0]);
+        const report = () => demo.toSchema(demo.analyze(data),data);
+        const first = report();
+        data.scope.analysis_date = '2026-09-15';
+        const prior = data.vulnerabilities;
+        data.vulnerabilities = prior.filter(f=>f.finding_id !== 'F001');
+        const middle = report();
+        data.scope.analysis_date = '2026-09-22';
+        data.vulnerabilities = prior.map(f=>f.finding_id==='F001'?{...f,finding_id:'NEW01'}:f);
+        console.log(JSON.stringify([first,middle,report()]));
+        """
+        reports = json.loads(subprocess.check_output(
+            ["node", "--input-type=module", "-e", program], cwd=ROOT, timeout=30))
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / f"{i}.json" for i in range(3)]
+            for path, report in zip(paths, reports):
+                path.write_text(json.dumps(report), encoding="utf-8")
+            hashes = [periods.read_document(p)[1] for p in paths]
+            ids = reports[0]["data_quality"]["decision_review"]["inventory_ids"]
+            mapping = {digest: {key: "PRIVATE_" + key for key in ids} for digest in hashes}
+            command = [sys.executable, "-X", "utf8", str(ROOT / "scripts/compare_reports.py"),
+                       str(paths[1]), str(paths[2]), "--history", str(paths[0])]
+            def run(*args):
+                raw = subprocess.check_output([*command, *args], encoding="utf-8")
+                for name in ("A01", "PRIVATE", "NEW01", hashes[0]):
+                    self.assertNotIn(name, raw)
+                return json.loads(raw)
+            field = "再度出現的設備弱點組合"
+            self.assertIsNone(run()["設備識別複核"][field])
+            reviews = Path(folder) / "reviews.json"
+            reviews.write_text(json.dumps(dict(previous_sha256=hashes[1], current_sha256=hashes[2],
+                reviews=[dict(finding_id="F003", reviewed_on="2026-09-18", outcome="accepted", evidence_ref="PRIVATE")])))
+            command.extend(["--reviews", str(reviews)])
+            self.assertIsNone(run()["驗收追蹤"]["回報通過且本期未見"])
+            device = Path(folder) / "devices.json"
+            def save():
+                device.write_text(json.dumps(mapping), encoding="utf-8")
+                return run("--devices", str(device))
+            stable = save()
+            self.assertEqual(stable["驗收追蹤"]["回報通過但仍有相同資產與弱點"], 1)
+            result = stable["設備識別複核"]
+            self.assertEqual(result[field], 1)
+            self.assertFalse(result["已查驗修復"])
+            last = mapping[hashes[-1]]
+            last["A01"] = "PRIVATE_REPLACEMENT"
+            changed = save()
+            self.assertNotIn("持續項目變化", changed)
+            self.assertIsNone(changed["驗收追蹤"]["回報通過但仍有相同資產與弱點"])
+            self.assertEqual(changed["設備識別複核"]["相同代碼換機"], 1)
+            self.assertIsNone(changed["設備識別複核"][field])
+            last["A01"], last["A02"] = "PRIVATE_A02", "PRIVATE_A01"
+            switched = save()["設備識別複核"]
+            self.assertEqual(switched["同設備重編"], 2)
+            self.assertTrue(switched["需人工核對"])
+            self.assertEqual(switched[field], 0)
+            last["A01"] = last["A02"]
+            with self.assertRaises(ValueError):
+                periods.device_review(reports, hashes, mapping)
+            del last["A01"]
+            with self.assertRaises(ValueError):
+                periods.device_review(reports, hashes, mapping)
+            with self.assertRaises(ValueError):
+                periods.device_review(reports[::-1], hashes, None)
+            with self.assertRaises(ValueError):
+                periods.device_review(reports, hashes, {})
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"

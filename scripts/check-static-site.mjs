@@ -111,6 +111,9 @@ try {
   assert.match(confirmations.pop(), /改善試算/);
   assert.equal(trial.verified, false);
   assert.equal(trial.estimated.count, 13);
+  assert.deepEqual(trial.groups[0].members.map(m => m.finding_id), ['F001']);
+  assert.equal(trial.planned.snapshot.count, 13);
+  assert.match(await page.textContent('#comparison-result'), /整併後的改善作業/);
   assert.equal(trial.reported.snapshot.count, 14);
   assert.equal(trial.resources.cost_twd, null);
   await page.fill('#plan-rate', '800');
