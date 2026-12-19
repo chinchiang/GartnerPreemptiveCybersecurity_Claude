@@ -6,6 +6,36 @@ import demo from '../assets/demo.js';
 
 const sample = () => prepare(scenarios[0]).data;
 
+test('逐入口複核保留有獨立證據的路線，另列分數未變但名次改變的發現', () => {
+  const data = sample();
+  function run() {
+    const r = demo.analyze(data);
+    r.report = demo.toSchema(r, data);
+    return r;
+  }
+  const r = run(), review = r.report.data_quality.decision_review;
+  assert.deepEqual(review.rank_review.find(f => f.finding_id === 'F009'),
+    {finding_id:'F009', from:3, to:1, score:72.5, priority:'P1', crosses:false});
+  assert.deepEqual(review.rank_review.filter(f => f.crosses).map(f => f.finding_id), ['F003','F012','F005']);
+  assert.deepEqual(r.report.executive_summary.evidence_review, {priority_changes:3, paths_to_check:9});
+  assert.match(demo.shareReport(r), /3 項可能跨級。9 條假設待補證/);
+  assert.doesNotMatch(demo.shareReport(r), /F009|A01|vpn-gw/);
+  const day = data.scope.analysis_date;
+  const fresh = {valid_from:day, valid_until:day, last_observed:day, via:'紀錄', trust:'network'};
+  data.topology = {crown_jewels:['A06'], edges:[
+    {...fresh,from:'internet',to:'A01'}, {...fresh,from:'A01',to:'A06'},
+    {...fresh,from:'A01',to:'A04',trust:'identity'}, {...fresh,from:'A04',to:'A06'},
+    {...fresh,from:'internet',to:'A02'}, {...fresh,from:'A02',to:'A06',trust:'identity'}
+  ]};
+  const mixed = run();
+  const changed = mixed.report.data_quality.decision_review.rank_review;
+  const at = id => changed.find(f => f.finding_id === id)?.score ?? mixed.findings.find(f => f.finding_id === id).score;
+  assert.equal(at('F001'), mixed.findings.find(f => f.finding_id === 'F001').score);
+  assert.ok(at('F003') < mixed.findings.find(f => f.finding_id === 'F003').score);
+  data.topology.edges.splice(1,1);
+  assert.ok(run().report.data_quality.decision_review.rank_review.some(f => f.finding_id === 'F001'));
+});
+
 test('單因子校準涵蓋未換順位的分數，跨級採原始門檻及含等號規則', () => {
   const data = sample();
   for (const [riskAppetite, thresholds] of [['strict', [50,30,15]], ['balanced',[60,40,20]], ['tolerant',[70,50,25]]]) {

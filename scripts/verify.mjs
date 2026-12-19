@@ -245,7 +245,8 @@ const SCENARIOS = [
     await page.uncheck('[data-id="F001"] [data-after][value="F009"]');
     const [trial] = await Promise.all([page.waitForEvent('download'), page.click('#dl-comparison')]);
     const simulation = JSON.parse(readFileSync(await trial.path(), 'utf8'));
-    if (simulation.benefits.planned.fewer !== 0 || simulation.benefits.reported.fewer !== 0 ||
+    if (simulation.alternative.included.join() !== 'F001' || simulation.alternative.cost_twd !== 3200 ||
+        simulation.benefits.planned.fewer !== 0 || simulation.benefits.reported.fewer !== 0 ||
         simulation.benefits.planned.assumed_fixes !== 1 ||
         !(await page.innerText('#comparison-result')).includes('仍有 P1 或 P2 發現的資產數試算'))
       throw Error('同一資產仍有其他高優先發現，不應計入減少數');
@@ -300,7 +301,7 @@ const SCENARIOS = [
       await toggle.click();
       const content = await toggle.locator('..').innerText();
       ok('案例：' + (check ?? '展開' + label), content.includes(evidence) &&
-        (label !== '核對來源與試算' || content.includes('單項試算 66 至 94.6 分')) &&
+        (label !== '核對來源與試算' || (content.includes('單項試算 66 至 94.6 分') && content.includes('順位 1 → 2'))) &&
         (label !== '核對拓樸與必要條件' || content.includes('需另查存取條件（第 3 段）')));
       await toggle.click();
     }

@@ -143,6 +143,16 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             other = "含非網路關係，須另查存取條件"
             gap = "觀測或期間不足，請更新連線紀錄"
             review = expected["data_quality"]["decision_review"]
+            review["rank_review"] = [
+                {"finding_id": k, "from": start, "to": end, "score": score, "priority": tier,
+                 "crosses": k in ("F003", "F012", "F005")}
+                for k, start, end, score, tier in [
+                    ("F001",1,2,66,"P1"), ("F003",2,4,59.3,"P2"), ("F009",3,1,72.5,"P1"),
+                    ("F012",4,5,55.4,"P2"), ("F005",5,7,45.8,"P2"), ("F006",6,3,59.6,"P2"),
+                    ("F008",7,6,52.8,"P2"), ("F002",8,8,40.3,"P2"), ("F004",9,9,30.6,"P3"),
+                    ("F013",10,11,26.1,"P3"), ("F014",11,10,28.5,"P3")]]
+            if summary["evidence_review"] != {"priority_changes": 3, "paths_to_check": 9}:
+                raise AssertionError("管理摘要與逐段複核不符")
             review["calibration"] = [
                 dict(finding_id=k, low=lo, high=hi, margin=m, crosses=any(lo < t <= hi for t in (40, 60, 20)))
                 for k, lo, hi, m in [
