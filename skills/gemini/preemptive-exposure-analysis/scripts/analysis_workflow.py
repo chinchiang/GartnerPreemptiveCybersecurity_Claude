@@ -2192,6 +2192,14 @@ def _consistent_decision(report):
     q, s = report.get("data_quality", {}), report.get("executive_summary", {})
     version = report.get("meta", {}).get("decision_version")
     review = q.get("decision_review", {})
+    if "briefing_version" in report.get("meta", {}) or "briefing" in review:
+        if (not _matches(report["meta"].get("briefing_version"), 1)
+                or not _matches(review.get("briefing"), _report_brief(report, review))):
+            return False
+        for a, follow in zip(report["remediation"]["items"], review["follow_up"], strict=True):
+            if (a["finding_id"] != follow["finding_id"] or
+                    not _matches(follow["review_days"], 1 if a["priority"] == "P1" else 7)):
+                return False
     versioned_paths = "path_version" in report.get("meta", {})
     if versioned_paths or "support" in review.get("path_assurance", {}):
         details = review["path_assurance"]
@@ -2419,6 +2427,37 @@ def draft_matches(report, data):
     return True
 
 
+def _report_brief(data, review):
+    findings = data["exposure_priorities"]["items"]
+    actions = data["remediation"]["items"]
+    paths = data["attack_path_hypotheses"]["items"]
+    index = {f["finding_id"]: i for i, f in enumerate(findings, 1)}
+    routes = {p["id"]: i for i, p in enumerate(paths, 1)}
+    action_findings = [index.get(a["finding_id"]) for a in actions]
+    proposal_paths = [routes.get(v["hypothesis"].split("：")[0]) for v in data.get("validation_plan", {}).get("items", [])]
+    high = [f for f in findings if f["priority"] in ("P1", "P2")]
+    covered = {a["finding_id"] for a in actions}
+    missing = sum(f["finding_id"] not in covered for f in high)
+    p1 = sum(f["priority"] == "P1" for f in high)
+    root = sum(a.get("plan", {}).get("kind") == "根本修正" for a in actions)
+    temp = sum(a.get("plan", {}).get("kind") == "暫時緩解" for a in actions)
+    grades = review.get("path_assurance", {}).get("support", {}).get("grades", [])
+    supported = sum(g in ("same_day", "distributed") for g in grades)
+    count = len(set(proposal_paths)-{None})
+    lines = [
+        (f"請資產負責人於 1 天內複核 P1 共 {p1} 項，7 天內複核 P2 共 {len(high)-p1} 項。缺改善建議 {missing} 項。"
+         if high else "未列高優先發現，請先確認清冊涵蓋範圍，不能推定風險為零。"),
+        f"根本修正 {root} 項、暫時緩解 {temp} 項、類型待查 {len(actions)-root-temp} 項。請確認負責人、核准與驗收證據，暫時緩解保留原風險。",
+        f"路徑假設 {len(paths)} 條，其中 {supported} 條有時序一致的網路紀錄。驗證提案涵蓋 {count} 條假設。未證實可達或阻斷。"]
+    return dict(version=1, lines=lines, action_findings=action_findings, proposal_paths=proposal_paths)
+
+
+def _brief_links(brief):
+    for key, title, source in (("action_findings", "改善建議", "發現"), ("proposal_paths", "驗證提案", "路徑假設")):
+        for i, n in enumerate(brief[key], 1):
+            yield f"{title} {i} → " + (f"{source} {n}" if n else "對應待查")
+
+
 def local_markdown(report, summary, review):
     """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
     lines = []
@@ -2503,7 +2542,10 @@ def local_markdown(report, summary, review):
     levels = "/".join(str(verified[key]) for key in ("P1", "P2", "P3", "P4"))
     line = (f"本機核對　P1/P2/P3/P4 共 {levels} 筆，路徑假設 {verified['paths']} 條，"
             f"改善建議 {verified['recommendations']} 項。效益待驗收。")
-    return ("## 管理摘要（本機產生）\n\n" + line + "\n\n" + summary["decision_note"] + "\n\n" + brief + "\n\n" + summary["text"] +
+    briefing = review["briefing"]
+    notes[:0] = ["- " + link for link in _brief_links(briefing)]
+    return ("## 管理摘要（本機產生）\n\n" + line + "\n\n" + "\n\n".join(briefing["lines"]) +
+            "\n\n" + summary["decision_note"] + "\n\n" + brief + "\n\n" + summary["text"] +
             "\n\n## 依 JSON 順序複核\n\n" + "\n".join(notes) +
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
 
@@ -2956,6 +2998,8 @@ def _attach_review(data, bundle):
     if "segments" in quality["evidence"]:
         data.setdefault("meta", {})["path_version"] = 1
         quality["path_assurance"] = _path_assurance(quality, listed, findings, day=bundle["scope"]["analysis_date"])
+    quality["briefing"] = _report_brief(data, quality)
+    data.setdefault("meta", {})["briefing_version"] = 1
     data.setdefault("meta", {})["score_version"] = SCORE_VERSION
     data["data_quality"]["decision_review"] = quality
     data["executive_summary"]["evidence_review"] = {

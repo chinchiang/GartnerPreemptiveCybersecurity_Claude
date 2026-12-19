@@ -925,6 +925,8 @@ class WorkflowRunTest(unittest.TestCase):
 
     def check_review(self, saved):
         review = saved["data_quality"].pop("decision_review")
+        self.assertEqual(saved["meta"].pop("briefing_version"), 1)
+        self.assertEqual(review["briefing"]["version"], 1)
         if "path_assurance" in review:
             self.assertEqual(saved["meta"].pop("path_version"), 1)
         self.assertEqual(saved["meta"].pop("score_version"), "precision-1")

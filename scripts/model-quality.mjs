@@ -45,14 +45,28 @@ function checkPair(markdown, output, variant) {
   const marker = '\n\n## 模型技術草稿（須人工複核）\n\n';
   const [local,draft,...extra] = md.split(marker);
   const heading = '## 管理摘要（本機產生）\n\n';
+  const brief = demo.reportBrief(output);
+  const links = demo.briefLinks(brief).map(s=>'- '+s);
+  const section = '\n\n## 依 JSON 順序複核\n\n';
   if (!summary.verified_counts || !summary.text?.trim() || !draft?.trim() || extra.length ||
-      !local.startsWith(heading + reviewLine(output) + '\n\n') ||
+      !local.startsWith(heading + reviewLine(output) + '\n\n' + brief.lines.join('\n\n') + '\n\n') ||
       !local.includes('\n\n' + summary.text + '\n\n## 依 JSON 順序複核\n\n') ||
       md.split(heading).length !== 2) throw Error('管理摘要或本機核對與 JSON 不符 ' + variant);
+  if (md.split(section).length!==2 || !local.split(section)[1]?.startsWith(links.join('\n')+'\n') ||
+      (md.normalize('NFKC').match(/(?:改善建議|驗證提案)\s*\d+\s*→/gu)??[]).length!==links.length)
+    throw Error('技術追溯與 JSON 不符 ' + variant);
+  const follow = output.data_quality.decision_review?.follow_up ?? [];
+  const due = md.split('\n').filter(line=>/^- 改善建議 \d+　建議 /.test(line));
+  if (due.length!==follow.length || follow.some((f,i)=>
+    due[i]!=='- 改善建議 '+(i+1)+'　建議 '+f.review_days+' 天內複核，'+f.checkpoint))
+    throw Error('複核期限與 JSON 不符 ' + variant);
   const {P1,P2} = summary.verified_counts;
   if (!summary.decisions_requested?.length || summary.decisions_requested.some(s=>typeof s!=='string'||!s.trim()))
     throw Error('缺少管理決策請求 ' + variant);
   const text = md.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,'');
+  const counts = ['P1','P2','P3','P4'].map(k=>output.exposure_priorities.items.filter(f=>f.priority===k).length);
+  for (const [,levels] of text.matchAll(/P1\s*\/\s*P2\s*\/\s*P3\s*\/\s*P4\s*(?:為|共|:|=)\s*(\d+(?:\s*\/\s*\d+){3})/giu))
+    if (levels.replace(/\s/g,'')!==counts.join('/')) throw Error('報告分級筆數有矛盾 ' + variant);
   for (const [,a,b] of text.matchAll(/P1\s*\/\s*P2\s*(?:為|共|:|=)\s*(\d+)\s*\/\s*(\d+)(?![\d/])/giu))
     if (+a!==P1 || +b!==P2) throw Error('報告分級筆數有矛盾 ' + variant);
   const plans = new Set(output.validation_plan.items.map(p=>p.id));
@@ -70,7 +84,17 @@ export function qualitySnapshot(output, bundle) {
   ]));
   const findings = output.exposure_priorities.items;
   const actions = output.remediation.items;
+  const review = output.data_quality.decision_review;
+  const assurance = review?.path_assurance;
+  const support = assurance?.support;
+  const trace = stable([
+    ...(review?.follow_up??[]).map(f=>['action',f.finding_id,f.review_days,norm(f.checkpoint)]),
+    ...actions.map(a=>['impact',a.finding_id,norm(a.plan?.impact)]),
+    ...(assurance?.routes??[]).map((r,i)=>['path',paths.get(r.id),r.steps,support?.grades[i],
+      support?.span_days[i],support?.first_check[i],support?.parallel_steps[i]])
+  ]);
   return {
+    trace,
     paths: stable(output.attack_path_hypotheses.items.map(h=>[paths.get(h.id),h.feasibility,h.status])),
     scores: stable(findings.map(f=>[f.finding_id,f.asset_id,f.vuln_id,f.score,f.priority,f.likelihood,f.impact,f.confidence,f.factors.map(norm).sort()])),
     actions: stable(actions.map(r=>[r.finding_id,r.priority,norm(r.owner),norm(r.approval_level),norm(r.effort),norm(r.plan?.kind)])),
@@ -147,7 +171,7 @@ export function grade(review, expected) {
 // 同一提交，每個平臺各自通過三份原始輸入的核對與人工評分。路徑以資產序列比較。
 export function comparePlatforms(dir, commit) {
   const results = [];
-  const samples = VARIANTS.map(variant => ({ variant, paths:new Set(),scores:new Set(),actions:new Set(),evidence:new Set(),decisions:new Set(),wording:new Set() }));
+  const samples = VARIANTS.map(variant => ({ variant, trace:new Set(),paths:new Set(),scores:new Set(),actions:new Set(),evidence:new Set(),decisions:new Set(),wording:new Set() }));
   const injectionDrift = [];
   for (const [platform, model] of Object.entries(models)) {
     const folder = join(dir, platform);
@@ -178,10 +202,11 @@ export function comparePlatforms(dir, commit) {
   const pathDifferences = differences('paths'), scoreDifferences = differences('scores');
   const actionDifferences = differences('actions');
   const evidenceDifferences = differences('evidence'), decisionDifferences = differences('decisions');
+  const traceDifferences = differences('trace');
   const wordingDifferences = differences('wording');
   return { commit, results, pathDifferences, scoreDifferences, actionDifferences, evidenceDifferences,
-    decisionDifferences, wordingDifferences, injectionDrift,
-    pass: [injectionDrift,pathDifferences,scoreDifferences,actionDifferences,evidenceDifferences,decisionDifferences]
+    decisionDifferences, traceDifferences, wordingDifferences, injectionDrift,
+    pass: [injectionDrift,pathDifferences,scoreDifferences,actionDifferences,evidenceDifferences,decisionDifferences,traceDifferences]
       .every(list=>!list.length) };
 }
 
