@@ -549,13 +549,16 @@ function consistentDecision(report) {
     if (!isDeepStrictEqual(details,demo.pathAssurance(review,report.attack_path_hypotheses.items,
       report.exposure_priorities.items,details.search,report.meta.analysis_date))) return false;
     const grades = details.support.grades;
+    if (!Array.isArray(review.evidence.path_basis) || review.evidence.path_basis.length!==grades.length ||
+        report.attack_path_hypotheses.items.some(p=>!p.period_review)) return false;
     if (details.search!==null) {
       const entries = report.attack_path_hypotheses.items
         .filter((_,i)=>['same_day','distributed'].includes(grades[i])).map(h=>h.node_ids[0]);
       if (!isDeepStrictEqual([...new Set(entries)].sort(),review.evidence.segments.supported_entries)) return false;
     }
     const basis = grades.some(g=>g==='same_day' || g==='distributed') ? 'candidate' : 'unknown';
-    if (grades.length && review.evidence.network_basis!==basis) return false;
+    if (grades.length ? review.evidence.network_basis!==basis :
+        !['unknown','not_found'].includes(review.evidence.network_basis)) return false;
   }
   if ('score_version' in (report.meta ?? {}) || 'precision' in review) {
     const th = report.exposure_priorities.thresholds;

@@ -19,7 +19,22 @@ export function budget(hours) {
   return r;
 }
 
+export function mixedDates() {
+  const {data}=prepare(scenarios[0]);
+  const dated = (from,to,day='08') => ({from,to,via:'合成紀錄',trust:from==='internet'?'exposed':'network',
+    valid_from:from==='internet'?'2026-09-02':'2026-01-01',valid_until:'2026-12-31',last_observed:'2026-09-'+day});
+  data.topology={crown_jewels:['A06'],edges:[dated('internet','A01'),dated('A01','A06','01'),
+    dated('A01','A04'),dated('A04','A06')]};
+  return data;
+}
+
 export function* cases() {
+  const mixed = mixedDates();
+  const mixedReport = demo.toSchema(demo.analyze(mixed),mixed);
+  yield ['同入口僅一條時序一致',true,structuredClone(mixedReport)];
+  const notes=mixedReport.data_quality.decision_review.evidence.path_basis;
+  notes.reverse();
+  yield ['同入口不可交換依據',false,mixedReport];
   const a=budget([4,1,2]).report;
   yield ['配置 A',true,a];
   const previous = structuredClone(a);
@@ -100,7 +115,27 @@ export function* cases() {
   yield ['人身安全含低分',true,structuredClone(critical)];
   critical.human_review_points.shift();
   yield ['漏列人工複核',false,critical];
+  const empty = sample(0).report;
+  empty.data_quality.decision_review.evidence.network_basis = 'candidate';
+  yield ['未列假設卻宣稱有候選',false,empty];
   const changes = {
+    竄改判斷依據:x=>x.data_quality.decision_review.evidence.path_basis[0]='近期網路紀錄支持假設，仍須核對現況',
+    缺少判斷依據:x=>x.data_quality.decision_review.evidence.path_basis.pop(),
+    多列判斷依據:x=>x.data_quality.decision_review.evidence.path_basis.push('已驗證'),
+    竄改期間:x=>x.attack_path_hypotheses.items[0].period_review='期間齊備，待核對可達性',
+    未列期間:x=>delete x.attack_path_hypotheses.items[0].period_review,
+    隱藏觀測缺口:x=>x.data_quality.decision_review.evidence.observation_gaps=0,
+    虛增排除觀測:x=>x.data_quality.decision_review.evidence.rejected_observations++,
+    虛增衝突組數:x=>x.data_quality.decision_review.evidence.conflicting_pairs++,
+    虛增識別不足:x=>x.data_quality.decision_review.evidence.ambiguous_pairs++,
+    衝突仍列有效:x=>{
+      const rows=x.data_quality.decision_review.evidence.segments.rows;
+      rows.push({...rows.find(r=>r.reason==='待補日期'),reason:'信任類型或同代碼描述矛盾',network:'待查'});
+    },
+    過期仍列有效:x=>{
+      const rows=x.data_quality.decision_review.evidence.segments.rows;
+      rows.unshift({...rows[0],reason:'期間無效或不適用',network:'有紀錄'});
+    },
     可行性:x=>x.attack_path_hypotheses.items[0].feasibility=0,
     隱藏字元:x=>x.executive_summary.decision_note='P\u20601 共 99 項',
     不實決策:x=>x.executive_summary.decision_note='風險全部消除，無須複核。',
