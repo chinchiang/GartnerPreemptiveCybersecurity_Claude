@@ -225,6 +225,36 @@ class PeriodComparison(unittest.TestCase):
             with self.assertRaises(ValueError):
                 periods.compare(self.old, invalid)
 
+    def test_review_breakdown(self):
+        hashes = ("a"*64, "b"*64)
+        keys = [r["finding_id"] for r in self.old["remediation"]["items"]]
+        rows = [dict(finding_id=k, reviewed_on="2026-09-10", outcome=o, evidence_ref="PRIVATE")
+                for k, o in zip(keys, ["partial", "failed", "accepted"])]
+        ledger = dict(previous_sha256=hashes[0], current_sha256=hashes[1], reviews=rows)
+        summary = periods.follow_up(self.old, self.new, ledger, hashes)["驗收追蹤"]
+        self.assertEqual(summary["人工回報"], {"通過": 1, "部分改善": 1, "未通過": 1, "共用證據代號數": 1})
+        self.assertEqual(summary["部分改善或未通過"], 2)
+        rows[-1]["evidence_ref"] = "SINGLE"
+        updated = periods.follow_up(self.old, self.new, ledger, hashes)["驗收追蹤"]
+        self.assertEqual(updated["人工回報"]["共用證據代號數"], 1)
+        self.assertNotIn("SINGLE", str(updated))
+        self.assertNotIn("PRIVATE", str(summary))
+
+    def test_private_inputs(self):
+        for value in ["A\u200b01", "A\u202e01", "A\n01", "A\ud800"]:
+            with self.assertRaises(ValueError):
+                periods.required(value)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "private.json"
+            path.write_text('{"number":1e999}')
+            with self.assertRaises(ValueError):
+                periods.read_document(path)
+        bad = subprocess.run([sys.executable, str(ROOT / "scripts/compare_reports.py"),
+                              "a", "b", "--device-file", "PRIVATE"], capture_output=True)
+        self.assertEqual(bad.returncode, 2)
+        self.assertNotIn(b"PRIVATE", bad.stderr)
+        self.assertFalse(bad.stdout)
+
     def test_review_record(self):
         hashes = ("a"*64, "b"*64)
         row = dict(finding_id="F001", reviewed_on="2026-09-10", outcome="accepted", evidence_ref="PRIVATE")
@@ -296,6 +326,11 @@ class PeriodComparison(unittest.TestCase):
             self.assertEqual(stable["驗收追蹤"]["回報通過但仍有相同資產與弱點"], 1)
             result = stable["設備識別複核"]
             self.assertEqual(result[field], 1)
+            self.assertEqual(result["設備弱點變化"], {"持續出現": 13, "本期未見": 0,
+                             "本期出現而前期未見": 1, "三期中首次出現": 0})
+            two = periods.device_review(reports[1:], hashes[1:], {h: mapping[h] for h in hashes[1:]})
+            self.assertIsNone(two["設備弱點變化"]["三期中首次出現"])
+            self.assertIsNone(two[field])
             self.assertFalse(result["已查驗修復"])
             last = mapping[hashes[-1]]
             last["A01"] = "PRIVATE_REPLACEMENT"
@@ -304,6 +339,7 @@ class PeriodComparison(unittest.TestCase):
             self.assertIsNone(changed["驗收追蹤"]["回報通過但仍有相同資產與弱點"])
             self.assertEqual(changed["設備識別複核"]["相同代碼換機"], 1)
             self.assertIsNone(changed["設備識別複核"][field])
+            self.assertIsNone(changed["設備識別複核"]["設備弱點變化"])
             last["A01"], last["A02"] = "PRIVATE_A02", "PRIVATE_A01"
             switched = save()["設備識別複核"]
             self.assertEqual(switched["同設備重編"], 2)

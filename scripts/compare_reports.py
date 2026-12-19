@@ -2,6 +2,8 @@
 import argparse
 from collections import Counter
 import hashlib
+import math
+import unicodedata
 import json
 import re
 from pathlib import Path
@@ -19,6 +21,18 @@ def reject_constant(_):
     raise ValueError
 
 
+def finite_float(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError
+    return value
+
+
+class PrivateParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "參數有誤，請用 --help 查閱跨期比較用法。\n")
+
+
 def read_document(path):
     if not path.is_file():
         raise ValueError
@@ -27,7 +41,7 @@ def read_document(path):
     if len(raw) > MAX_REPORT:
         raise ValueError
     data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=workflow._unique_fields,
-                      parse_constant=reject_constant)
+                      parse_float=finite_float, parse_constant=reject_constant)
     return data, hashlib.sha256(raw).hexdigest()
 
 
@@ -37,6 +51,8 @@ def load(path):
 
 def required(value):
     if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise ValueError
+    if any(unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for c in value):
         raise ValueError
     return value
 
@@ -211,6 +227,7 @@ def follow_up(previous, current, ledger, hashes):
     targets = {item["finding_id"] for item in previous["remediation"]["items"]}
     seen = set()
     accepted = set()
+    outcomes, references = Counter(), Counter()
     for row in ledger["reviews"]:
         if not isinstance(row, dict) or set(row) != {"finding_id", "reviewed_on", "outcome", "evidence_ref"}:
             raise ValueError
@@ -220,6 +237,8 @@ def follow_up(previous, current, ledger, hashes):
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", required(row["evidence_ref"]))):
             raise ValueError
         seen.add(key)
+        outcomes[row["outcome"]] += 1
+        references[row["evidence_ref"]] += 1
         if row["outcome"] == "accepted":
             accepted.add(key)
     # 代碼重編不能把同一資產與弱點組合誤列為改善。未再出現仍需人工複核。
@@ -230,6 +249,8 @@ def follow_up(previous, current, ledger, hashes):
         limit = "評分規則或資料涵蓋不同。"
     comparable = not limit
     result["驗收追蹤"] = {
+        "人工回報": {"通過": outcomes["accepted"], "部分改善": outcomes["partial"],
+                     "未通過": outcomes["failed"], "共用證據代號數": sum(n > 1 for n in references.values())},
         "前期建議": len(targets), "未回報": len(targets - seen), "部分改善或未通過": len(seen - accepted),
         "回報通過但仍有相同資產與弱點": len(accepted & remaining),
         "回報通過且本期未見": len(accepted - remaining) if comparable else None,
@@ -250,7 +271,7 @@ def device_review(reports, hashes, devices):
             a[1] >= b[1] for a, b in zip(snapshots, snapshots[1:])):
         raise ValueError
     result = {"需人工核對": True, "相同代碼換機": None, "同設備重編": None,
-              "再度出現的設備弱點組合": None, "已查驗修復": False}
+              "設備弱點變化": None, "再度出現的設備弱點組合": None, "已查驗修復": False}
     if devices is None:
         return dict(result, 提醒="缺少穩定設備識別依據。代碼相同仍可能換機，請人工核對。")
     if not isinstance(devices, dict) or set(devices) != set(hashes):
@@ -277,6 +298,11 @@ def device_review(reports, hashes, devices):
         return dict(result, 提醒="設備成員變動，請人工核對換機、除役與新增設備。")
     if any(row[2] != snapshots[0][2] for row in snapshots[1:]):
         return dict(result, 提醒="資料涵蓋或評分基準不同，請人工核對。")
+    before, now = pairs[-2:]
+    result["設備弱點變化"] = {
+        "持續出現": len(before & now), "本期未見": len(before - now),
+        "本期出現而前期未見": len(now - before),
+        "三期中首次出現": len(now - before - pairs[0]) if len(pairs) == 3 else None}
     if len(pairs) == 3:
         result["再度出現的設備弱點組合"] = len((pairs[0] - pairs[1]) & pairs[2])
     result["需人工核對"] = any(m != old for m in inventories)
@@ -286,7 +312,7 @@ def device_review(reports, hashes, devices):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = PrivateParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("previous", type=Path, help="前期完整報告")
     parser.add_argument("current", type=Path, help="本期完整報告")
     parser.add_argument("--reviews", type=Path, help="綁定兩份報告 SHA-256 的人工驗收紀錄")
