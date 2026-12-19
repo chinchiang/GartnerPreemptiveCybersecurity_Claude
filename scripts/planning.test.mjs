@@ -7,6 +7,61 @@ import { prepare, scenarios } from './scenarios.mjs';
 const sample = () => demo.analyze(prepare(scenarios[0]).data);
 const choice = (id, hours, after = [], state = 'pending') => ({ id, hours, after, state });
 
+const priced = (id, extra=0, after=[])=>({...choice(id,1,after),fit:'yes',extra});
+const review = (rows,totalBudget,budget)=>demo.planRemediation(sample(),rows,{rate:100,budget,totalBudget}).budget_review;
+
+test('總預算邊際效益只在最後一筆高優先發現解除時計入，部分改善與已回報分開',()=>{
+  const rows=[{...priced('F001',20),state:'reviewed',checked:true},
+    {...priced('F002',30,['F001']),state:'partial'}];
+  const r=review(rows,250);
+  assert.deepEqual(r.marginal.map(m=>[m.finding_id,m.cost_twd,m.remaining_on_asset,m.partial]),
+    [['F001',120,1,false],['F002',130,0,true]]);
+  assert.deepEqual([r.scheduled.fewer_assets,r.reported.fewer_assets,r.reported.partial_assets],[1,0,1]);
+  assert.equal(r.verified,false);
+  assert.equal(review(rows,249).scheduled.fewer_assets,0);
+  assert.equal(review(rows,null),null);
+  assert.equal(review(rows,250,0).reported.p1,5);
+});
+
+test('總預算替代方案列出取捨，重排前置與相依項目，不能超出任一上限',()=>{
+  const rows=[priced('F001',100),priced('F003'),priced('F012',0,['F003'])];
+  for (const cap of [0,99,100,199,200,299,300,399,400]) {
+    for (const labor of [null,0,99,100,199,200,300]) {
+      const {scheduled,alternative:a}=review(rows,cap,labor);
+      const n=Math.min(labor==null?3:Math.floor(labor/100),cap>=400?3:Math.min(2,Math.floor(cap/100)));
+      assert.deepEqual(a.included,n===3?['F001','F003','F012']:['F003','F012'].slice(0,n));
+      assert.equal(a.cost_twd,n===3?400:100*n);
+      assert.equal(a.labor_twd,100*n);
+      assert.equal(a.p1,5-n);
+      assert.equal(a.fewer_assets,Math.min(n,2));
+      if (cap===200 && labor===200) {
+        assert.equal(scheduled.highest,74.9);
+        assert.equal(a.highest,86);
+        assert.equal(scheduled.fewer_assets,0);
+      }
+    }
+  }
+});
+
+test('成本缺漏、暫時緩解、不適用與未確認不可作為替代方案前置，零元可納入',()=>{
+  for (const first of [priced('F009'),priced('F001',null),{...priced('F001'),hours:null},
+    {...priced('F001'),fit:'no'},{...priced('F001'),fit:'unknown'}]) {
+    const r=review([first,priced('F003',0,[first.id]),{...priced('F012'),hours:0}],500);
+    assert.deepEqual(r.alternative.included,['F012']);
+    assert.equal(r.alternative.cost_twd,0);
+    assert.equal(r.scheduled.cost_twd,0);
+  }
+  const r=demo.planRemediation(sample(),[priced('F003')],{totalBudget:100}).budget_review;
+  assert.deepEqual(r.alternative.included,[]);
+  assert.equal(r.scheduled.stress,'empty');
+});
+
+test('總預算單項失敗沿相依關係去重，未排入者不認列損失',()=>{
+  const rows=[priced('F001'),priced('F003',0,['F001']),priced('F012',5,['F001','F003'])];
+  assert.deepEqual(review(rows,305).scheduled.worst,{finding_id:'F001',lost_fixes:3,extra_p1:3,lost_assets:2});
+  assert.equal(review(rows,304).scheduled.worst.lost_fixes,2);
+});
+
 test('預算最佳組合可跳過首筆超支，遵守前置、成本、資產去重及上限', () => {
   const result = sample();
   const run = (rows, budget) => demo.planRemediation(result, rows, {rate:100, budget});
@@ -264,6 +319,13 @@ test('64 項根本修正仍逐項複核，65 項保留剩餘風險並標示未�
   assert.equal(e.planned.worst,null);
   assert.equal(e.scheduled.worst.lost_fixes,64);
   assert.equal(e.planned.p1+1,e.scheduled.p1);
+  for (const n of [16,17,64,65]) {
+    const budget=demo.planRemediation(data,rows.slice(0,n).map(r=>({...r,fit:'yes',extra:0})),
+      {rate:1,totalBudget:n}).budget_review;
+    assert.equal(budget.alternative.status,n>16?'limit':'optimal');
+    assert.equal(budget.scheduled.stress,n>64?'limit':'tested');
+    assert.equal(budget.alternative.included.length,n);
+  }
 });
 
 test('措施適用性、其他費用與總預算分開，未確認及前置受阻均不認列',()=>{

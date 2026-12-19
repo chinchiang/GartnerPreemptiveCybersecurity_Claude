@@ -168,6 +168,7 @@ try {
   assert.equal(trial.resources.cost_twd, null);
   await page.fill('#plan-rate', '800');
   assert.equal(trial.assessment.estimate,null);
+  assert.equal(trial.budget_review,null);
   assert.deepEqual(trial.assessment.outcomes,['unconfirmed']);
   await page.selectOption('[data-id="F001"] [data-fit]', 'yes');
   await page.fill('[data-id="F001"] [data-extra]', '321');
@@ -194,6 +195,8 @@ try {
   assert.deepEqual(trace.allocation.assessment,reviewed.assessment);
   assert.equal(reviewed.assessment.total_twd,2721);
   assert.deepEqual(reviewed.assessment.outcomes,['labor_limit']);
+  assert.deepEqual(reviewed.budget_review.alternative.included,[]);
+  assert.equal(reviewed.budget_review.reported.p1,original.executive_summary.verified_counts.P1);
   assert.equal(trace.allocation.hourly_twd,800);
   assert.deepEqual(trace.allocation.effects,reviewed.effects);
   assert.equal(reviewed.effects.planned.worst.finding_id,'F001');
@@ -257,6 +260,20 @@ try {
   assert.equal(reviewed.reported.verified, false);
   await page.fill('#plan-budget','2400');
   const exact = await download('#dl-json');
+  const breakdown = (await download('#dl-comparison')).budget_review;
+  assert.equal(breakdown.verified,false);
+  assert.equal(breakdown.scheduled.cost_twd,2721);
+  assert.deepEqual(breakdown.alternative.included,['F001']);
+  assert.equal(breakdown.alternative.labor_twd,2400);
+  assert.equal(breakdown.marginal[0].remaining_on_asset,1);
+  assert.equal(breakdown.scheduled.worst.lost_fixes,1);
+  assert.equal(breakdown.scheduled.p1,exact.data_quality.traceability.allocation.assessment.estimate.p1);
+  await page.click('#copy-md');
+  const detailed = await page.evaluate(() => window.lastCopy);
+  const displayed = await page.innerText('#comparison-result');
+  for (const line of ['同資產仍有 1 筆高優先發現','總預算內優先複核 F001','替代納入 F001。預估支出 2721 元，其中人力 2400 元'])
+    assert.ok(displayed.includes(line) && detailed.includes(line),line);
+  assert.doesNotMatch(JSON.stringify(await download('#dl-safe')),/budget_review|替代納入|2721|F001/);
   assert.match(await page.textContent('#decision-lines'),/主要效益試算.*納入 1 項/);
   assert.equal(exact.data_quality.traceability.allocation.assessment.estimate.spent_twd,2721);
   await page.fill('#plan-total','2720');
