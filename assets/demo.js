@@ -141,7 +141,7 @@
   // 不依作業系統語系。同分仍並列，次排序只固定呈現順序。
   const compareId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
-  function scoring(data, params = DEFAULTS, effects = new Map()) {
+  function scoring(data, params = DEFAULTS, effects = new Map(), audit = false) {
     const P = { ...DEFAULTS, ...params, inputs: { ...DEFAULTS.inputs, ...(params.inputs || {}) }, weights: { ...DEFAULTS.weights, ...(params.weights || {}) } };
     if (typeof P.riskAppetite !== 'string' || !Object.hasOwn(RULES.thresholds, P.riskAppetite))
       throw new RangeError('風險胃納設定不符');
@@ -225,10 +225,13 @@
       let likelihood = 0;
       // 1. 外部曝露
       const exposed = a.internet_exposed === true;
-      if (exposed) { likelihood += L.exposed * P.weights.exposure; f.factors.push('對外曝露'); }
+      const exposure = exposed ? L.exposed * P.weights.exposure : 0;
+      if (exposed) { likelihood += exposure; f.factors.push('對外曝露'); }
       const ex = exposures.get(v.asset_id);
       // issues 不是「每項都是字串的陣列」時當成沒有 EASM 議題（#237，Python 核心照同一條規則）
-      if (ex && Array.isArray(ex.issues) && ex.issues.length && ex.issues.every(i => typeof i === 'string')) { likelihood += L.easmIssues * P.weights.exposure; f.factors.push(`EASM 議題：${ex.issues.join('、')}`); }
+      const hasIssues = ex && Array.isArray(ex.issues) && ex.issues.length && ex.issues.every(i => typeof i === 'string');
+      const easm = hasIssues ? L.easmIssues * P.weights.exposure : 0;
+      if (hasIssues) { likelihood += easm; f.factors.push(`EASM 議題：${ex.issues.join('、')}`); }
       if (!P.inputs.exposures) f.missing.push('外部曝險資料');
       // 2. 利用可能性（合成資料欄位 epss_sim／kev_sim 視同 epss／kev，皆為模擬值）
       const epss = Number(v.epss ?? v.epss_sim ?? 0), kev = (v.kev ?? v.kev_sim) === true;
@@ -250,19 +253,23 @@
         controls: controlEffects(P.inputs.controls ? controlRows : [], v.asset_id)
       });
       const { idIss, mc, controls } = effects.get(v.asset_id);
-      if (idIss.length) { likelihood += Math.min(L.identity.cap, idIss.length) * P.weights.identity; f.factors.push(`身分弱點 ×${idIss.length}`); }
+      const identity = Math.min(L.identity.cap, idIss.length) * P.weights.identity;
+      if (idIss.length) { likelihood += identity; f.factors.push(`身分弱點 ×${idIss.length}`); }
       if (!P.inputs.identities) f.missing.push('身分與權限資料');
       // 4. 設定偏差
-      if (mc.length) { likelihood += Math.min(L.misconfig.cap, mc.length * L.misconfig.perItem) * P.weights.control; f.factors.push(`設定偏差 ×${mc.length}`); }
+      const config = Math.min(L.misconfig.cap, mc.length * L.misconfig.perItem) * P.weights.control;
+      if (mc.length) { likelihood += config; f.factors.push(`設定偏差 ×${mc.length}`); }
       if (!P.inputs.misconfig) f.missing.push('設定基準資料');
       // 5. 既有控制（降低）與缺口（提高）
       const { credit: ctl, gaps, conflicts } = controls;
       if (conflicts.length) f.factors.push('控制涵蓋與缺口衝突，僅計缺口：' + conflicts.join('、'));
       const credit = Math.min(L.controls.cap, ctl.length * L.controls.perItem) * P.weights.control;
       if (ctl.length) { likelihood -= credit; f.factors.push(`既有控制：${ctl.join('、')}`); }
-      if (gaps.length) { likelihood += Math.min(L.gaps.cap, gaps.length * L.gaps.perItem) * P.weights.control; f.factors.push(`控制缺口：${gaps.join('、')}`); }
+      const gap = Math.min(L.gaps.cap, gaps.length * L.gaps.perItem) * P.weights.control;
+      if (gaps.length) { likelihood += gap; f.factors.push(`控制缺口：${gaps.join('、')}`); }
       if (!P.inputs.controls) f.missing.push('既有控制措施');
       // 6. 威脅情資
+      const direct = signals.length === 3;
       const hits = intelHits([v.vuln_id]);
       if (hits.length) {
         const intel = Math.max(...hits.map(intelWeight)) * P.weights.intel;
@@ -275,12 +282,29 @@
       f.likelihood = clamp(likelihood, ...L.range);
       // 影響
       const dataW = Object.hasOwn(I.dataWeight, a.data_classification) ? I.dataWeight[a.data_classification] : I.dataWeight.Internal; // 未標資料等級時以 Internal 計
-      let impact = (Number(a.business_criticality) * I.criticality + dataW) * P.weights.impact;
+      const business = Number(a.business_criticality) * I.criticality;
+      const baseImpact = (business + dataW) * P.weights.impact;
+      let impact = baseImpact;
       const cj = crownJewels.includes(v.asset_id);
       if (cj) { impact += I.crownJewel * P.weights.impact; f.factors.push('crown jewel'); }
       if (entryNodes.has(v.asset_id)) { impact += I.entry * P.weights.impact; f.factors.push('可達 crown jewel 之入口（blast radius）'); }
       f.impact = clamp(impact, ...I.range);
       f.score = round1(f.likelihood * f.impact); // 0-100
+      if (audit) {
+        // 保留原加總順序及完整精度，僅在本機完整報告附上數值與固定分類。
+        f.calculation = {
+          inputs: { criticality:Number(a.business_criticality), exposed, easm:Boolean(hasIssues),
+            exploit:v.exploit_public === true, ...(direct ? { epss, kev } : { cvss:Number(v.cvss_base) }),
+            identities:idIss.length, configs:mc.length, controls:ctl.length, gaps:gaps.length,
+            intel_hits:hits.length, crown:cj, entry:entryNodes.has(v.asset_id) },
+          likelihood: { exposure, easm, exploit:signals[0],
+            ...(direct ? { epss:signals[1], kev:signals[2] } : { cvss:signals[1] }),
+            identity, config, credit:-credit, gap, intel:hits.length ? signals.at(-1) : 0 },
+          business, data:dataW, internal_default:!Object.hasOwn(I.dataWeight, a.data_classification),
+          impact: { base:baseImpact, crown:cj ? I.crownJewel * P.weights.impact : 0,
+            entry:entryNodes.has(v.asset_id) ? I.entry * P.weights.impact : 0 }
+        };
+      }
       // 兩個獨立情境都從截斷前的值重算，避免上限掩蓋差異。
       const scenario = raw => {
         const score = round1(clamp(raw, ...L.range) * f.impact);
@@ -422,7 +446,7 @@
   }
 
   function analyze(data, params = DEFAULTS) {
-    const S = scoring(data, params);
+    const S = scoring(data, params, new Map(), true);
     const { P, th } = S;
     if (S.refused) {
       return {
@@ -956,6 +980,39 @@
     const supportedEntries = new Set(R.hypotheses.filter((_, i) =>
       Object.values(path_checks[i]).every(gap => !gap.length)).map(h => h.entry));
     quality.rank_review = evidenceRanking(R.findings, evidence.without_entry, supportedEntries);
+    const withoutEntry = new Map(evidence.without_entry.map(r => [r.finding_id, r.score]));
+    const moves = new Map(quality.rank_review.map(r => [r.finding_id, r]));
+    const ties = new Map(), adjustedTies = new Map();
+    for (const f of R.findings) {
+      const next = moves.get(f.finding_id)?.score ?? f.score;
+      ties.set(f.score, (ties.get(f.score) ?? 0) + 1);
+      adjustedTies.set(next, (adjustedTies.get(next) ?? 0) + 1);
+    }
+    // 固定其他項目的原始分數，只計嚴格高於本筆者。扣除本筆的原始位置。
+    function soloRank(original, next) {
+      let low = 0, high = R.findings.length;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (R.findings[mid].score > next) low = mid + 1;
+        else high = mid;
+      }
+      return 1 + low - Number(original > next);
+    }
+    let rank = 0;
+    quality.score_audit = { weights:{...R.params.weights}, rows:R.findings.map((f, i) => {
+      if (!i || f.score !== R.findings[i-1].score) rank = i + 1;
+      const move = moves.get(f.finding_id), next = move?.score ?? f.score;
+      const drivers = [];
+      if (changes.get(f.finding_id).length) drivers.push('權重');
+      if (f.sensitivity.strongest_only.priority !== f.priority) drivers.push('訊號重疊');
+      if (f.sensitivity.without_credit.priority !== f.priority) drivers.push('控制折抵');
+      if (tier(withoutEntry.get(f.finding_id) ?? f.score, R.thresholds) !== f.priority) drivers.push('入口加分');
+      const solo = soloRank(f.score, next), adjusted = move?.to ?? rank;
+      const cause = next === f.score ? (adjusted === rank ? '分數與順位不變' : '其他項目移動') :
+        (solo === adjusted ? '自身分數改變' : '自身分數與其他項目均改變');
+      return { finding_id:f.finding_id, ...f.calculation, rank, solo_rank:solo, adjusted_rank:adjusted,
+        tied:ties.get(f.score), adjusted_tied:adjustedTies.get(next), drivers, cause };
+    }) };
     evidence.without_entry.forEach(include);
     quality.path_checks = path_checks;
     quality.calibration = R.findings.map(f => {
@@ -1125,8 +1182,10 @@
   function decisionBrief(review) {
     if (!review.path_checks.length) return '無路徑假設可複核，請確認清冊與連線紀錄';
     const {priority_changes:changes, paths_to_check:gaps} = decisionCounts(review);
+    const moved = review.score_audit.rows.filter(r => r.cause === '其他項目移動').length;
     return '僅保留證據齊備的網路入口加分後，' + changes + ' 項可能跨級。' + gaps +
-      ' 條假設待補證，請先核對路徑明細，再核准改善排程。原始分級不變';
+      ' 條假設待補證，請先核對路徑明細，再核准改善排程。原始分級不變' +
+      (moved ? '。另有 ' + moved + ' 項分數不變，順位因其他項目移動而改變' : '');
   }
 
   function shareReport(result, technical = false) {

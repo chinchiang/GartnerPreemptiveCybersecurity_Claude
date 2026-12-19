@@ -144,6 +144,16 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
             gap = "觀測或期間不足，請更新連線紀錄"
             review = expected["data_quality"]["decision_review"]
             review["inventory_ids"] = [f"A{i:02d}" for i in range(1, 13)]
+            audit = actual["data_quality"]["decision_review"].pop("score_audit")
+            items = expected["exposure_priorities"]["items"]
+            if ([r["finding_id"] for r in audit["rows"]] != [f["finding_id"] for f in items]
+                    or "試算範圍不代表統計信賴區間" not in markdown):
+                raise AssertionError("評分複核明細與發現順序不符")
+            for row, item in zip(audit["rows"], items):
+                likelihood = max(0, min(10, sum(row["likelihood"].values())))
+                impact = max(0, min(10, sum(row["impact"].values())))
+                if abs(likelihood * impact - item["score"]) > 0.050000001:
+                    raise AssertionError("評分無法由加權明細重算")
             review["rank_review"] = [
                 {"finding_id": k, "from": start, "to": end, "score": score, "priority": tier,
                  "crosses": k in ("F003", "F012", "F005")}

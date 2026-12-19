@@ -19,6 +19,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+from bisect import bisect_left
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -1888,14 +1889,36 @@ def local_markdown(report, summary, review):
                  for i, row in enumerate(review["follow_up"], 1))
     notes.append(f"- 不計入口加分時有 {len(evidence['without_entry'])} 項分數改變。請比對 JSON 複核清單。")
     counts = summary["evidence_review"]
+    audit = review["score_audit"]
+    moved = sum(r["cause"] == "其他項目移動" for r in audit["rows"])
+    if audit["rows"]:
+        weights = audit["weights"]
+        notes.append("- 權重依序為曝露、利用、身分、控制、情資、影響，分別為" +
+                     "、".join(str(weights[k]) for k in ("exposure", "exploit", "identity", "control", "intel", "impact")))
+        notes.append("- 可能性與影響各限於 0 至 10，未捨入值相乘後四捨五入至一位小數。"
+                     "試算範圍不代表統計信賴區間。完整精度見 JSON 的 score_audit。")
+    labels = dict(exposure="曝露", easm="外部議題", exploit="公開利用", epss="EPSS", kev="KEV",
+                  cvss="CVSS 近似", identity="身分", config="設定偏差", credit="控制折抵", gap="控制缺口", intel="情資")
+    for i, (row, interval) in enumerate(zip(audit["rows"], review["calibration"]), 1):
+        terms = "、".join(f"{labels[k]} {v:.12g}" for k, v in row["likelihood"].items())
+        impact = row["impact"]
+        fallback = "（未知等級採 Internal）" if row["internal_default"] else ""
+        notes.append(f"- 第 {i} 筆原順位 {row['rank']}，只調整本筆為第 {row['solo_rank']} 名，"
+                     f"全部調整為第 {row['adjusted_rank']} 名，同分筆數（含本筆）{row['tied']} → {row['adjusted_tied']}，"
+                     f"入口證據試算結果為{row['cause']}。可能性加權後相加，{terms}。"
+                     f"影響為業務與資料加權 {impact['base']:.12g}{fallback} ＋ 關鍵資產 {impact['crown']:.12g} "
+                     f"＋ 入口 {impact['entry']:.12g}。距門檻 {interval['margin']} 分，試算 {interval['low']} 至 "
+                     f"{interval['high']} 分，跨級因素為{'、'.join(row['drivers']) or '無'}。")
     brief = (f"僅保留證據齊備的網路入口加分後，{counts['priority_changes']} 項可能跨級。"
              f"{counts['paths_to_check']} 條假設待補證。請核對 JSON 的 rank_review 及 path_checks，原始分級不變。")
+    if moved:
+        brief += f"另有 {moved} 項分數不變，順位因其他項目移動而改變。"
     return ("## 管理摘要（本機產生）\n\n" + summary["decision_note"] + "\n\n" + brief + "\n\n" + summary["text"] +
             "\n\n## 依 JSON 順序複核\n\n" + "\n".join(notes) +
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
 
 
-def _review_basis(source, projected=None):
+def _review_basis(source, projected=None, risk_appetite="balanced"):
     """本機依授權清冊計算。正式投影只保留代碼、分類、筆數與權重，不保存日期或文字。"""
     raw = _scoring_data(source)
     rows = scoring_rows(raw)
@@ -1948,18 +1971,19 @@ def _review_basis(source, projected=None):
     evidence["without_entry"] = []
     calibration = []
     rank_review = []
+    rules = load_scoring_rules()
+    audit = []
     trials = 0
     if assets and findings:
-        rules = load_scoring_rules()
         # 只在這輪權重試算內重用同一清冊的身分、設定與控制，避免反覆掃描。
         effects = {}
-        original = _score_findings(raw, None, rules, "balanced", 100, effects)
+        original = _score_findings(raw, None, rules, risk_appetite, 100, effects, audit=True)
         base = {f["finding_id"]: f["priority"] for f in original}
         scores = {f["finding_id"]: f["score"] for f in original}
         bounds = {f["finding_id"]: [f["score"], f["sensitivity"]["strongest_only"]["score"],
                                    f["sensitivity"]["without_credit"]["score"]] for f in original}
         trial = {**raw, "topology": {**topo, "edges": []}}
-        without = _score_findings(trial, None, rules, "balanced", 100, effects)
+        without = _score_findings(trial, None, rules, risk_appetite, 100, effects)
         for f in without:
             fid = f["finding_id"]
             bounds[fid].append(f["score"])
@@ -1997,12 +2021,37 @@ def _review_basis(source, projected=None):
                         continue
                     trials += 1
                     trial = {**rules, "weights": {**rules["weights"], key: value}}
-                    for f in _score_findings(raw, None, trial, "balanced", 100, effects):
+                    for f in _score_findings(raw, None, trial, risk_appetite, 100, effects):
                         fid = f["finding_id"]
                         bounds[fid].append(f["score"])
                         if base[fid] != f["priority"]:
                             changes[findings[fid]].append({"key": key, "weight": value, "priority": f["priority"]})
-        thresholds = rules["thresholds"]["balanced"]
+        thresholds = rules["thresholds"][risk_appetite]
+        ties = Counter(scores.values())
+        descending = [-f["score"] for f in original]
+        adjusted_ties = Counter(f["score"] for f in adjusted.values())
+        no_entry = {f["finding_id"]: f["priority"] for f in without}
+        for f in original:
+            fid = f["finding_id"]
+            drivers = []
+            if changes[findings[fid]]:
+                drivers.append("權重")
+            if f["sensitivity"]["strongest_only"]["priority"] != base[fid]:
+                drivers.append("訊號重疊")
+            if f["sensitivity"]["without_credit"]["priority"] != base[fid]:
+                drivers.append("控制折抵")
+            if no_entry[fid] != base[fid]:
+                drivers.append("入口加分")
+            score = adjusted[fid]["score"]
+            solo = 1 + bisect_left(descending, -score) - int(scores[fid] > score)
+            if score == scores[fid]:
+                cause = "其他項目移動" if before[fid] != after[fid] else "分數與順位不變"
+            else:
+                cause = "自身分數改變" if solo == after[fid] else "自身分數與其他項目均改變"
+            audit.append(dict(finding_id=findings[fid], **f["calculation"], rank=before[fid],
+                              solo_rank=solo, adjusted_rank=after[fid],
+                              tied=ties[f["score"]], adjusted_tied=adjusted_ties[score],
+                              drivers=drivers, cause=cause))
         for fid, values in bounds.items():
             low, high = min(values), max(values)
             calibration.append(dict(finding_id=findings[fid], low=low, high=high,
@@ -2017,6 +2066,7 @@ def _review_basis(source, projected=None):
     quality["evidence"] = evidence
     quality["calibration"] = calibration
     quality["rank_review"] = rank_review
+    quality["score_audit"] = dict(weights=rules["weights"], rows=audit)
     return quality, periods, changes
 
 
@@ -2327,7 +2377,7 @@ def score_findings(data: dict, inputs: dict | None = None, rules: dict | None = 
     return _score_findings(data, inputs, rules, risk_appetite, inventory, {})
 
 
-def _score_findings(data, inputs, rules, risk_appetite, inventory, effects):
+def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audit=False):
     rules = rules if rules is not None else load_scoring_rules()
     on = {"threatIntel": True, "identities": True, "controls": True, "misconfig": True, "epss": True, "topology": True, "exposures": True,
           **(inputs or {})}
@@ -2381,14 +2431,17 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects):
         if not isinstance(v.get("asset_id"), str) or v["asset_id"] not in visible:
             continue
         a, factors, likelihood = assets[v.get("asset_id")], [], 0
+        exposure = L["exposed"] * W["exposure"] if a.get("internet_exposed") is True else 0
         if a.get("internet_exposed") is True:
-            likelihood += L["exposed"] * W["exposure"]
+            likelihood += exposure
             factors.append("對外曝露")
         ex = exposures.get(v.get("asset_id"))
         # issues 不是「每項都是字串的陣列」時當成沒有 EASM 議題（#237，示範引擎照同一條規則）
         issues = ex.get("issues") if ex else None
+        easm = 0
         if issues and _is_string_list(issues):
-            likelihood += L["easmIssues"] * W["exposure"]
+            easm = L["easmIssues"] * W["exposure"]
+            likelihood += easm
             factors.append(f"EASM 議題：{'、'.join(issues)}")
         # 合成資料的 epss_sim／kev_sim 視同 epss／kev（JS 的 ?? 只跳過 undefined 與 null）
         raw_epss = v.get("epss") if v.get("epss") is not None else v.get("epss_sim")
@@ -2424,11 +2477,14 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects):
             effects[asset_id] = (identity_issues(asset_id), misconfigs(asset_id),
                                  control_effects(controls if on["controls"] else [], asset_id))
         ids, mc, (ctl, gaps, conflicts) = effects[asset_id]
+        identity = min(L["identity"]["cap"], len(ids)) * W["identity"]
+        config = min(L["misconfig"]["cap"], len(mc) * L["misconfig"]["perItem"]) * W["control"]
+        gap = min(L["gaps"]["cap"], len(gaps) * L["gaps"]["perItem"]) * W["control"]
         if ids:
-            likelihood += min(L["identity"]["cap"], len(ids)) * W["identity"]
+            likelihood += identity
             factors.append(f"身分弱點 ×{len(ids)}")
         if mc:
-            likelihood += min(L["misconfig"]["cap"], len(mc) * L["misconfig"]["perItem"]) * W["control"]
+            likelihood += config
             factors.append(f"設定偏差 ×{len(mc)}")
         if conflicts:
             factors.append("控制涵蓋與缺口衝突，僅計缺口：" + "、".join(conflicts))
@@ -2437,7 +2493,7 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects):
             likelihood -= credit
             factors.append(f"既有控制：{'、'.join(map(str, ctl))}")
         if gaps:
-            likelihood += min(L["gaps"]["cap"], len(gaps) * L["gaps"]["perItem"]) * W["control"]
+            likelihood += gap
             factors.append(f"控制缺口：{'、'.join(map(str, gaps))}")
         hits = intel_hits(v.get("vuln_id"))
         if hits:
@@ -2451,7 +2507,9 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects):
         raw_likelihood = likelihood
         likelihood = clamp(likelihood, L["range"])
         data_weight = I["dataWeight"].get(a.get("data_classification"), I["dataWeight"]["Internal"])
-        impact = (_js_num(a.get("business_criticality", _UNDEFINED)) * I["criticality"] + data_weight) * W["impact"]
+        business = _js_num(a.get("business_criticality", _UNDEFINED)) * I["criticality"]
+        base_impact = (business + data_weight) * W["impact"]
+        impact = base_impact
         if v.get("asset_id") in crown_jewels:
             impact += I["crownJewel"] * W["impact"]
             factors.append("crown jewel")
@@ -2481,6 +2539,20 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects):
         findings.append({"finding_id": v.get("finding_id"), "asset_id": v.get("asset_id"), "asset_name": a.get("name"),
                          "vuln_id": v.get("vuln_id"), "title": v.get("title"), "likelihood": likelihood, "impact": impact,
                          "score": score, "priority": priority, "factors": factors, "sensitivity": sensitivity, "confidence": completeness, "missing": absent})
+        if audit:
+            signal = dict(epss=signals[1], kev=signals[2]) if has_signals else dict(cvss=signals[1])
+            findings[-1]["calculation"] = dict(
+                inputs=dict(criticality=_js_num(a.get("business_criticality", _UNDEFINED)),
+                            exposed=a.get("internet_exposed") is True, easm=bool(issues and _is_string_list(issues)),
+                            exploit=v.get("exploit_public") is True, identities=len(ids), configs=len(mc),
+                            controls=len(ctl), gaps=len(gaps), intel_hits=len(hits), crown=asset_id in crown_jewels,
+                            entry=asset_id in entry_nodes, **(dict(epss=epss, kev=raw_kev) if has_signals else
+                                                            dict(cvss=_js_num(v.get("cvss_base", _UNDEFINED))))),
+                likelihood=dict(exposure=exposure, easm=easm, exploit=signals[0], **signal,
+                                identity=identity, config=config, credit=-credit, gap=gap, intel=intel if hits else 0),
+                business=business, data=data_weight, internal_default=a.get("data_classification") not in I["dataWeight"],
+                impact=dict(base=base_impact, crown=I["crownJewel"] * W["impact"] if asset_id in crown_jewels else 0,
+                            entry=I["entry"] * W["impact"] if asset_id in entry_nodes else 0))
     # 字串依 UTF-16 碼元排序，與網站一致，不受語系及輸入順序影響。
     return sorted(findings, key=lambda f: (-f["score"], str(f.get("finding_id")).encode("utf-16-be", "surrogatepass")))
 

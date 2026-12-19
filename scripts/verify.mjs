@@ -385,6 +385,8 @@ const SCENARIOS = [
     ok('管理摘要：網頁、JSON 與 Markdown 均遮罩標題和對象，技術明細保留授權資料',
       card.includes(checked.executive_summary.decision_note) && summaryPart.includes(checked.executive_summary.decision_note) &&
       checked.data_quality.decision_review.weight_trials === 12 &&
+      checked.data_quality.decision_review.score_audit.rows.length === checked.exposure_priorities.items.length &&
+      markdown.includes('可能性各項加權後相加') && markdown.includes('試算範圍不代表統計信賴區間') &&
       markdown.includes('未驗收前保留原風險') && markdown.includes('不計入口加分試算') &&
       checked.attack_path_hypotheses.items.some(p => p.period_review === '期間不全，待補證') &&
       markdown.includes('期間不全，待補證') && markdown.includes('SYN-PRIVATE') && summaryPart.includes(checked.executive_summary.text) &&
