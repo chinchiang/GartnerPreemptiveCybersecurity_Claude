@@ -345,7 +345,7 @@
   }
 
   // 同向同信任類型、每條有獨立代碼才合併不同說明。同一節點序列只計一次。
-  function indexPathEdges(links, evidence) {
+  function indexPathEdges(links, evidence, conflicts) {
     const groups = new Map();
     for (const e of links) {
       const key = JSON.stringify([e.from, e.to]);
@@ -377,6 +377,7 @@
           known.set(e.connection_id, e.via);
           return false;
         });
+        conflicts?.set(key, contradiction ? '信任類型或同代碼描述矛盾' : '平行連線識別不足');
         evidence[contradiction ? 'conflicting_pairs' : 'ambiguous_pairs']++;
       }
       edges.set(key, valid ? { from: first.from, to: first.to, trust: first.trust, via } : null);
@@ -892,6 +893,26 @@
     });
   }
 
+  // 只供本機完整報告使用。保留被排除的觀測，不能把同一段舊紀錄當成有效佐證。
+  function segmentReview(records, day, inventory, targets, conflicts) {
+    const assets = new Map(inventory.visible.map(a => [a.asset_id, a]));
+    const date = v => typeof v === 'string' && GATE.isFullDate(v) ? v : null;
+    const rows = records.map(e => {
+      const key = JSON.stringify([e.from, e.to]);
+      const reason = !recentObservation(e, day) ? '觀測無效、逾九十天或超出時序' :
+        !currentEdge(e, day) ? '期間無效或不適用' : conflicts.get(key) ||
+        (!supportedEdge(e, assets, targets) ? '清冊不支持此關係' :
+          !e.valid_from || !e.valid_until || !e.last_observed ? '待補日期' : '日期齊備');
+      const network = e.trust === 'network' || (e.from === 'internet' && e.trust === 'exposed');
+      return { from:e.from, to:e.to,
+        connection_id:typeof e.connection_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(e.connection_id) ? e.connection_id : null,
+        last_observed:date(e.last_observed), valid_from:date(e.valid_from), valid_until:date(e.valid_until),
+        reason, network:network && reason === '日期齊備' ? '有紀錄' : '待查',
+        identity:e.trust === 'identity' ? '有關聯，待核實' : '未知', permission:'待核對授權範圍' };
+    });
+    return { source:'topology.json', rows:rows.sort((a,b) => compareId(JSON.stringify(a), JSON.stringify(b))) };
+  }
+
   function decisionReview(R, data, inventory) {
     const visible = new Set(inventory.visible.map(a => a.asset_id));
     const enabled = R.params.inputs;
@@ -903,10 +924,11 @@
     if (!enabled.epss) gaps.push('epss');
     const dated = new Map();
     const evidence = { observation_gaps: 0, rejected_observations: 0, ambiguous_pairs: 0, conflicting_pairs: 0 };
-    const unseen = new Set(), current = [];
+    const unseen = new Set(), current = [], records = [], conflicts = new Map();
     let undated = 0;
     for (const e of enabled.topology ? R.rows.topology.edges : []) {
       if (!visible.has(e.to) || (e.from !== 'internet' && !visible.has(e.from))) continue;
+      records.push(e);
       if (!recentObservation(e, data.scope.analysis_date)) evidence.rejected_observations++;
       if (!currentEdge(e, data.scope.analysis_date)) continue;
       current.push(e);
@@ -919,7 +941,8 @@
       if (!complete) undated++;
       dated.set(key, complete && dated.get(key) !== false);
     }
-    if (R.edgeReview.conflict) indexPathEdges(current, evidence);
+    if (R.edgeReview.conflict) indexPathEdges(current, evidence, conflicts);
+    evidence.segments = segmentReview(records, data.scope.analysis_date, inventory, R.rows.topology.crown_jewels, conflicts);
     let supported = false;
     const path_checks = R.hypotheses.map(h => {
       const check = { missing_period: [], missing_observation: [], non_network: [] };
@@ -979,6 +1002,7 @@
     // 一條完整替代路線即可保留該入口加分，不把其他入口的證據移用到此處。
     const supportedEntries = new Set(R.hypotheses.filter((_, i) =>
       Object.values(path_checks[i]).every(gap => !gap.length)).map(h => h.entry));
+    evidence.segments.supported_entries = [...supportedEntries].sort(compareId);
     quality.rank_review = evidenceRanking(R.findings, evidence.without_entry, supportedEntries);
     const withoutEntry = new Map(evidence.without_entry.map(r => [r.finding_id, r.score]));
     const moves = new Map(quality.rank_review.map(r => [r.finding_id, r]));

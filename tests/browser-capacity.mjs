@@ -73,6 +73,7 @@ try {
       window.DEMO[method] = (...args) => {
         const start = performance.now();
         const result = run(...args);
+        if (method === "toSchema") window.testReport = result;
         times[method] = performance.now() - start;
         return result;
       };
@@ -102,9 +103,13 @@ try {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
   assert.ok(bytes.length < 16 * 1024 * 1024);
-  assert.equal(sha256, 'f72469e603ed8027c1e0bcd43d51852672a89d340530d6bc38a12098e9727dbe');
+  assert.equal(bytes.length, 13941987);
+  assert.equal(sha256, '5804d5d70c1a58ec2a381564cb80a17a7b2a1384b9ec1179f6724eaaf3b59b2d');
   const legacy = JSON.parse(bytes);
   const review = legacy.data_quality.decision_review;
+  assert.equal(review.evidence.segments.rows.length, 1999);
+  delete review.evidence.segments;
+  assert.equal(createHash('sha256').update(JSON.stringify(legacy, null, 2)).digest('hex'), 'f72469e603ed8027c1e0bcd43d51852672a89d340530d6bc38a12098e9727dbe');
   assert.equal(review.score_audit.rows.length, 4000);
   delete review.score_audit;
   assert.equal(createHash('sha256').update(JSON.stringify(legacy, null, 2)).digest('hex'),
@@ -136,6 +141,31 @@ try {
   assert.ok(await previous.isDisabled());
   assert.ok((await rows.first().textContent()).includes('· ' + items[0].finding_id));
   // 切到其他頁後，舊工作不能把分析結果寫回新的頁面。
+  // 在實際下載流程測量 UTF-8 位元組，含多位元組字元，超限不得截斷或下載。
+  for (const delta of [-1, 0, 1]) {
+    const size = 16 * 1024 * 1024 + delta;
+    await page.evaluate(limit => {
+      const report = window.testReport;
+      report.padding = '臺';
+      report.padding += ' '.repeat(limit - new Blob([JSON.stringify(report, null, 2)]).size);
+    }, size);
+    if (delta <= 0) {
+      const [downloaded] = await Promise.all([page.waitForEvent('download'), page.click('#dl-json')]);
+      const raw = await readFile(await downloaded.path());
+      assert.equal(raw.length, size);
+      assert.equal(JSON.parse(raw).exposure_priorities.items.length, 4000);
+    } else {
+      const links = await page.evaluate(() => {
+        let created = 0;
+        const original = URL.createObjectURL;
+        URL.createObjectURL = blob => { created++; return original.call(URL, blob); };
+        try { document.querySelector('#dl-json').click(); } finally { URL.createObjectURL = original; }
+        return created;
+      });
+      assert.equal(links, 0);
+      assert.match(await page.textContent('#toast'), /超過 16 MiB/);
+    }
+  }
   await page.evaluate(() => {
     document.querySelector('#reset').click();
     location.hash = '#/skills';

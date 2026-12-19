@@ -284,3 +284,20 @@ test('單項權重只記錄跨級，保留原始優先級與授權守門', () =>
   delete data.scope;
   assert.equal(demo.toSchema(demo.analyze(data), data).data_quality.decision_review, undefined);
 });
+
+test('逐段來源僅在本機可見範圍，停用拓樸及兩種分享版均不附上', () => {
+  const data = sample();
+  const marker = 'PrivateLink901';
+  data.topology.edges[0].connection_id = marker;
+  data.topology.edges.push({from:'internet', to:'OUTSIDE', connection_id:'FilteredLink', trust:'network', via:'外部'});
+  for (const params of [{}, {inventoryCompleteness:0}, {inputs:{topology:false}}]) {
+    const result = demo.analyze(data, params);
+    result.report = demo.toSchema(result, data);
+    const segments = result.report.data_quality.decision_review.evidence.segments;
+    assert.ok(!JSON.stringify(segments).includes('FilteredLink'));
+    if (Object.keys(params).length) assert.deepEqual(segments.rows, []);
+    else assert.ok(segments.rows.some(row => row.connection_id === marker));
+    for (const technical of [true,false])
+      assert.doesNotMatch(JSON.stringify(demo.shareReport(result, technical)), /segments|PrivateLink901|FilteredLink|last_observed/);
+  }
+});

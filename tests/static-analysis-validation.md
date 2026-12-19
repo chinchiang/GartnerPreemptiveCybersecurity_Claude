@@ -1,5 +1,30 @@
 # 純靜態分析驗收紀錄
 
+## 第七階段第二批 P6-06 至 P6-09
+
+### 發布基準
+
+[PR #377](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/377) 合併提交 `57ff0ef887cfdbf76b4692a4d87b7719be21656e`。[推送](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50427781744)及 [PR](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50427802337) 各 14 項通過。兩輪均核對三引擎下載的位元組數與 SHA-256。截圖產物無法在本機下載，依兩輪 CI 正式視覺驗證結果及檢查註記逐張核對 13 張摘要。[Pages](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50428126191) 首次回讀通過，含 40 檔、9 個壓縮檔及來源證明與軟體物料清單簽證。產物 `release-evidence-50428126191-1` 三檔均回讀相符。這次保存不涵蓋站外復原。
+
+### 路徑證據與排序
+
+執行 `node tests/path-review.mjs`。前兩組逐案結果相較 57ff0ef 均未改變。舊組觀察是否列為假設，追加組觀察網路證據能否支持假設。兩種判準分開統計。
+
+| 案例 | 正確列入 | 正確未列入 | 誤判 | 漏判 | 暫不判定 | 無真值 |
+|---|---:|---:|---:|---:|---:|---:|
+| 原始 12 例 | 4 | 4 | 1 | 1 | 0 | 2 |
+| 追加 52 例 | 15 | 14 | 0 | 0 | 11 | 12 |
+
+原始誤判來自已失效但未更新的清冊，漏判來自無代碼的合法平行連線。兩者在現有輸入下均有真值不同但紀錄相同的對照，仍須補查。預設 9 條假設全數待補證，保留原始級別。另加 15 組規則測試，涵蓋 90 與 91 天、未來日期、當日截止與過期、期間或觀測缺漏、同代碼矛盾、無代碼平行關係、身分關聯、移除一段證據及同入口替代條件。新增案例不計入真值統計。
+
+79 組均核對 JavaScript 與 Python 的逐段紀錄、可保留試算加分的入口及順位變化。投影不附逐段表。突變測試分別將 90 天改為不含端點、移用其他入口的證據、以日期取代網路條件，三項皆被偵測。
+
+### 容量與回歸
+
+執行 `node tests/browser-capacity.mjs`。1,000 項資產與 4,000 筆發現新增 1,999 筆來源紀錄。完整 JSON 為 13,941,987 位元組，SHA-256 為 `5804d5d70c1a58ec2a381564cb80a17a7b2a1384b9ec1179f6724eaaf3b59b2d`。移除 `data_quality.decision_review.evidence.segments` 可復原第一批摘要。原版報告讀取測試保留。瀏覽器以合成填充欄位控制檔案大小，Python 以合法 JSON 尾端空白控制。兩端均接受 16,777,215、16,777,216 位元組並拒絕 16,777,217 位元組。此為跨期相容性限制，未限制分析時的記憶體用量。
+
+本機 Node.js 22、24 各通過 779 項，另各略過 7 項 Windows 專屬測試。Python 3.11、3.12 各通過 260 項。靜態 46 項、Chromium 124 項、離線子目錄、5 組容量、六平臺 SDK 模擬回覆與 18 個離線情境通過。SDK 首輪預期缺少明細，補上與原始合成清冊逐欄對照後重跑通過。初次對照既存截圖有兩張各差 2 個像素，同環境重建 57ff0ef 後 13 張均相同。本機管理政策阻擋 file://，指定瀏覽器下載回傳 HTTP 403。第二批尚待遠端 Windows、三引擎、離線開啟與正式視覺基準驗證。
+
 ## 第七階段第一批 P6-01 至 P6-05
 
 ### 分級標記與跨引擎驗收
