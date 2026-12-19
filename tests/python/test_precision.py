@@ -12,13 +12,15 @@ from test_risk_calibration import grade, records
 from test_score_audit import aw, sample, FIXTURES, MODES, PROGRAM, ROOT
 
 
-def inputs():
+def inputs(filename="precision-reference.csv"):
     rows, reference, intel, levels = [], {}, [], {}
-    path = FIXTURES / "precision-reference.csv"
+    path = FIXTURES / filename
     with path.open(encoding="utf-8", newline="") as stream:
         for profile in csv.DictReader(stream):
             for signal, level in zip(records("signals"), profile["priorities"], strict=True):
                 key = profile["group"] + signal["case"]
+                if key in reference or level not in "1234":
+                    raise ValueError("案例重複或分級錯誤")
                 dimensions = [int(profile[k]) for k in ("outage", "safety", "recovery")]
                 levels[key] = dimensions
                 reference[key] = (int(level), (int(level), -dimensions[1], -dimensions[0], -dimensions[2]))
@@ -67,14 +69,14 @@ def ratings(rows):
         raise ValueError("順位須完整且不重複")
     return result
 
-def measure(scores, reference):
+def measure(scores, reference, *, order=None, mode="balanced"):
     matrix = [[0]*4 for _ in range(4)]
     for key, s in scores.items():
-        matrix[reference[key][0]-1][int(grade(s, "balanced")[1])-1] += 1
+        matrix[reference[key][0]-1][int(grade(s, mode)[1])-1] += 1
     hit, missed = matrix[0][0], sum(matrix[0][1:])
     extra = sum(row[0] for row in matrix[1:])
     top = sorted(reference, key=lambda k: (reference[k][1], k))[:10]
-    predicted = sorted(scores, key=lambda k: (-scores[k], k))[:10]
+    predicted = (order if order is not None else sorted(scores, key=lambda k: (-scores[k], k)))[:10]
     return dict(matrix=matrix, recall=hit/(hit+missed) if hit+missed else None, precision=hit/(hit+extra) if hit+extra else None,
                 severe=sum(matrix[0][2:]), cost=5*missed+extra, top=len(set(top) & set(predicted)))
 
