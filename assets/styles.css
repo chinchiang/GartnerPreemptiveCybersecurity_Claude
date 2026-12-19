@@ -519,3 +519,16 @@ main .case-title { margin-top:0; border:0; padding-top:0; font-size:1.15rem; }
   .layout { display: block; } main { max-width: none; padding: 0; } body { background: #fff; }
   .card, .hero, .metric-card, .zone-tile { box-shadow: none; break-inside: avoid; }
 }
+
+#decision-toggle {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  vertical-align: baseline;
+}
+#decision-toggle:hover, #decision-toggle:focus-visible { text-decoration: underline; }
+#decision-lines { margin-top: .75rem; border-top: 1px solid var(--line); }
+#decision-lines p { margin: .55rem 0; }
