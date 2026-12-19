@@ -526,6 +526,32 @@
       (a.extra_twd[i]==null?'待補':a.extra_twd[i]+' 元')+' · '+reason[a.outcomes[i]]));
   }
 
+  function budgetNotes(review) {
+    if (!review) return [];
+    const {marginal,scheduled,reported,alternative} = review;
+    const id = key=>/^[A-Za-z0-9_-]+$/.test(key) ? key : '請核對試算 JSON';
+    const lines = [
+      '總預算內逐項試算，依排程假定根本修正成功。僅最後一筆高優先發現解除時，才計入一筆資產效益。',
+      ...marginal.map(m=>id(m.finding_id)+' · '+m.cost_twd+' 元 · 預估減少一筆 '+m.priority+
+        (m.remaining_on_asset ? '，同資產仍有 '+m.remaining_on_asset+' 筆高優先發現。' : '，該資產不再有 P1 或 P2。')),
+      '方案內僅依人工回報試算，剩餘 P1 '+reported.p1+' 筆、P2 '+reported.p2+' 筆。部分改善 '+
+        marginal.filter(m=>m.partial).length+' 項不扣分。尚未查驗證據，不得與預估效益相加。'
+    ];
+    if (scheduled.stress==='limit') lines.push('總預算內超過 64 項，未試算單項驗收失敗。');
+    const w = scheduled.worst;
+    if (w) lines.push('總預算內優先複核 '+id(w.finding_id)+'。若驗收失敗，含相依措施共 '+w.lost_fixes+
+      ' 項無法認列，剩餘 P1 增加 '+w.extra_p1+' 筆，少解除 '+w.lost_assets+' 筆高優先資產。未假定可收回費用。');
+    if (alternative.status==='limit') lines.push('可選根本修正超過 16 項，沿用排程，未窮舉替代方案。');
+    else if (alternative.included.length) {
+      lines.push('總預算替代方案同時遵守已填的人力上限，依序優先減少 P1、高優先資產、P2，再比較總成本及工時。只比較所選措施，未自動改排。');
+      lines.push('替代納入 '+alternative.included.map(id).join('、')+'。預估支出 '+alternative.cost_twd+
+        ' 元，其中人力 '+alternative.labor_twd+' 元。剩餘 P1 '+alternative.p1+' 筆、P2 '+alternative.p2+
+        ' 筆，減少高優先資產 '+alternative.fewer_assets+' 筆。剩餘最高分 '+(alternative.highest??'無剩餘發現')+
+        '，原排程為 '+(scheduled.highest??'無剩餘發現')+'。');
+    } else lines.push('目前預算與前置條件下，無可納入的根本修正。');
+    return lines;
+  }
+
   function effectNotes(allocation) {
     if (!allocation?.effects) return [];
     const {planned,reported,scheduled,alternative,delta} = allocation.effects;
@@ -567,7 +593,7 @@
       <h4>方案效益與驗收風險</h4>
       <h4>適用性與總預算複核</h4>
       <p>${esc(window.DEMO.assessmentLine(c.assessment))}</p>
-      <ul>${assessmentNotes(c.assessment,c.order).map(line=>`<li>${esc(line)}</li>`).join('')}</ul>
+      <ul>${[...assessmentNotes(c.assessment,c.order),...budgetNotes(c.budget_review)].map(line=>`<li>${esc(line)}</li>`).join('')}</ul>
       <h4>人力預算情境</h4>
       <ul>${effectNotes(c).map(line=>`<li>${esc(line)}</li>`).join('')}</ul>
       <h4>整併後的改善作業</h4>
@@ -957,9 +983,12 @@
         row.finding_id + ' · ' + states[row.state] + (row.blocked ? ' · 前置受阻' : '') +
         ' · 前置 ' + (row.after.join('、') || '無'));
       const proposals = trace.proposals.map(row => row.path_id + ' · 驗證提案 ' + row.validation_id + '，尚未執行');
+      const budget = window.DEMO.budgetReview(R.findings,trace.reviews,trace.allocation?.assessment,
+        trace.allocation?.hourly_twd,R.report.executive_summary.decision.budget);
       const crosswalk = [...window.DEMO.briefLinks(review.briefing),
         ...review.follow_up.map((f,i)=>'改善建議 '+(i+1)+'　建議 '+f.review_days+' 天內複核，'+f.checkpoint),
-        ...assessmentNotes(trace.allocation?.assessment,trace.reviews),...effectNotes(trace.allocation),...links,...proposals,...checks].map(line => '- ' + line).join('\n');
+        ...assessmentNotes(trace.allocation?.assessment,trace.reviews),...budgetNotes(budget),
+        ...effectNotes(trace.allocation),...links,...proposals,...checks].map(line => '- ' + line).join('\n');
       return `# 先制型曝險分析報告（合成示範）\n\n## 管理摘要\n\n${R.summary.header}\n\n${R.report.executive_summary.decision.lines.join('\n\n')}\n\n${review.briefing.lines.join('\n\n')}\n\n${R.report.executive_summary.decision_note}\n\n${window.DEMO.decisionBrief(review)}。詳見曝險優先序與路徑段次。\n\n模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${R.rows.assets.length} 筆，本次納入 ${R.rows.assets.length - R.hidden.length} 筆。\n\n${R.summary.text}\n\n## 技術追溯\n\n依同一資產關聯，不能據此推定因果。措施及驗收依發現編號核對。\n\n${crosswalk || '無可對照項目'}\n\n## 曝險優先序\n\n| 優先序 | 資產 | 發現 | 分數 | 資料齊備程度 | 依據 |\n|---|---|---|---|---|---|\n${R.findings.map((f, i) => `| ${f.priority} | ${f.asset.name} | ${f.finding_id} · ${f.title} (${f.vuln_id}) | ${f.score} | ${f.confidence} | ${[...f.factors, rankNote(ranks.get(f.finding_id)), calibrationNote(calibration[i]), auditNote(review.score_audit, i), precisionNote(review,i), ...(trial.has(f.finding_id) ? ['不計入口加分試算 ' + trial.get(f.finding_id).score + ' ' + trial.get(f.finding_id).priority] : []), ...R.report.exposure_priorities.items[i].weight_changes.map(changeLabel)].join('；')} |`).join('\n')}\n\n## 攻擊路徑假設（status: hypothesis，未驗證）\n\n${pathScopeNotes(review.path_assurance).join('\n\n')}\n\n${R.hypotheses.map((h, i) => `${h.id}. ${R.report.attack_path_hypotheses.items[i].period_review} · ${evidence.path_basis[i]} · ${pathNote(path_checks[i])} · ${evidenceNote(review.path_assurance.support,i) + stepNote(review.path_assurance.routes[i])} · ${segmentNote(h)} · internet → ${h.nodes.map(assetName(R)).join(' → ')}（可行性 ${h.feasibility}/10）`).join('\n')}\n\n## 改善建議\n\n${R.recs.map((r, i) => `- ${r.finding_id} [${r.priority}] ${r.asset}：${r.action}（負責：${r.owner}；核准：${r.approval}）。建議 ${follow_up[i].review_days} 天內複核，${follow_up[i].checkpoint}。${r.plan.dependency}。驗收方式為${r.verify}。${r.plan.residual}。`).join('\n')}\n\n## 安全驗證計畫（提案）\n\n${R.validation.map(v => `- ${v.id} ${v.hypothesis}：${v.method}；${v.requires}`).join('\n')}\n\n## 人工審查點\n\n${R.reviewPoints.map(p => `- ${p.stage}（${p.who}）：${p.what}`).join('\n')}\n\n## 追蹤指標\n\n${R.metrics.map(m => `- ${m.name}：${m.value}（示範目標 ${m.target}，${m.status}）`).join('\n')}\n\n> 所有資料為合成；評分規則為本專案示範用簡化規則，非 Gartner 公式；語言模型或引擎皆未驗證實際曝險。`;
     }
     const setParamsFromUI = () => {

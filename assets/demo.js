@@ -729,7 +729,7 @@
   }
 
   // 只在已知成本、小型清單中窮舉。依拓樸順序決定是否選入，保證前置條件完整。
-  function budgetAlternative(order, eligible, findings, rate, budget) {
+  function budgetAlternative(order, eligible, findings, rate, budget, total = null) {
     const rows = order.filter(r => eligible.has(r.id));
     const limited = rows.length > 16;
     const items = new Map(findings.map(f => [f.finding_id, f]));
@@ -738,6 +738,12 @@
       left.set(f.asset_id, (left.get(f.asset_id) || 0) + 1);
     let best = null;
     const selected = new Set();
+    function nextCost(row,cost,hours) {
+      const next = cost + row.hours*rate + (total ? row.extra : 0);
+      if ((budget!=null && (hours+row.hours)*rate>budget) || (total && next>total.cap_twd) ||
+          !row.after.every(id=>selected.has(id))) return null;
+      return next;
+    }
     function visit(i, cost, p1, assets, hours) {
       if (i === rows.length) {
         // 字典序先看 P1，再看高優先資產、剩餘 P2、成本與工時。同分保留先排入者。
@@ -748,8 +754,8 @@
         return;
       }
       const r = rows[i], f = items.get(r.id);
-      const next = cost + r.hours * rate;
-      if (next <= budget && r.after.every(id => selected.has(id))) {
+      const next = nextCost(r,cost,hours);
+      if (next!=null) {
         const n = left.get(f.asset_id);
         left.set(f.asset_id, n - 1);
         selected.add(r.id);
@@ -763,8 +769,8 @@
       // 大型清單只走一次，跳過超支或前置未納入者。
       let cost = 0, hours = 0, p1 = 0, assets = 0;
       for (const row of rows) {
-        const next = cost + row.hours * rate;
-        if (next > budget || !row.after.every(id => selected.has(id))) continue;
+        const next = nextCost(row,cost,hours);
+        if (next==null) continue;
         const f = items.get(row.id);
         selected.add(row.id);
         cost = next;
@@ -786,7 +792,7 @@
 
   // 相依關係由使用者指定。清單順序只決定同時可執行時的先後，不能替代核准。
   // 同一份清冊逐項移除假定成功的根本修正。費用是人力估算，不能換算損失。
-  function evaluateEffects(findings, order, eligible, completed, cost, funded, alternative) {
+  function effectScenarios(findings, order) {
     const high = findings.filter(f => ['P1','P2'].includes(f.priority));
     const before = new Set(high.map(f => f.asset_id)).size;
     function snapshot(ids, expense) {
@@ -816,6 +822,11 @@
       }
       return {...baseline,stress:worst?'tested':'empty',worst};
     }
+    return {snapshot,scenario};
+  }
+
+  function evaluateEffects(findings, order, eligible, completed, cost, funded, alternative) {
+    const {snapshot,scenario} = effectScenarios(findings,order);
     const scheduled = funded && scenario(new Set(funded.included.filter(id=>eligible.has(id))),funded.cost_twd);
     const option = alternative && scenario(new Set(alternative.included),alternative.cost_twd);
     return {verified:false,planned:scenario(eligible,cost),reported:snapshot(completed,null),
@@ -868,6 +879,38 @@
       estimate:cap==null ? null : {included:included.size, labor_twd:labor, spent_twd:spent,
         balance_twd:cap-spent, p1, p2:left.length-p1, fewer_assets:fewer,
         per_asset_twd:fewer ? Math.ceil(spent/fewer) : null}};
+  }
+
+  // 依已核對的總預算輸入重建。前置因預算未入選時，替代方案仍可連同前置一起改排。
+  function budgetReview(findings, order, assessment, rate, budget) {
+    if (!assessment?.estimate) return null;
+    const high = new Map(), left = new Map();
+    for (const f of findings) if (['P1','P2'].includes(f.priority)) {
+      high.set(f.finding_id,f);
+      left.set(f.asset_id,(left.get(f.asset_id) || 0)+1);
+    }
+    const eligible = new Set(), included = new Set(), reported = new Set(), marginal = [];
+    const rows = order.map((r,i)=>({...r,id:r.id ?? r.finding_id,extra:assessment.extra_twd[i]}));
+    for (const [i,r] of rows.entries()) {
+      const status = assessment.outcomes[i];
+      if (['included','dependency','labor_limit','total_limit'].includes(status) &&
+          rate!=null && r.hours!=null && r.extra!=null && r.after.every(id=>eligible.has(id)))
+        eligible.add(r.id);
+      if (status!=='included') continue;
+      included.add(r.id);
+      if (r.state==='reviewed' && r.after.every(id=>reported.has(id))) reported.add(r.id);
+      const f = high.get(r.id);
+      const remaining = left.get(f.asset_id)-1;
+      left.set(f.asset_id,remaining);
+      marginal.push({finding_id:r.id,priority:f.priority,cost_twd:r.hours*rate+r.extra,
+        remaining_on_asset:remaining,partial:r.state==='partial'});
+    }
+    const {snapshot,scenario} = effectScenarios(findings,rows);
+    const scheduled = scenario(included,assessment.estimate.spent_twd);
+    const option = budgetAlternative(rows,eligible,findings,rate,budget,assessment);
+    const alternative = snapshot(new Set(option.included),option.cost_twd);
+    return {verified:false,marginal,scheduled,reported:snapshot(reported,null),
+      alternative:{...alternative,status:option.status,included:option.included,labor_twd:option.hours*(rate??0)}};
   }
 
   function assessmentLine(a) {
@@ -970,7 +1013,9 @@
     const assessment = detailed && assessPlan(result.findings,recommendations,order,
       new Map(choices.map(c=>[c.id,c])),options);
     if (assessment===null) return {error:'合計超出可精確計算範圍。'};
-    return { ...simulation, order, groups, planned, benefits, effects, alternative, ...(assessment && {assessment}), budget_scenario: budgetScenario,
+    return { ...simulation, order, groups, planned, benefits, effects, alternative,
+      ...(assessment && {assessment,budget_review:budgetReview(result.findings,order,assessment,options.rate,options.budget)}),
+      budget_scenario: budgetScenario,
       resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
         known_cost_twd: knownCost, minimum_shortfall_twd: shortfall,
         balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
@@ -1858,7 +1903,7 @@
     return [...risks];
   }
 
-  const api = { impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
