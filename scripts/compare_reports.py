@@ -214,17 +214,81 @@ def follow_up(previous, current, ledger, hashes):
     return result
 
 
+def device_review(reports, hashes, devices):
+    """以各期報告摘要綁定人工核對的設備代號。只回傳彙總，不列識別碼。"""
+    if len(reports) not in (2, 3) or len(hashes) != len(reports):
+        raise ValueError
+    snapshots = [snapshot(report) for report in reports]
+    if len({row[0] for row in snapshots}) != 1 or any(
+            a[1] >= b[1] for a, b in zip(snapshots, snapshots[1:])):
+        raise ValueError
+    result = {"需人工核對": True, "相同代碼換機": None, "同設備重編": None,
+              "再度出現的設備弱點組合": None, "已查驗修復": False}
+    if devices is None:
+        return dict(result, 提醒="缺少穩定設備識別依據。代碼相同仍可能換機，請人工核對。")
+    if not isinstance(devices, dict) or set(devices) != set(hashes):
+        raise ValueError
+    inventories, pairs = [], []
+    for report, digest, (_, _, _, findings) in zip(reports, hashes, snapshots):
+        if inventory_limit(report, report):
+            return dict(result, 提醒="缺少完整清冊，請人工核對。")
+        ids = report["data_quality"]["decision_review"]["inventory_ids"]
+        mapping = devices[digest]
+        if not isinstance(mapping, dict) or set(mapping) != set(ids):
+            raise ValueError
+        if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", required(v)) for v in mapping.values()):
+            raise ValueError
+        if len(set(mapping.values())) != len(mapping) or set(mapping.values()).intersection(ids):
+            raise ValueError
+        inventories.append(mapping)
+        pairs.append({(mapping[r[0]], r[1]) for r in findings.values()})
+    old, new = inventories[-2:]
+    result["相同代碼換機"] = sum(old[k] != new[k] for k in old.keys() & new.keys())
+    prior = set(old.values())
+    result["同設備重編"] = sum(old.get(k) != v and v in prior for k, v in new.items())
+    if any(set(m.values()) != set(old.values()) for m in inventories):
+        return dict(result, 提醒="設備成員變動，請人工核對換機、除役與新增設備。")
+    if any(row[2] != snapshots[0][2] for row in snapshots[1:]):
+        return dict(result, 提醒="資料涵蓋或評分基準不同，請人工核對。")
+    if len(pairs) == 3:
+        result["再度出現的設備弱點組合"] = len((pairs[0] - pairs[1]) & pairs[2])
+    result["需人工核對"] = any(m != old for m in inventories)
+    result["提醒"] = ("設備代碼對應改變，僅依提供的設備對照統計，請人工複核。" if result["需人工核對"]
+                    else "依提供的設備對照統計。再度出現須有三期紀錄，仍須查核原始證據。")
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path, help="前期完整報告")
     parser.add_argument("current", type=Path, help="本期完整報告")
     parser.add_argument("--reviews", type=Path, help="綁定兩份報告 SHA-256 的人工驗收紀錄")
+    parser.add_argument("--devices", type=Path, help="各期報告摘要對應的穩定設備代號表")
+    parser.add_argument("--history", type=Path, help="比前期更早的完整報告，用於核對再度出現")
     args = parser.parse_args()
     try:
         previous, first = read_document(args.previous)
         current, second = read_document(args.current)
         result = (follow_up(previous, current, load(args.reviews), (first, second))
                   if args.reviews else compare(previous, current))
+        reports, hashes = [previous, current], [first, second]
+        if args.history:
+            earlier, digest = read_document(args.history)
+            reports.insert(0, earlier)
+            hashes.insert(0, digest)
+        check = device_review(reports, hashes, load(args.devices) if args.devices else None)
+        result["設備識別複核"] = check
+        if check["需人工核對"]:
+            result["提醒"] = "各期配對僅按清冊代碼。請人工核對設備，不得認列修復。"
+            if args.devices:
+                result.pop("持續項目變化", None)
+                result.pop("路徑假設", None)
+                result["限制"] = "設備無法依清冊代碼直接配對，暫停比較優先級、分數與路徑。"
+            if args.reviews:
+                result["驗收追蹤"].update({
+                    "可統計未見項目": False, "回報通過且本期未見": None,
+                    "未通過或未回報且本期未見": None, "回報通過但仍有相同資產與弱點": None,
+                    "提醒": check["提醒"]})
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError):
         sys.exit("無法比較。請核對完整報告、日期、組織、授權範圍、跨期識別碼及驗收紀錄的摘要與格式。")

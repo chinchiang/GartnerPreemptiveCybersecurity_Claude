@@ -483,15 +483,20 @@
       : `共 ${c.total_paths} 條路徑假設，${c.paths.length} 條經過所選資產，其中 ${c.paths.filter(p => p.before !== p.estimated).length} 條可行性改變。`;
     return `<p class="callout warn"><strong>僅供試算，尚未驗證。</strong>${esc(c.assumptions)}未知節點依示範規則取 ${c.unknown_node_likelihood} 分。${c.data_quality.limited ? '本次資料有限，請一併核對資料缺漏。' : ''}</p>
       <div class="table-wrap" tabindex="0" role="region" aria-label="整體曝險試算"><table><thead><tr><th>整體</th><th>發現數</th><th>P1 / P2</th><th>最高曝險</th></tr></thead>
-        <tbody><tr><th scope="row">原始清冊</th>${summary(c.before)}</tr><tr><th scope="row">依人工回報試算</th>${summary(reported.snapshot)}</tr><tr><th scope="row">根本修正全數成功</th>${summary(c.estimated)}</tr></tbody></table></div>
+        <tbody><tr><th scope="row">原始清冊</th>${summary(c.before)}</tr><tr><th scope="row">依人工回報試算</th>${summary(reported.snapshot)}</tr><tr><th scope="row">符合前置條件的根本修正成功（未限預算）</th>${summary(c.planned.snapshot)}</tr><tr><th scope="row">根本修正全數成功</th>${summary(c.estimated)}</tr></tbody></table></div>
       <p>回報已改善 ${reported.completed} 項、部分改善 ${reported.partial} 項、待驗證 ${reported.pending} 項。系統未查驗證據，部分改善與待驗證均保留原分數。</p>
+      <h4>整併後的改善作業</h4>
+      <p>所選 ${c.actions.length} 筆發現共 ${c.groups.length} 組。工時逐筆加總，驗收分開核對。因前置僅暫時緩解而暫緩的根本修正為 ${c.planned.blocked.map(esc).join('、') || '無'}。</p>
+      <ol>${c.groups.map(g => `<li><strong>${esc(g.asset_id)} · ${esc(g.action)}</strong>（${esc(g.kind)}）<br>
+        負責角色 ${esc(g.owner)}，核准 ${esc(g.approval)}，${amount(g.hours, ' 小時')}。建議 ${g.review_days} 天內複核。<br>
+        ${g.members.map(m => esc(m.finding_id) + ' ' + esc(m.priority)).join('、')}<br>
+        前置條件為${esc(g.prerequisite)}。驗收依據為${esc(g.verify)}。</li>`).join('')}</ol>
       <h4>建議執行順序與前置條件</h4>
       <ol>${c.order.map(row => `<li><strong>${esc(row.id)}</strong> · ${amount(row.hours, ' 小時')} · 前置項目 ${row.after.map(esc).join('、') || '未指定'}<br>${esc(row.prerequisite)}</li>`).join('')}</ol>
       <h4>人力成本與預估效益</h4>
-      <p>總工時 ${amount(cost.hours, ' 小時')}，人力成本 ${amount(cost.cost_twd, ' 元')}，${balance}。若根本修正均成功，預估減少 P1 共 ${cost.estimated_removed.P1} 項、P2 共 ${cost.estimated_removed.P2} 項。每減少一項平均工時 ${cost.estimated_removed.P1 + cost.estimated_removed.P2 ? amount(cost.hours_per_removal, ' 小時') : '不適用'}。</p>
+      <p>總工時 ${amount(cost.hours, ' 小時')}，人力成本 ${amount(cost.cost_twd, ' 元')}，${balance}。若符合前置條件的根本修正均成功（未限預算），預估減少 P1 共 ${cost.estimated_removed.P1} 項、P2 共 ${cost.estimated_removed.P2} 項。每減少一項平均工時 ${cost.estimated_removed.P1 + cost.estimated_removed.P2 ? amount(cost.hours_per_removal, ' 小時') : '不適用'}。</p>
       ${c.budget_scenario ? `<p>依原排程及預算可納入 ${c.budget_scenario.included.length} 項，成本 ${amount(c.budget_scenario.cost_twd, ' 元')}。預估剩餘 P1 共 ${c.budget_scenario.estimated.priorities.P1} 項、P2 共 ${c.budget_scenario.estimated.priorities.P2} 項。暫緩項目：${c.budget_scenario.deferred.map(esc).join('、') || '無'}。<br>${esc(c.budget_scenario.assumptions)}</p>` : '<p>請補齊工時、時薪及預算後再評估可執行範圍。</p>'}
-      <p>預算配置建議　${!c.alternative ? '請先補齊成本與預算' : c.alternative.status === 'limit' ?
-        '可選根本修正超過 16 項，未計算最佳組合' : `優先減少 P1，再減少仍有高優先發現的資產數，再比較 P2、成本與工時。建議依序納入 ${c.alternative.included.map(esc).join('、') || '無'}，預估減少 P1 共 ${c.alternative.p1} 項、P2 共 ${c.alternative.p2} 項、高優先資產 ${c.alternative.fewer_assets} 筆，成本 ${amount(c.alternative.cost_twd, ' 元')}。僅為全案試算，仍須核准。`}</p>
+      <p>預算配置建議　${!c.alternative ? '請先補齊成本與預算' : `${esc(c.alternative.method)}（${c.alternative.candidates} 項）。${c.alternative.status === 'limit' ? '超過 16 項，以下僅為可行範例。' : '優先減少 P1，再減少仍有高優先發現的資產數，再比較 P2、成本與工時。'}建議依序納入 ${c.alternative.included.map(esc).join('、') || '無'}，預估減少 P1 共 ${c.alternative.p1} 項、P2 共 ${c.alternative.p2} 項、高優先資產 ${c.alternative.fewer_assets} 筆，成本 ${amount(c.alternative.cost_twd, ' 元')}。僅為全案試算，仍須核准。`}</p>
       <h4>所選資產的最高曝險</h4>
       <div class="table-wrap" tabindex="0" role="region" aria-label="所選資產的最高曝險"><table><thead><tr><th>資產</th><th>現況</th><th>預估剩餘</th></tr></thead><tbody>
         ${c.assets.map(a => `<tr><td>${esc(a.asset_id)}</td><td>${score(a.before)}</td><td>${score(a.estimated)}</td></tr>`).join('')}
@@ -507,7 +512,7 @@
             (b.cost_per_asset_twd == null ? '' : '，每減少一筆平均人力成本 ' + amount(b.cost_per_asset_twd, ' 元')) : '請補工時、時薪與預算'}</li>`).join('')}</ul>
       </details>
       <h4>驗收與後續追蹤</h4>
-      <ul>${c.actions.map(a => `<li><strong>${esc(a.finding_id)} · ${a.assumed_removed ? '假設根本修正成功' : '暫時緩解，保留原分數'}</strong>
+      <ul>${c.actions.map(a => `<li><strong>${esc(a.finding_id)} · ${c.planned.blocked.includes(a.finding_id) ? '前置未完成，排程保留原分數' : a.assumed_removed ? '假設根本修正成功' : '暫時緩解，保留原分數'}</strong>
         <br>${esc(a.owner)} · ${esc(a.approval)}<br>${esc(a.verify)}。擬採措施生效後，${esc(a.follow_up)}。</li>`).join('')}</ul>
       <details><summary>依回報剩餘 ${reported.residual.length} 筆發現</summary>
         <ul>${reported.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)}</li>`).join('')}</ul></details>

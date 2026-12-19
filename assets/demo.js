@@ -686,10 +686,32 @@
     };
   }
 
+  const reviewDays = r => r.priority === 'P1' ? 1 : 7;
+
+  // 相同變更作業整併說明，工時、相依和驗收逐筆保留。
+  function groupActions(order, recommendations, eligible) {
+    const groups = new Map();
+    for (const row of order) {
+      const r = recommendations.get(row.id);
+      const {asset_id, action, owner, approval, verify, plan} = r;
+      const key = JSON.stringify([asset_id, action, owner, approval, verify, plan]);
+      if (!groups.has(key)) groups.set(key, {
+        asset_id, action, owner, approval, verify, kind:plan.kind, prerequisite:plan.dependency,
+        review_days:reviewDays(r), hours:0, members:[]
+      });
+      const group = groups.get(key);
+      group.hours = group.hours == null || row.hours == null ? null : group.hours + row.hours;
+      group.review_days = Math.min(group.review_days, reviewDays(r));
+      group.members.push({ finding_id:row.id, priority:r.priority, after:row.after, state:row.state,
+        eligible:eligible.has(row.id), review_days:reviewDays(r) });
+    }
+    return [...groups.values()];
+  }
+
   // 只在已知成本、小型清單中窮舉。依拓樸順序決定是否選入，保證前置條件完整。
   function budgetAlternative(order, eligible, findings, rate, budget) {
     const rows = order.filter(r => eligible.has(r.id));
-    if (rows.length > 16) return { status:'limit', verified:false };
+    const limited = rows.length > 16;
     const items = new Map(findings.map(f => [f.finding_id, f]));
     const left = new Map();
     for (const f of findings) if (['P1','P2'].includes(f.priority))
@@ -717,10 +739,29 @@
       }
       visit(i + 1, cost, p1, assets, hours);
     }
-    visit(0, 0, 0, 0, 0);
+    if (limited) {
+      // 大型清單只走一次，跳過超支或前置未納入者。
+      let cost = 0, hours = 0, p1 = 0, assets = 0;
+      for (const row of rows) {
+        const next = cost + row.hours * rate;
+        if (next > budget || !row.after.every(id => selected.has(id))) continue;
+        const f = items.get(row.id);
+        selected.add(row.id);
+        cost = next;
+        hours += row.hours;
+        p1 += Number(f.priority === 'P1');
+        const n = left.get(f.asset_id) - 1;
+        left.set(f.asset_id, n);
+        assets += Number(n === 0);
+      }
+      visit(rows.length, cost, p1, assets, hours);
+    } else visit(0, 0, 0, 0, 0);
     const { value, ...plan } = best;
-    return { ...plan, status:'optimal', verified:false, p1:value[0], fewer_assets:value[1], p2:value[2],
-      deferred:order.filter(r => !plan.included.includes(r.id)).map(r => r.id) };
+    const includedIds = new Set(plan.included);
+    return { ...plan, status:limited ? 'limit' : 'optimal', candidates:rows.length,
+      method:limited ? '按排程跳過超支或缺前置項目，無法證明最佳' : '僅就所選且符合前置條件的根本修正窮舉',
+      verified:false, p1:value[0], fewer_assets:value[1], p2:value[2],
+      deferred:order.filter(r => !includedIds.has(r.id)).map(r => r.id) };
   }
 
   // 相依關係由使用者指定。清單順序只決定同時可執行時的先後，不能替代核准。
@@ -798,10 +839,16 @@
     }
     const benefits = { planned: benefit(eligible, cost), reported: benefit(completed, null),
       funded: budgetScenario ? benefit(new Set(budgetScenario.included.filter(id => eligible.has(id))), budgetScenario.cost_twd) : null };
-    const p1 = simulation.before.priorities.P1 - simulation.estimated.priorities.P1;
-    const p2 = simulation.before.priorities.P2 - simulation.estimated.priorities.P2;
+    const feasible = eligible.size ? compareRemediation(result, [...eligible]) : null;
+    const planned = { snapshot:feasible?.estimated ?? simulation.before,
+      residual:feasible?.residual ?? result.findings.map(describe),
+      blocked:order.filter(row => !eligible.has(row.id) &&
+        recommendations.get(row.id).plan.kind === '根本修正').map(row => row.id), verified:false };
+    const p1 = simulation.before.priorities.P1 - planned.snapshot.priorities.P1;
+    const p2 = simulation.before.priorities.P2 - planned.snapshot.priorities.P2;
+    const groups = groupActions(order, recommendations, eligible);
     const alternative = budgetScenario ? budgetAlternative(order, eligible, result.findings, options.rate, options.budget) : null;
-    return { ...simulation, order, benefits, alternative, budget_scenario: budgetScenario,
+    return { ...simulation, order, groups, planned, benefits, alternative, budget_scenario: budgetScenario,
       resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
         known_cost_twd: knownCost, minimum_shortfall_twd: shortfall,
         balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
@@ -1045,7 +1092,7 @@
         margin: round1(Math.min(...R.thresholds.map(t => Math.abs(f.score - t)))),
         crosses: tier(low, R.thresholds) !== tier(high, R.thresholds) };
     });
-    quality.follow_up = R.recs.map(r => ({ finding_id: r.finding_id, review_days: r.priority === 'P1' ? 1 : 7,
+    quality.follow_up = R.recs.map(r => ({ finding_id: r.finding_id, review_days: reviewDays(r),
       checkpoint: '資產負責人先核對證據與變更窗口，未驗收前保留原風險，逾期提報主管' }));
     const note = [
       !visible.size ? '無可分析資產，無法判斷風險' : !R.findings.length ? '無發現不代表零風險' : '',

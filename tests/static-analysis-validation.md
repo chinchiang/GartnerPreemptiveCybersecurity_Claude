@@ -1,5 +1,27 @@
 # 純靜態分析驗收紀錄
 
+## 第七階段第三批 P6-10 至 P6-13
+
+### 正式版對照
+
+[PR #378](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/378) 合併提交 `d2257e56672091ff3e3aadad102d4a5ae6145da2`。[推送](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50429913205)與 [PR](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50429919856) 各 14 項通過。檢查註記中兩輪三引擎均符合第二批完整報告摘要。截圖產物下載遭拒，依兩輪正式視覺驗證與註記逐張交叉核對。11 張相同，來源與部署兩張在推送時符合主基準，PR 時符合核准的配對版本。[Pages](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50430447278) 第二次回讀通過，核對 40 個檔案、9 個壓縮檔與雙重簽證。`release-evidence-50430447278-1` 三檔回讀相符。站外復原仍獨立列管。
+
+### 改善措施、效益與有限預算
+
+執行 `node --test scripts/planning.test.mjs`。依第六階段的 8 項建議與 1 至 8 小時設定，逐一檢查 0 至 36 元預算下各 256 個子集合，37 組均與窮舉結果相符。另測零預算、未知工時、同資產多項發現、責任人不同、前置循環及 17 項候選。17 項案例在 20 元預算下跳過超支項及其相依者，僅納入 N2、N3，標示無法證明最佳。
+
+以 F009 暫時緩解為 F001 的前置，兩項各 1 小時，時薪 1 元、預算 2 元。修正前資源摘要預估減少 1 項 P1，排程實際可納入的根本修正為零。修正後資源摘要減少 0 項，另保留全數成功假設。再讓 F002 相依於 F001 時，排程仍保留 14 筆發現。相同作業合併說明，逐筆保存期限、前置及驗收狀態。實際證據仍由負責人查核。
+
+### 跨期驗收
+
+執行 `python3 -m unittest discover -s tests/python -p test_compare_reports.py`。三期合成清冊依序保留、移除、重新編號加入 F001，穩定設備對照下計為 1 組再度出現。換機、設備代碼對調、重複或缺少識別、缺少對照、報告順序錯誤與摘要不符分別檢查。對外僅輸出統計，未認列已驗證修復。操作步驟見[部署指南](../docs/guides/deployment.md)。
+
+突變測試分別移除責任人分組、提前認列受阻效益、放寬預算與前置條件、誤列持續出現及反轉換機判斷，五項皆被偵測。
+
+### 本機回歸
+
+Node.js 22、24 首輪詞彙檢查指出部署指南一處用語，修正重建後各通過 783 項，另各略過 7 項 Windows 專屬測試。Python 3.11、3.12 各通過 261 項，靜態 46 項、Chromium 124 項、離線子目錄、六平臺 SDK 與 18 個離線情境、79 組路徑對照及 5 組容量測試均通過。完整報告維持 13,941,987 位元組及第二批 SHA-256，16 MiB 邊界測試通過。第三批新增欄位位於改善試算與跨期工具，原完整報告格式不變。遠端 Windows、三引擎、直接開啟本機檔案及正式視覺基準待第三批發布時驗證。
+
 ## 第七階段第二批 P6-06 至 P6-09
 
 ### 發布基準
