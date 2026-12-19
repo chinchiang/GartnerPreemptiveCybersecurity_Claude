@@ -80,9 +80,11 @@ if (process.argv[2] === '--worker') {
 function checkSelectedReports() {
   const folder = mkdtempSync(join(tmpdir(),'report-capacity-'));
   try {
-    for (const day of ['2026-10-15','2026-10-16']) {
+    for (const day of ['2026-10-15','2026-10-16','2026-10-17']) {
       const input = complete(1000);
       input.threatIntel = input.threat_intel;
+      // 只填中斷等級，另兩項未知。補證清單與新增欄位都必須計入上限。
+      if (day==='2026-10-17') for (const a of input.assets) a.outage_impact = 4;
       input.scope.analysis_date = day;
       input.scope.authorized_scope.authorization_reference = 'SYN-CAPACITY';
       const r = demo.analyze(input);
@@ -93,9 +95,16 @@ function checkSelectedReports() {
       const json = JSON.stringify(r.report,null,2);
       assert.ok(Buffer.byteLength(json) <= 16*1024*1024);
       if (day==='2026-10-16') {
-        assert.equal(Buffer.byteLength(json),16017096);
+        assert.equal(Buffer.byteLength(json),16393318);
         assert.equal(createHash('sha256').update(json).digest('hex'),
-          'ab64f8a8f24a8859c15544b9cee876434c8ee41045b5cb7128e6d3a3b485dcbf');
+          'c7eac8c3a95cd35c056b8fe51645b44ef32abecd83a4cd8d8a42a410179b9ab9');
+      }
+      if (day==='2026-10-17') {
+        assert.equal(Buffer.byteLength(json),16533265);
+        assert.equal(createHash('sha256').update(json).digest('hex'),
+          '932dcc9e7fe7f3cb41a68fc9840ee16246f369d56a38161befb332559ea245d2');
+        assert.ok(r.report.data_quality.decision_review.score_audit.rows.every(row=>row.inputs.consequences==='4--'));
+        continue;
       }
       writeFileSync(join(folder,day+'.json'),json);
     }
@@ -123,7 +132,7 @@ new['meta']['scope_reference'] = ''
 rejected()
 `,folder],{encoding:'utf8',timeout:120000});
     if (result.status!==0) throw result.error || Error(result.stderr);
-    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16017096}));
+    console.log(JSON.stringify({mode:'comparison',selected:1003,common:4000,bytes:16393318}));
   } finally {
     rmSync(folder,{recursive:true,force:true});
   }

@@ -106,9 +106,13 @@ try {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   // 完整合成輸出以發布版 Node.js 引擎獨立產生，不能只靠筆數判斷。
   assert.ok(bytes.length < 16 * 1024 * 1024);
-  assert.equal(bytes.length, 15819459);
-  assert.equal(sha256, '9fc62e6c7bee32cb92e9a70cf1f1683fcb8d2158f624504b8e385c45f601b2ca');
+  assert.equal(bytes.length, 16195681);
+  assert.equal(sha256, '8044e38a24cff00cfadcea17324fc08fa51b06396fa20bfba302b4e1b9aa2f5b');
   const legacy = JSON.parse(bytes);
+  delete legacy.meta.score_version;
+  delete legacy.data_quality.decision_review.precision;
+  assert.equal(createHash('sha256').update(JSON.stringify(legacy,null,2)).digest('hex'),
+    '9fc62e6c7bee32cb92e9a70cf1f1683fcb8d2158f624504b8e385c45f601b2ca');
   assert.equal(legacy.data_quality.decision_review.path_assurance.routes.length, 1000);
   delete legacy.data_quality.decision_review.path_assurance;
   const second = JSON.stringify(legacy, null, 2);
@@ -210,8 +214,8 @@ try {
   const [planned] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
   const full = await readFile(await planned.path());
   const selectedSha256 = createHash('sha256').update(full).digest('hex');
-  assert.equal(full.length,16017084);
-  assert.equal(selectedSha256,'980ee185eb4dd53521951394c9588ae86c42658b2209cede329960754b1a0441');
+  assert.equal(full.length,16393306);
+  assert.equal(selectedSha256,'ef44c531352a96b27e0ecff08e561d4cfd680da279c4fb327cef8fed9c0ec798');
   assert.equal(JSON.parse(full).data_quality.traceability.allocation.effects.scheduled.p2,778);
   await page.evaluate(() => {
     document.querySelector('#reset').click();

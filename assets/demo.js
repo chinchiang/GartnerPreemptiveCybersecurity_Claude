@@ -307,7 +307,7 @@
         // 保留原加總順序及完整精度，僅在本機完整報告附上數值與固定分類。
         f.calculation = {
           control_basis:controls.basis,
-          inputs: { criticality:Number(a.business_criticality), exposed, easm:Boolean(hasIssues),
+          inputs: { ...consequences(a), criticality:Number(a.business_criticality), exposed, easm:Boolean(hasIssues),
             exploit:v.exploit_public === true, ...(direct ? { epss } : { cvss:Number(v.cvss_base) }), ...(known && { kev }),
             identities:idIss.length, configs:mc.length, controls:ctl.length, gaps:gaps.length,
             intel_hits:hits.length, crown:cj, entry:entryNodes.has(v.asset_id) },
@@ -1031,6 +1031,48 @@
     return { source:'topology.json', rows:rows.sort((a,b) => compareId(JSON.stringify(a), JSON.stringify(b))) };
   }
 
+  const SCORE_VERSION = 'precision-1';
+  const dimensions = ['outage_impact','safety_impact','recovery_impact'];
+  const severity = n => Number.isInteger(n) && n>=1 && n<=5;
+  function consequences(asset) {
+    const values = dimensions.map(k=>severity(asset[k]) ? asset[k] : null);
+    return values.some(severity) ? {consequences:values.map(n=>n??'-').join('')} : {};
+  }
+
+  // 與稽核明細同序，以欄為單位儲存，避免大型完整報告重複鍵名。
+  function precisionReview({rows, weights:w}, thresholds) {
+    const independent = [], business = [], low = [], high = [], fill = [];
+    const score = (l,i)=>round1(clamp(l,0,10)*clamp(i,0,10));
+    let changed = 0;
+    rows.forEach(({inputs:x, likelihood:p, impact:m, data, internal_default},i)=>{
+      const code = x.consequences;
+      if ('consequences' in x && (typeof code!=='string' || code==='---' ||
+          code.length!==3 || /[^1-5-]/.test(code))) throw Error('營運衝擊無效');
+      const v = Array.from(code??'---',n=>n==='-' ? null : Number(n));
+      const peak = Math.max(x.criticality,...v);
+      const impact = (level,d)=>(level*I.criticality+d)*w.impact+m.crown+m.entry;
+      const raw = Object.values(p).reduce((a,b)=>a+b,0);
+      const base = m.base+m.crown+m.entry;
+      const single = Math.max(p.exposure,p.easm)+Math.max(p.exploit,p.epss??p.cvss,p.kev??0,p.intel)
+        +p.identity+p.config+p.credit+p.gap;
+      independent.push(score(single,m.base+m.crown+(x.exposed ? 0 : m.entry)));
+      business.push(score(raw,impact(peak,data)));
+      const min = raw-(p.cvss??0);
+      const max = min+(('epss' in p ? 0 : L.epss)+('kev' in p ? 0 : L.kev))*w.exploit;
+      low.push(score(min,impact(peak,internal_default ? 0 : data)));
+      high.push(score(max,impact(v.includes(null) ? 5 : peak,internal_default ? 3 : data)));
+      if (low[i]!==high[i]) fill.push(i);
+      if (tier(score(raw,base),thresholds)!==tier(independent[i],thresholds)) changed++;
+    });
+    const ranks = new Map();
+    independent.slice().sort((a,b)=>b-a).forEach((s,i)=>{if (!ranks.has(s)) ranks.set(s,i+1);});
+    const rank = independent.map(s=>ranks.get(s));
+    const top_changes = rows.filter((r,i)=>(r.rank<=10)!==(rank[i]<=10)).length;
+    const crosses = i=>Number(low[i]<thresholds[0] && high[i]>=thresholds[0]);
+    fill.sort((a,b)=>crosses(b)-crosses(a) || Math.round((high[b]-low[b])*10)-Math.round((high[a]-low[a])*10) || a-b);
+    return {version:SCORE_VERSION, independent,business,low,high,rank,changed,top_changes,fill};
+  }
+
   // 由未捨入的加權明細重算，兩種保守假設方向相反，不得把分差直接相加。
   function stabilityReview(audit, thresholds) {
     const controls = RULES.likelihood.controls;
@@ -1221,6 +1263,7 @@
       return { finding_id:f.finding_id, ...f.calculation, rank, solo_rank:solo, adjusted_rank:adjusted,
         tied:ties.get(f.score), adjusted_tied:adjustedTies.get(next), drivers, cause };
     }) };
+    quality.precision = precisionReview(quality.score_audit, R.thresholds);
     const stability = stabilityReview(quality.score_audit, R.thresholds);
     quality.score_audit.rows.forEach((row,i)=>{ row.stability = stability[i]; });
     evidence.without_entry.forEach(include);
@@ -1276,7 +1319,7 @@
     ].filter(Boolean).map(f => ({ missing_fields: [], anomalies: [], ...f }));
     return {
       meta: {
-        decision_version: 2, organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
+        decision_version: 2, score_version:SCORE_VERSION, organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
         scope_reference: scope.authorized_scope?.authorization_reference || '',
         scoring_rules: `本專案示範規則（task-spec 附錄 A）；風險胃納 ${R.params.riskAppetite}，門檻 P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}；權重 ${JSON.stringify(R.params.weights)}`,
         disclaimer: '本輸出由確定性示範引擎依合成資料產生；語言模型或引擎皆未驗證實際曝險；所有攻擊路徑為假設；任何主動測試與正式環境變更需人工書面授權。'
@@ -1597,7 +1640,7 @@
     return [...risks];
   }
 
-  const api = { pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

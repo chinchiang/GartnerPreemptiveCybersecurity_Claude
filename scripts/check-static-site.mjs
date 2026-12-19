@@ -82,6 +82,9 @@ try {
     return JSON.parse(readFileSync(await file.path(), 'utf8'));
   };
   const original = await download('#dl-json');
+  const precision = original.data_quality.decision_review.precision;
+  assert.equal(precision.version, 'precision-1');
+  assert.ok((await page.textContent('#case-output')).includes('營運試算 '+precision.business[0]+' 分'));
   assert.match(confirmations.pop(), /完整技術報告/);
   await page.locator('#decision-toggle').press('Enter');
   assert.ok(await page.isVisible('#decision-lines'));
@@ -89,7 +92,7 @@ try {
   await page.locator('#decision-toggle').press('Enter');
   assert.match(await page.locator('#decision-lines').textContent(), /最多 5 跳.*共用節點/);
   const share = await download('#dl-safe');
-  assert.doesNotMatch(JSON.stringify(share), /path_assurance|共用節點/);
+  assert.doesNotMatch(JSON.stringify(share), /path_assurance|共用節點|precision-1|consequences/);
   assert.match(confirmations.pop(), /去識別技術版/);
   assert.equal(share.format, 'deidentified-v1');
   assert.equal(share.findings.length, 14);

@@ -29,6 +29,7 @@
         "analysis_date": { "type": "string" },
         "generated_by": { "type": "string", "description": "平臺／模型名稱與 skill 版本" },
         "scope_reference": { "type": "string" },
+        "score_version": { "type": "string", "description": "本機評分試算版本，舊版可省略。" },
         "scoring_rules": { "type": "string", "description": "實際使用的評分規則說明（預設為本專案附錄 A 示範規則）" },
         "disclaimer": { "type": "string", "minLength": 1, "description": "必須聲明：語言模型未驗證實際曝險；所有路徑為假設；主動測試需授權" }
       }
@@ -40,6 +41,7 @@
         "decision_review": {
           "type":"object","description":"本機產生的清冊、計分稽核及逐段複核資訊。早期版本可能只有部分欄位。",
           "properties":{
+            "precision":{"type":"object","description":"依 score_audit.rows 同序列出重疊、營運及缺值試算。fill 為由零起算的補證順序。"},
             "path_assurance":{"type":"object","description":"本機複核已列假設，缺少走訪紀錄時 search 為 null。",
               "required":["max_hops","search","recorded","permissions_verified","blocking_verified","routes","points"],
               "properties":{

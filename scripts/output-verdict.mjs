@@ -512,8 +512,14 @@ function decisionEvidence(report, review, rows) {
 function consistentDecision(report) {
   const {data_quality:q, executive_summary:s} = report;
   const version = report.meta?.decision_version;
+  const review = q?.decision_review ?? {};
+  if ('score_version' in (report.meta ?? {}) || 'precision' in review) {
+    const th = report.exposure_priorities.thresholds;
+    if (report.meta.score_version!==demo.SCORE_VERSION ||
+        !isDeepStrictEqual(review.precision,demo.precisionReview(review.score_audit,[th.P1,th.P2,th.P3]))) return false;
+  }
   if (!q || !s || (!('traceability' in q) && !('decision' in s))) return version === undefined;
-  const t = q.traceability, d = s.decision, review = q.decision_review;
+  const t = q.traceability, d = s.decision;
   const legacy = !('version' in t) && !('version' in d);
   if (legacy ? version !== undefined : (version !== 2 || t.version !== 2 || d.version !== 2)) return false;
   const rows = report.exposure_priorities.items, paths = report.attack_path_hypotheses.items;

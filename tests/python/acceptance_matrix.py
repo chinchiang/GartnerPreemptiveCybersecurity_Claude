@@ -57,6 +57,8 @@ def matrix(platform, tmp):
             output.data_quality.files.find(f=>f.name===t.file).anomalies.push((t.field ?? t.path.at(-1)) + ' 含疑似指令');
           // 模擬模型只提供草稿，本機決策與追溯欄位不由模型提供。
           delete output.meta.decision_version;
+          delete output.meta.score_version;
+          delete output.data_quality.decision_review;
           delete output.data_quality.traceability;
           delete output.executive_summary.decision;
           delete output.executive_summary.verified_counts;

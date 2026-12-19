@@ -2127,9 +2127,15 @@ def _summary_claims(text, rows):
 def _consistent_decision(report):
     q, s = report.get("data_quality", {}), report.get("executive_summary", {})
     version = report.get("meta", {}).get("decision_version")
+    review = q.get("decision_review", {})
+    if "score_version" in report.get("meta", {}) or "precision" in review:
+        th = report["exposure_priorities"]["thresholds"]
+        if report["meta"].get("score_version") != SCORE_VERSION or not _matches(
+                review.get("precision"), _precision_review(review["score_audit"], [th["P1"], th["P2"], th["P3"]])):
+            return False
     if "traceability" not in q and "decision" not in s:
         return version is None
-    t, d, review = q["traceability"], s["decision"], q["decision_review"]
+    t, d = q["traceability"], s["decision"]
     legacy = "version" not in t and "version" not in d
     if (legacy and version is not None) or (not legacy and (version != 2 or t["version"] != 2 or d["version"] != 2)):
         return False
@@ -2383,6 +2389,13 @@ def local_markdown(report, summary, review):
                      f"影響為業務與資料加權 {impact['base']:.12g}{fallback} ＋ 關鍵資產 {impact['crown']:.12g} "
                      f"＋ 入口 {impact['entry']:.12g}。距門檻 {interval['margin']} 分，試算 {interval['low']} 至 "
                      f"{interval['high']} 分，跨級因素為{'、'.join(row['drivers']) or '無'}。")
+        p, j = review["precision"], i-1
+        levels = "／".join("未知" if n == "-" else n for n in row["inputs"].get("consequences", "---"))
+        notes.append(f"  - {p['version']} 試算（不改分級）：曝露與利用各取最高，對外時不計入口，"
+                     f"{p['independent'][j]:g} 分，第 {row['rank']} → {p['rank'][j]} 名。"
+                     f"中斷／安全／復原 {levels}，營運試算 {p['business'][j]:g} 分，"
+                     f"缺值情境 {p['low'][j]:g} 至 {p['high'][j]:g} 分。"
+                     + ("優先補證。" if p["fill"][:1] == [j] else ""))
         t, b = row["stability"], row["control_basis"]
         notes.append(f"  - 正加分訊號 {t['signals']} 項，僅留最強訊號時截斷前減少 {t['overlap']:g} 點。"
                      f"控制部署 {b.get('deployed',0)}、近期回報有效 {b.get('verified',0)}、部分有效 {b.get('partial',0)}、"
@@ -2479,6 +2492,69 @@ def _path_assurance(review, paths, findings, search=None):
                                gaps=row["inputs"]["gaps"] if row else None))
     return dict(max_hops=maximum, search=search, recorded=sum(all(s == "record" for s in r["steps"]) for r in routes),
                 permissions_verified=False, blocking_verified=False, routes=routes, points=points)
+
+
+SCORE_VERSION = "precision-1"
+DIMENSIONS = ("outage_impact", "safety_impact", "recovery_impact")
+
+
+def _severity(n):
+    return type(n) in (int, float) and n in range(1, 6)
+
+
+def _consequences(asset):
+    values = [asset[k] if _severity(asset.get(k)) else None for k in DIMENSIONS]
+    return dict(consequences="".join(str(int(n)) if n else "-" for n in values)) if any(values) else {}
+
+
+def _precision_review(audit, thresholds):
+    rules = load_scoring_rules()
+    w, rows = audit["weights"], audit["rows"]
+    likelihood, factor = rules["likelihood"], rules["impact"]["criticality"]
+    independent, business, low, high, fill = [], [], [], [], []
+    changed = 0
+
+    def score(likely, impact):
+        return round1(min(10, max(0, likely))*min(10, max(0, impact)))
+
+    def grade(s):
+        return sum(s >= t for t in thresholds)
+
+    for i, row in enumerate(rows):
+        x, p, m = row["inputs"], row["likelihood"], row["impact"]
+        code = x.get("consequences", "---")
+        if "consequences" in x and (not isinstance(code, str) or code == "---" or not re.fullmatch("[1-5-]{3}", code)):
+            raise ValueError("營運衝擊無效")
+        v = [None if n == "-" else int(n) for n in code]
+        peak = max(x["criticality"], *(n or 0 for n in v))
+        data, missing = row["data"], row["internal_default"]
+
+        def impact(level, d):
+            return (level*factor+d)*w["impact"]+m["crown"]+m["entry"]
+
+        raw = 0
+        for term in p.values():
+            raw += term
+        base = m["base"]+m["crown"]+m["entry"]
+        single = (max(p["exposure"], p["easm"])+max(p["exploit"], p.get("epss", p.get("cvss")),
+                  p.get("kev", 0), p["intel"])+p["identity"]+p["config"]+p["credit"]+p["gap"])
+        independent.append(score(single, m["base"]+m["crown"]+(0 if x["exposed"] else m["entry"])))
+        business.append(score(raw, impact(peak, data)))
+        lower = raw-p.get("cvss", 0)
+        upper = lower+((0 if "epss" in p else likelihood["epss"])+(0 if "kev" in p else likelihood["kev"]))*w["exploit"]
+        low.append(score(lower, impact(peak, 0 if missing else data)))
+        high.append(score(upper, impact(5 if None in v else peak, 3 if missing else data)))
+        if low[i] != high[i]:
+            fill.append(i)
+        changed += grade(score(raw, base)) != grade(independent[i])
+    ranks = {}
+    for i, s in enumerate(sorted(independent, reverse=True), 1):
+        ranks.setdefault(s, i)
+    rank = [ranks[s] for s in independent]
+    top_changes = sum((row["rank"] <= 10) != (rank[i] <= 10) for i, row in enumerate(rows))
+    fill.sort(key=lambda i: (not low[i] < thresholds[0] <= high[i], -round((high[i]-low[i])*10), i))
+    return dict(version=SCORE_VERSION, independent=independent, business=business, low=low, high=high,
+                rank=rank, changed=changed, top_changes=top_changes, fill=fill)
 
 
 def _stability_review(audit, thresholds, controls):
@@ -2664,6 +2740,7 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
     quality["calibration"] = calibration
     quality["rank_review"] = rank_review
     quality["score_audit"] = dict(weights=rules["weights"], rows=audit)
+    quality["precision"] = _precision_review(quality["score_audit"], rules["thresholds"][risk_appetite])
     stability = _stability_review(quality["score_audit"], rules["thresholds"][risk_appetite],
                                   rules["likelihood"]["controls"])
     for row, trial in zip(audit, stability):
@@ -2716,6 +2793,7 @@ def _attach_review(data, bundle):
                                  else "期間齊備，待核對可達性")
     if "segments" in quality["evidence"]:
         quality["path_assurance"] = _path_assurance(quality, listed, findings)
+    data.setdefault("meta", {})["score_version"] = SCORE_VERSION
     data["data_quality"]["decision_review"] = quality
     data["executive_summary"]["evidence_review"] = {
         "priority_changes": sum(r["crosses"] for r in quality["rank_review"]),
@@ -2906,7 +2984,7 @@ def _csv_value(text: str, key: str):
     if key in ("internet_exposed", "kev", "kev_sim", "exploit_public", "patch_available", "mfa_enabled"):
         flag = _csv_boolean(text)
         return flag if flag is not None else text
-    if key not in ("business_criticality", "cvss_base", "epss", "epss_sim", "last_login_days"):
+    if key not in (*DIMENSIONS, "business_criticality", "cvss_base", "epss", "epss_sim", "last_login_days"):
         return text
     if text != "" and _CSV_NUMBER.match(text):
         return float(text) if "." in text else int(text)
@@ -3182,7 +3260,7 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
                             exposed=a.get("internet_exposed") is True, easm=bool(issues and _is_string_list(issues)),
                             exploit=v.get("exploit_public") is True, identities=len(ids), configs=len(mc),
                             controls=len(ctl), gaps=len(gaps), intel_hits=len(hits), crown=asset_id in crown_jewels,
-                            entry=asset_id in entry_nodes, **source),
+                            entry=asset_id in entry_nodes, **_consequences(a), **source),
                 likelihood=dict(exposure=exposure, easm=easm, exploit=signals[0], **signal,
                                 identity=identity, config=config, credit=-credit, gap=gap, intel=intel if hits else 0),
                 business=business, data=data_weight, internal_default=a.get("data_classification") not in I["dataWeight"],

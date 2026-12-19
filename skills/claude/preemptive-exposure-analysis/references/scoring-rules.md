@@ -104,3 +104,11 @@
 `controls.json` 可在每個控制填 `effectiveness`。省略時沿用已部署（deployed）的基準折抵。明示部分有效（partial）、失效（failed）、未知（unknown）不折抵。回報有效（verified）須為 preventive，且 assessed_on 為分析日或前 90 天內的有效日期。超期、未來、缺日期、狀態衝突、涵蓋與缺口衝突、僅偵測及其他不適用狀況均歸為不明，不折抵。成熟度 partial 表示部署程度，與成效分開判讀。每筆狀態適用該列所有涵蓋資產，個別資產狀態不同須分列。人工回報仍須查驗原始紀錄。
 
 完整報告 score_audit 的 control_basis 僅列各類涵蓋筆數。stability.signals 計算正加分的公開利用、EPSS、KEV、情資或 CVSS 近似項，overlap 為總和扣掉最大值，不能視為已證實重複。verified_only 僅保留近期回報有效的控制折抵。combined 再只採最高訊號，從截斷前的完整精度重算後依全體分數排序，同分並列。capped 表示原可能性達 10，near 表示原分數距任一分級門檻不超過 1 分。這兩項是複核提示，試算不取代原分級。
+
+## 本機評分複核 precision-1
+
+正式分數、優先序與排程仍依前述示範規則。完整 JSON 的 `meta.score_version` 標記試算版本，`data_quality.decision_review.precision` 各分數欄與 `score_audit.rows` 同序。權重見 `score_audit.weights`，分級門檻見 `exposure_priorities.thresholds`。以下情境各自重算、截斷與四捨五入，不可把分差相加。
+
+- `independent` 假設曝露與外部議題重疊，兩者取大。公開利用、EPSS（缺時採 CVSS 近似）、KEV 與情資只取最高加權值。對外資產另去除入口加分。此為壓力測試，未證實訊號重複。比較 `rank` 與原順位，同分並列且下一名跳號。`changed` 統計跨級筆數，`top_changes` 統計進出前十名的總筆數，包含並列。
+- `assets.csv` 選填整數 `outage_impact`（服務中斷）、`safety_impact`（人身安全）、`recovery_impact`（復原困難度）。1 表示影響輕微，3 表示需啟動應變，5 表示關鍵服務停擺、可能危及生命或無法在要求時間內復原，2、4 介於相鄰等級。依營運衝擊分析與演練紀錄填寫，未知請留空。完整明細 `inputs.consequences` 依此順序列出三碼，未知以 `-` 表示（例如 `4-2`），三者全缺則省略。`business` 取已知等級與原業務重要性的最大值代入影響公式，資料敏感度照計。只供本機複核，不傳送額外營運等級給模型。
+- `low`、`high` 在營運試算上，將缺少的 EPSS 改以 0 至 1 取代近似值、未知 KEV 分別假設否與是、未知資料分類取公開至最高機敏、未知營運等級取 1 至 5。明確的零或否維持原值。這是情境範圍，並非機率或統計信賴區間。上下界相同仍可能缺資料或已封頂。`fill` 為上下界不同的明細索引（從 0 起），先補可能跨越 P1 門檻者，再依分差由大到小、原報告順序排列。
