@@ -1917,6 +1917,36 @@ def local_markdown(report, summary, review):
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
 
 
+def _segment_review(records, day, assets, targets, conflicts):
+    def valid_date(v):
+        return v if isinstance(v, str) and _is_full_date(v) else None
+
+    rows = []
+    for e in records:
+        pair = (e["from"], e["to"])
+        if not _recent_observation(e, day):
+            reason = "觀測無效、逾九十天或超出時序"
+        elif not _current_edge(e, day):
+            reason = "期間無效或不適用"
+        elif pair in conflicts:
+            reason = conflicts[pair]
+        elif not _supported_edge(e, assets, targets):
+            reason = "清冊不支持此關係"
+        else:
+            reason = "日期齊備" if all(e.get(k) for k in ("valid_from", "valid_until", "last_observed")) else "待補日期"
+        network = e.get("trust") == "network" or (pair[0] == "internet" and e.get("trust") == "exposed")
+        key = e.get("connection_id")
+        rows.append({"from": pair[0], "to": pair[1],
+                     "connection_id": key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key) else None,
+                     "last_observed": valid_date(e.get("last_observed")), "valid_from": valid_date(e.get("valid_from")),
+                     "valid_until": valid_date(e.get("valid_until")), "reason": reason,
+                     "network": "有紀錄" if network and reason == "日期齊備" else "待查",
+                     "identity": "有關聯，待核實" if e.get("trust") == "identity" else "未知",
+                     "permission": "待核對授權範圍"})
+    return dict(source="topology.json", rows=sorted(rows, key=lambda r: json.dumps(
+        r, ensure_ascii=False, separators=(",", ":")).encode("utf-16-be")))
+
+
 def _review_basis(source, projected=None, risk_appetite="balanced"):
     """本機依授權清冊計算。正式投影只保留代碼、分類、筆數與權重，不保存日期或文字。"""
     raw = _scoring_data(source)
@@ -1934,6 +1964,7 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
     topo = rows["topology"]
     day = source["scope"].get("analysis_date")
     edges, rejected, conflict, inactive = _path_edges(topo["edges"], assets, assets, topo["crown_jewels"], day)
+    records, conflicts = [], {}
     periods = {}
     groups = {}
     evidence = dict(observation_gaps=0, rejected_observations=0, ambiguous_pairs=0, conflicting_pairs=0)
@@ -1942,6 +1973,7 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
         start, end = edge.get("from"), edge.get("to")
         if not isinstance(start, str) or not isinstance(end, str) or start not in names or end not in assets:
             continue
+        records.append(edge)
         evidence["rejected_observations"] += not _recent_observation(edge, day)
         if not _current_edge(edge, day):
             continue
@@ -1952,7 +1984,7 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
         evidence["observation_gaps"] += not edge.get("last_observed")
         old = periods.get(pair, (True, None, True))
         periods[pair] = (complete and old[0], edge.get("trust"), bool(edge.get("last_observed")) and old[2])
-    for group in groups.values():
+    for pair, group in groups.items():
         if _parallel(group) is not None:
             continue
         known = {}
@@ -1964,6 +1996,7 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
                     and known.setdefault(key, e.get("via")) != e.get("via")):
                 contradiction = True
                 break
+        conflicts[pair] = "信任類型或同代碼描述矛盾" if contradiction else "平行連線識別不足"
         evidence["conflicting_pairs" if contradiction else "ambiguous_pairs"] += 1
 
     changes = {key: [] for key in findings.values()}
@@ -1973,6 +2006,16 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
     rules = load_scoring_rules()
     audit = []
     trials = 0
+    def complete_network(edge):
+        start = edge["from"]
+        complete, trust, seen = periods[(names[start], names[edge["to"]])]
+        return complete and seen and (trust == "network" or (start == "internet" and trust == "exposed"))
+
+    supported = reachable_entries([e for e in edges if complete_network(e)], topo["crown_jewels"],
+                                  rules["feasibility"]["maxHops"])
+    if projected is None and not source.get("_projected"):
+        evidence["segments"] = _segment_review(records, day, assets, topo["crown_jewels"], conflicts)
+        evidence["segments"]["supported_entries"] = sorted(supported)
     if assets and findings:
         # 只在這輪權重試算內重用同一清冊的身分、設定與控制，避免反覆掃描。
         effects = {}
@@ -1988,13 +2031,6 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
             bounds[fid].append(f["score"])
             if f["score"] != scores[fid]:
                 evidence["without_entry"].append(dict(finding_id=findings[fid], score=f["score"], priority=f["priority"]))
-        def complete_network(edge):
-            start = edge["from"]
-            complete, trust, seen = periods[(names[start], names[edge["to"]])]
-            return complete and seen and (trust == "network" or (start == "internet" and trust == "exposed"))
-
-        supported = reachable_entries([e for e in edges if complete_network(e)], topo["crown_jewels"],
-                                      rules["feasibility"]["maxHops"])
         adjusted = {f["finding_id"]: f for f in without}
         for f in original:
             if f["asset_id"] in supported:

@@ -87,6 +87,18 @@ try {
   assert.equal(share.format, 'deidentified-v1');
   assert.equal(share.findings.length, 14);
   assert.equal(share.paths.length, 9);
+  const segments = original.data_quality.decision_review.evidence.segments;
+  assert.equal(segments.rows.length, 19);
+  assert.deepEqual(segments.supported_entries, []);
+  assert.equal(original.executive_summary.evidence_review.paths_to_check, 9);
+  assert.doesNotMatch(JSON.stringify(share), /segments|connection_id|last_observed/);
+  const details = page.locator('#case-output details').filter({hasText:'核對拓樸與必要條件'});
+  assert.equal(await details.count(), 9);
+  for (const row of await details.allTextContents()) {
+    assert.match(row, /第 1 段 topology.json.*觀測日 待補/);
+    assert.match(row, /試算移除加分/);
+    assert.match(row, /網路待查.*權限待核對授權範圍/);
+  }
   assert.doesNotMatch(JSON.stringify(share), /vpn-gw-01|F001|A01|Northwind/);
   assert.equal(original.executive_summary.verified_counts.findings, 14);
   assert.doesNotMatch(original.executive_summary.text, /vpn-gw-01/);

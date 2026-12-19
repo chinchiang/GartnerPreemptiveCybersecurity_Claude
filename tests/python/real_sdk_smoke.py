@@ -154,6 +154,15 @@ def run_path(platform, adapter_name, extra, target, attr, replies):
                 impact = max(0, min(10, sum(row["impact"].values())))
                 if abs(likelihood * impact - item["score"]) > 0.050000001:
                     raise AssertionError("評分無法由加權明細重算")
+            topology = json.loads((ROOT / "examples/synthetic-org/topology.json").read_text(encoding="utf-8"))
+            segments = actual["data_quality"]["decision_review"]["evidence"].pop("segments")
+            rows = [{"from": e["from"], "to": e["to"], "connection_id": None, "last_observed": None,
+                     "valid_from": None, "valid_until": None, "reason": "待補日期", "network": "待查",
+                     "identity": "有關聯，待核實" if e["trust"] == "identity" else "未知", "permission": "待核對授權範圍"}
+                    for e in topology["edges"]]
+            if segments != dict(source="topology.json", supported_entries=[],
+                                rows=sorted(rows, key=lambda row: (row["from"], row["to"]))):
+                raise AssertionError("逐段來源、身分關聯或補證需求與合成清冊不符")
             review["rank_review"] = [
                 {"finding_id": k, "from": start, "to": end, "score": score, "priority": tier,
                  "crosses": k in ("F003", "F012", "F005")}

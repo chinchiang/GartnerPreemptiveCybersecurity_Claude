@@ -1,4 +1,5 @@
 // 授權合成資料。預先標記的可達性與觀測資料分開，保留證據不足造成的誤判及漏判。
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import demo from '../assets/demo.js';
 import { prepare, scenarios } from '../scripts/scenarios.mjs';
@@ -173,3 +174,71 @@ assert.deepEqual(outcomes, [
   "unknown",
   "unknown"
 ]);
+
+// 只送入合成清冊，案例名稱、真值與預期均不送進引擎。
+const pairs = [
+  [[start, {...a,last_observed:'2026-06-10'}], ['A01'], '日期齊備'],
+  [[start, {...a,...stale}], [], '觀測無效、逾九十天或超出時序'],
+  [[start, {...a,last_observed:'2026-09-09'}], [], '觀測無效、逾九十天或超出時序'],
+  [[start, {...a,valid_until:'2026-09-08'}], ['A01'], '日期齊備'],
+  [[start, {...a,...expired}], [], '期間無效或不適用'],
+  [[start, {...route,last_observed:period.last_observed}], [], '待補日期'],
+  [[start, {...route,valid_from:period.valid_from,valid_until:period.valid_until}], [], '待補日期'],
+  [[start, one, two], ['A01'], '日期齊備'],
+  [[start, one, {...two,connection_id:'a'}], [], '信任類型或同代碼描述矛盾'],
+  [[start, a, b], [], '平行連線識別不足'],
+  [[start, {...a,trust:'identity'}], [], '日期齊備']
+];
+const other = [{...start,to:'A02'}, {...a,from:'A02'}];
+const weak = {...a,trust:'identity'};
+for (const [edges, entries] of [
+  [[start,weak,via,end,...other], ['A01','A02']],
+  [[start,weak,via,...other], ['A02']],
+  [[start,weak,end,...other], ['A02']],
+  [[start,weak,via,end], ['A01']]
+]) pairs.push([edges, entries, '日期齊備']);
+
+const batches = [...cases.map(([,edges]) => [[entry,...edges]]),
+  ...additional.map(([,edges]) => [edges]), ...pairs];
+const inputs = [], expectedReviews = [];
+for (const [edges, expectedEntries, reason] of batches) {
+  const {data} = prepare(scenarios[0]);
+  data.topology = {crown_jewels:['A06'],edges};
+  const result = demo.analyze(data);
+  const review = demo.toSchema(result, data).data_quality.decision_review;
+  const {segments} = review.evidence;
+  assert.equal(segments.source, 'topology.json');
+  assert.equal(segments.rows.length, edges.length);
+  assert.ok(segments.rows.every(r => r.permission === '待核對授權範圍'));
+  if (expectedEntries) {
+    assert.deepEqual(segments.supported_entries, expectedEntries);
+    const row = segments.rows.find(r => r.from === 'A01' && r.to === 'A06');
+    assert.equal(row.reason, reason);
+    if (edges.some(e => e.trust === 'identity')) {
+      assert.equal(row.network, '待查');
+      assert.equal(row.identity, '有關聯，待核實');
+      const original = result.findings.find(f => f.finding_id === 'F001');
+      const trial = review.rank_review.find(f => f.finding_id === 'F001');
+      assert.equal((trial?.score ?? original.score) === original.score, expectedEntries.includes('A01'));
+    }
+    const reverse = {...data, topology:{...data.topology, edges:[...edges].reverse()}};
+    assert.deepEqual(demo.toSchema(demo.analyze(reverse), reverse).data_quality.decision_review.evidence.segments, segments);
+  }
+  inputs.push(data);
+  expectedReviews.push([segments, review.rank_review]);
+}
+const python = `
+import sys,json
+sys.path.insert(0,'skills/shared')
+import analysis_workflow as aw
+out=[]
+for data in json.load(sys.stdin):
+    review=aw._review_basis(data)[0]
+    out.append([review["evidence"]["segments"],review["rank_review"]])
+    assert "segments" not in aw._review_basis(data, data)[0]["evidence"]
+print(json.dumps(out))
+`;
+const actual = JSON.parse(execFileSync('python3',['-c',python], {input:JSON.stringify(inputs), maxBuffer:8*1024*1024}));
+assert.equal(actual.length, batches.length);
+expectedReviews.forEach((value,i) => assert.deepEqual(actual[i], value, '跨引擎對照 ' + (i+1)));
+console.log(JSON.stringify({paired:pairs.length, crossChecks:actual.length}));
