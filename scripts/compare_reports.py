@@ -188,7 +188,13 @@ def compare(previous, current):
     limit = inventory_limit(previous, current)
     if limit:
         result["清冊限制"] = limit + "，新增與未見僅表示發現編號差異，不能據此認列改善。"
-    if basis != next_basis:
+    # 保留兩份舊報告都缺清冊代碼時的編號比較，不能將其用於驗收認列。
+    legacy = all("inventory_ids" not in r["data_quality"].get("decision_review", {})
+                 for r in (previous, current))
+    limited = limit is not None and not legacy
+    if limited:
+        result["限制"] = limit + "，暫停比較優先級與分數。"
+    elif basis != next_basis:
         result["限制"] = "評分規則或資料涵蓋不同，暫停比較優先級與分數。"
     elif not common:
         result["限制"] = "沒有可配對的發現。"
@@ -201,7 +207,7 @@ def compare(previous, current):
             "分數上升": sum(new[k][3] > old[k][3] for k in common),
             "分數下降": sum(new[k][3] < old[k][3] for k in common)}
     before, after = path_sequences(previous), path_sequences(current)
-    if (basis != next_basis or before is None or after is None
+    if (limited or basis != next_basis or before is None or after is None
             or previous["meta"].get("path_version") != current["meta"].get("path_version")):
         result["路徑比較限制"] = "基準、清冊、拓樸、走訪範圍或有效期間無法確認，暫停比較路徑假設。"
     else:
@@ -248,7 +254,16 @@ def follow_up(previous, current, ledger, hashes):
     if not limit and basis != other:
         limit = "評分規則或資料涵蓋不同。"
     comparable = not limit
+    kinds = Counter()
+    for item in previous["remediation"]["items"]:
+        if item["finding_id"] in accepted:
+            plan = item.get("plan")
+            kind = plan.get("kind") if isinstance(plan, dict) else None
+            kinds[kind if kind in ("根本修正", "暫時緩解") else "類別待查"] += 1
     result["驗收追蹤"] = {
+        "通過回報分類": {k: kinds[k] for k in ("根本修正", "暫時緩解", "類別待查")},
+        "已查驗修復": False,
+        "認列限制": "依前期建議分類。暫時緩解不能認列為根本修正，人工回報仍須查驗原始證據。",
         "人工回報": {"通過": outcomes["accepted"], "部分改善": outcomes["partial"],
                      "未通過": outcomes["failed"], "共用證據代號數": sum(n > 1 for n in references.values())},
         "前期建議": len(targets), "未回報": len(targets - seen), "部分改善或未通過": len(seen - accepted),
@@ -286,10 +301,14 @@ def device_review(reports, hashes, devices):
             raise ValueError
         if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", required(v)) for v in mapping.values()):
             raise ValueError
-        if len(set(mapping.values())) != len(mapping) or set(mapping.values()).intersection(ids):
+        if len(set(mapping.values())) != len(mapping):
             raise ValueError
         inventories.append(mapping)
         pairs.append({(mapping[r[0]], r[1]) for r in findings.values()})
+    # 設備代號須獨立於各期清冊，包含已除役的代碼。
+    all_ids = set().union(*inventories)
+    if any(all_ids.intersection(m.values()) for m in inventories):
+        raise ValueError
     old, new = inventories[-2:]
     result["相同代碼換機"] = sum(old[k] != new[k] for k in old.keys() & new.keys())
     prior = set(old.values())
@@ -329,7 +348,10 @@ if __name__ == "__main__":
             earlier, digest = read_document(args.history)
             reports.insert(0, earlier)
             hashes.insert(0, digest)
-        check = device_review(reports, hashes, load(args.devices) if args.devices else None)
+        devices = load(args.devices) if args.devices else None
+        if args.devices and not isinstance(devices, dict):
+            raise ValueError
+        check = device_review(reports, hashes, devices)
         result["設備識別複核"] = check
         if check["需人工核對"]:
             result["提醒"] += "各期配對僅按清冊代碼。請人工核對設備，不得認列修復。"

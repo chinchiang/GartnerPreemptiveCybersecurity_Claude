@@ -69,10 +69,11 @@ def _address(text):
 
 def _check(text, blocked, key=False):
     def normalize(s):
-        return re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]", "", unicodedata.normalize("NFKC", s))
+        return re.sub(r"[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]", "", unicodedata.normalize("NFKC", s))
 
     def scan(s):
         if (SECRET.search(s) or RULES["credential"].search(s)
+                or re.search(r"(?:https?|ftps?)://[^:/?#@\s]*:[^/?#@\s]+@", s, re.I)
                 or (key and (SECRET_KEY.fullmatch(s.strip()) or re.fullmatch(r"session[_-]?id|cookie|certificate|pwd", s.strip(), re.I)))
                 or ("tw_id" in blocked and _identity(s)) or ("ip" in blocked and _address(s))
                 or any(rule.search(s) for name, rule in RULES.items() if name in blocked)):

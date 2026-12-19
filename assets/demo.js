@@ -1965,8 +1965,9 @@
 
   function exportRisks(text) {
     const risks = new Set();
-    const normalize = s => s.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
+    const normalize = s => s.normalize('NFKC').replace(/[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
     function scan(s) {
+      if (/(?:https?|ftps?):\/\/[^:/?#@\s]*:[^/?#@\s]+@/i.test(s)) risks.add('憑證');
       if (/-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{12,}|\bbearer\s+\S{6,}|eyJ[\w-]{6,}\.[\w-]+\.[\w-]+|(?:password|passwd|passphrase|pwd|api[_-]?key|token|secret|session[_-]?id|cookie|authorization|private[_-]?key|密碼|金鑰|權杖)[\\"']*\s*[:=]\s*\S|(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|amqps?|mssql|sqlserver):\/\//i.test(s))
         risks.add('憑證');
       if (/@[\w.-]+\.[a-z]{2,}|(?:^|\D)(?:0|\+?886[ .-]?)(?:9\d{2}[ .-]?\d{3}[ .-]?\d{3}|[2-8]\)?[ .-]?\d{3,4}[ .-]?\d{4})(?!\d)/i.test(s)) risks.add('聯絡資訊');
