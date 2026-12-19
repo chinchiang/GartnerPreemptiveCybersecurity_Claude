@@ -210,3 +210,8 @@ test('報告與輸出判定共用分析日期及平行關係規則', () => {
     }
   }
 });
+
+test('未驗收的改善成效不得宣稱歸零、通過驗收或已節省金額', () => {
+  for (const [text,blocked] of JSON.parse(read('tests/fixtures/benefit-claims.json')))
+    assert.equal(evidenceProblems(text,bundle).includes('unverified_evidence'),blocked,text);
+});

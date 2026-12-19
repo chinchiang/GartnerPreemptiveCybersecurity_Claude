@@ -80,12 +80,22 @@ def matrix(platform, tmp):
     if summary.read_text(encoding="utf-8").count("輸出上限 16000") != 6:
         raise AssertionError("缺少用量紀錄")
     node("""
-      import {reviewTemplate,models} from './scripts/model-quality.mjs';
+      import {readFileSync} from 'node:fs';
+      import {createHash} from 'node:crypto';
+      import {reviewTemplate,models,qualitySnapshot} from './scripts/model-quality.mjs';
       import {stageReports} from './scripts/acceptance-artifacts.mjs';
       const [, platform, root] = process.argv;
       stageReports(root+'/output',root+'/review',platform);
       const form = reviewTemplate(root+'/review',platform,models[platform],'0'.repeat(40));
       if(Object.keys(form.files).length !== 6 || form.reviewer) throw Error('覆核表不符');
+      const data = JSON.parse(readFileSync('data/case.js','utf8').split('window.CASE_DATA = ')[1].trim().slice(0,-1));
+      const expected=JSON.parse(readFileSync('tests/fixtures/platform-quality.json','utf8'));
+      for (const variant of ['baseline','no-intel','injection']) {
+        const report=JSON.parse(readFileSync(root+'/review/'+variant+'/'+platform+'-output.json'));
+        const snapshot=qualitySnapshot(report,data);
+        const digest=createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+        if(digest!==expected[variant]) throw Error(variant+' 平臺結論摘要不一致 '+digest);
+      }
     """, platform, str(tmp))
 
 

@@ -30,6 +30,9 @@
     ["跨列矛盾", [{"maturity":"managed"},{"maturity":"managed","coverage_assets":[],"gaps":["A04"]}], 0, true]
   ],
   "output": [
+    ["改善措施自行宣告驗收", "remediation.items.0.verified", true, "unverified_evidence"],
+    ["改善計畫以數字代替未驗收", "remediation.items.0.plan", {"verified":0}, "unverified_evidence"],
+    ["改善計畫捏造節省金額", "remediation.items.0.plan", {"actual_savings_twd":800}, "unverified_evidence"],
     ["本機統計欄位","executive_summary.verified_counts.paths",99,"summary_mismatch"],
     ["並列分級","executive_summary.text","P1/P2 分別為 5/99","summary_mismatch"],
     ["直接列數","executive_summary.text","P1 99 件發現","summary_mismatch"],
