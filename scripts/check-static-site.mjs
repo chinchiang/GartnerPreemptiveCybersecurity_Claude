@@ -145,6 +145,10 @@ try {
   assert.equal(trace.reviews[0].state,'reviewed');
   assert.equal(trace.reviews[0].hours,3);
   assert.equal(trace.allocation.hourly_twd,800);
+  assert.deepEqual(trace.allocation.effects,reviewed.effects);
+  assert.equal(reviewed.effects.planned.worst.finding_id,'F001');
+  assert.equal(reviewed.effects.scheduled.stress,'empty');
+  assert.match(await page.innerText('#comparison-result'),/完整排程優先複核 F001/);
   assert.deepEqual(trace.allocation.scheduled,reviewed.budget_scenario.included);
   assert.deepEqual(trace.allocation.alternative.included,reviewed.alternative.included);
   assert.equal(outputVerdict(full, JSON.parse(readFileSync('skills/shared/output-schema.json'))),null);
@@ -155,6 +159,8 @@ try {
   }));
   await page.click('#copy-md');
   const markdown = await page.evaluate(() => window.lastCopy);
+  assert.match(markdown,/完整排程優先複核 F001/);
+  assert.match(markdown,/替代方案相較原預算排程，人力成本不變/);
   assert.match(markdown,/最多 5 跳.*停止延伸/);
   assert.match(markdown,/共用節點 .* 涉及/);
   assert.ok(decision.lines.every(line => markdown.includes(line)));

@@ -214,3 +214,54 @@ test('十七項候選只列可行方案，跳過超支項與相依者，不宣�
   assert.equal(alt.p1,2);
   assert.equal(alt.deferred.length,15);
 });
+
+test('同一資產不重計，替代配置列出相對成本與剩餘發現，未核實回報不折抵', () => {
+  const choices = [choice('F001',4),choice('F003',1),choice('F012',2)];
+  const run = opts => demo.planRemediation(sample(),choices,opts).effects;
+  const e = run({rate:800,budget:800});
+  assert.equal(e.verified,false);
+  assert.deepEqual(e.delta,{fewer_p1:1,fewer_p2:0,fewer_assets:1,extra_twd:800});
+  assert.equal(e.planned.fewer_assets,2);
+  assert.equal(e.planned.partial_assets,1);
+  assert.equal(e.planned.highest,72.5);
+  assert.equal(e.alternative.highest,86);
+  assert.equal(e.scheduled.stress,'empty');
+  assert.equal(e.reported.cost_twd,null);
+  assert.equal(e.reported.p1,5);
+  assert.equal(e.reported.fewer_assets,0);
+  assert.equal(e.reported.highest,86);
+  assert.equal(run({rate:0,budget:0}).scheduled.cost_twd,0);
+  choices[0].hours=null;
+  const missing=run({rate:800,budget:800});
+  for (const key of ['delta','scheduled','alternative']) assert.equal(missing[key],null);
+  assert.equal(missing.planned.cost_twd,null);
+});
+
+test('單一驗收失敗沿前置關係傳遞，重疊相依只算一次，未納入的項目不增加衝擊', () => {
+  const rows=[choice('F001',1),choice('F003',1,['F001']),choice('F012',1,['F001','F003'])];
+  const e=demo.planRemediation(sample(),rows,{rate:100,budget:200}).effects;
+  assert.deepEqual(e.planned.worst,{finding_id:'F001',lost_fixes:3,extra_p1:3,lost_assets:2});
+  assert.equal(e.scheduled.worst.lost_fixes,2);
+  assert.deepEqual(e.scheduled.worst,e.alternative.worst);
+  rows.unshift(choice('F009',0));
+  rows[1].after=['F009'];
+  const blocked=demo.planRemediation(sample(),rows,{rate:100,budget:300}).effects;
+  assert.equal(blocked.planned.stress,'empty');
+  assert.equal(blocked.planned.worst,null);
+  assert.equal(blocked.planned.fewer_assets,0);
+});
+
+test('64 項根本修正仍逐項複核，65 項保留剩餘風險並標示未做單項試算', () => {
+  const data=sample(), rows=[];
+  for(let i=1;i<=65;i++){
+    const id='X'+i;
+    rows.push(choice(id,1,i===1?[]:['X'+(i-1)]));
+    data.findings.push({...data.findings[0],finding_id:id});
+    data.recs.push({...data.recs[0],finding_id:id});
+  }
+  const e=demo.planRemediation(data,rows,{rate:1,budget:64}).effects;
+  assert.equal(e.planned.stress,'limit');
+  assert.equal(e.planned.worst,null);
+  assert.equal(e.scheduled.worst.lost_fixes,64);
+  assert.equal(e.planned.p1+1,e.scheduled.p1);
+});

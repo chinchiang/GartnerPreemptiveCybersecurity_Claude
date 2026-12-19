@@ -490,6 +490,8 @@ function consistentDecision(report) {
   }
   demo.applyDecision(R,plan,d.status==='invalid');
   const expected = R.report.executive_summary.decision, trace = R.report.data_quality.traceability;
+  // 早期第 2 版有配置但沒有逐案效益。
+  if (trace.allocation && t.allocation && !('effects' in t.allocation)) delete trace.allocation.effects;
   if (legacy) {
     delete expected.version;
     delete trace.version;
