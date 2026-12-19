@@ -1,6 +1,6 @@
 # 第七階段修正計畫｜分析引擎與報告品質
 
-前三批已分別由 PR #377、#378、#379 正式部署。第四批已在本機實作，見[結案審查](phase-seven-review.md)與[驗收紀錄](static-analysis-validation.md)。第四批正式發布及遠端驗收待辦。以[第六階段功能結案版本](phase-six-review.md)為對照。維持 GitHub Pages、純靜態網站與本機分析，網站不保存 API 金鑰。全程使用合成資料與離線測試。獨立列管事項仍依原清單追蹤。
+前三批已分別由 PR #377、#378、#379 正式部署。第四批的實作及驗收條件，見[結案審查](phase-seven-review.md)與[驗收紀錄](static-analysis-validation.md)。第四批正式發布與結案結果以[發布 PR](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pulls?q=is%3Apr+head%3Areview%2Fp6-14-17) 的部署後紀錄為準。以[第六階段功能結案版本](phase-six-review.md)為對照。維持 GitHub Pages、純靜態網站與本機分析，網站不保存 API 金鑰。全程使用合成資料與離線測試。獨立列管事項仍依原清單追蹤。
 
 ## 第一批 P6-01 至 P6-05｜風險評分與排序
 
