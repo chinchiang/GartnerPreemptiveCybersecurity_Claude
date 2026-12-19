@@ -90,6 +90,10 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
     asset.paths = asset.paths.filter(id => id !== removed.id);
   delete fewer.executive_summary.decision;
   writeFileSync(bad, JSON.stringify(fewer));
+  assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /output_inconsistent/);
+  delete fewer.meta.decision_version;
+  delete fewer.data_quality.traceability;
+  writeFileSync(bad, JSON.stringify(fewer));
   const modified = reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit);
   writeFileSync(join(dir, 'claude', 'quality.json'), JSON.stringify({ ...review, files: modified.files }));
   const mismatch = comparePlatforms(dir, expected.commit);

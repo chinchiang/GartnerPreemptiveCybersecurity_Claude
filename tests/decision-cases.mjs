@@ -1,0 +1,70 @@
+// 跨語言共用同一份合成報告與手寫異常欄位，避免由判定程式產生預期值。
+import demo from '../assets/demo.js';
+import {prepare,scenarios} from '../scripts/scenarios.mjs';
+
+function sample(percent=100, permutation=0) {
+  const {data}=prepare(scenarios[0]);
+  if (permutation===1) data.assets.reverse();
+  if (permutation===2) data.assets=[5,0,9,2,1,11,3,10,6,8,7,4].map(i=>data.assets[i]);
+  const r=demo.analyze(data,{inventoryCompleteness:percent});
+  r.report=demo.toSchema(r,data);
+  return r;
+}
+
+export function budget(hours) {
+  const r=sample();
+  const plan=demo.planRemediation(r,['F001','F003','F012'].map((id,i)=>({
+    id,hours:hours[i],state:'pending',after:[]})), {rate:800,budget:800});
+  demo.applyDecision(r,plan);
+  return r;
+}
+
+export function* cases() {
+  const a=budget([4,1,2]).report;
+  yield ['配置 A',true,a];
+  yield ['配置 B',true,budget([4,2,1]).report];
+  yield ['缺工時',true,budget([4,null,1]).report];
+  const r=sample();
+  const old=structuredClone(r.report);
+  delete old.meta.decision_version;
+  delete old.executive_summary.decision.version;
+  delete old.data_quality.traceability.version;
+  delete old.data_quality.traceability.allocation;
+  yield ['第七階段',true,old];
+  for (const [name,after] of [['前置暫時緩解','F009'],['回報完成','F003']]) {
+    const plan=demo.planRemediation(r,[
+      {id:after,state:after==='F009'?'partial':'reviewed',checked:true,hours:0,after:[]},
+      {id:'F001',state:'pending',hours:1,after:[after]}],{rate:800,budget:800});
+    demo.applyDecision(r,plan);
+    yield [name,true,structuredClone(r.report)];
+  }
+  for (const percent of [0,25,50,75,100]) {
+    for (const i of [0,1,2]) yield [percent+'% 排列 '+i,true,sample(percent,i).report];
+  }
+  const changes = {
+    最高分: (_,d)=>d.highest=0,
+    假驗收: (_,d)=>d.verified=true,
+    追溯: (_,d,t)=>t.assets[0].findings=['F999'],
+    統計: x=>x.executive_summary.verified_counts.P1=0,
+    順序: x=>x.exposure_priorities.items.reverse(),
+    訊號: x=>x.data_quality.decision_review.score_audit.rows[0].inputs.kev=false,
+    加總: x=>x.data_quality.decision_review.score_audit.rows[1].likelihood.exposure=7,
+    版本: x=>x.meta.decision_version=3,
+    缺欄: x=>{delete x.executive_summary.decision; delete x.data_quality.traceability;},
+    文句: (_,d)=>d.lines[1]='已修復',
+    提案: (_,d,t)=>t.proposals[0].path_id='H2',
+    重複: (_,d,t)=>t.assets.push(t.assets[0]),
+    工時: (_,d,t)=>t.reviews[1].hours=3,
+    假回報: (_,d,t)=>t.reviews[0].verified=true,
+    循環: (_,d,t)=>t.reviews[0].after=['F001'],
+    支出: (_,d)=>d.spent=800,
+    剩餘: (_,d)=>d.remaining_planned=0,
+    配置: (_,d,t)=>t.allocation.alternative.included=['F012'],
+    原排程: (_,d,t)=>t.allocation.scheduled=['F003']
+  };
+  for (const [name,change] of Object.entries(changes)) {
+    const x=structuredClone(a);
+    change(x,x.executive_summary.decision,x.data_quality.traceability);
+    yield [name,false,x];
+  }
+}

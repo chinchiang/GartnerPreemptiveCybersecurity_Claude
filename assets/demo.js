@@ -131,6 +131,8 @@
   function inventoryView(assets, percent) {
     if (!Number.isInteger(percent) || percent < 0 || percent > 100)
       throw new RangeError('模擬清冊完整度須為 0 至 100 的整數');
+    // 授權篩選後才決定子集。代碼以 UTF-16 碼元排序，與 Python 一致。
+    if (percent < 100) assets = [...assets].sort((a,b) => compareId(a.asset_id,b.asset_id));
     const size = Math.round(assets.length * percent / 100);
     return {
       visible: assets.slice(0, size), hidden: assets.slice(size),
@@ -599,7 +601,7 @@
     if (excludedByList.length) missingSummary.push(`依排除清單排除：${excludedByList.join('、')}`);
 
     // S7 管理摘要（O5）：依 reporting.mask_identifiers 決定是否遮罩主機名稱；含「決策請求」與「限制」
-    const totals = reportCounts(rows.assets.slice(0, rows.assets.length - hidden.length), findings, hypotheses, recs);
+    const totals = reportCounts(inventoryView(rows.assets, P.inventoryCompleteness).visible, findings, hypotheses, recs);
     const p1List = findings.filter(f => f.priority === 'P1');
     const ext = p1List.filter(f => f.asset.internet_exposed);
     const top = hypotheses[0];
@@ -1135,7 +1137,7 @@
     ].filter(Boolean).map(f => ({ missing_fields: [], anomalies: [], ...f }));
     return {
       meta: {
-        organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
+        decision_version: 2, organization: scope.organization, analysis_date: scope.analysis_date, generated_by: generatedBy,
         scope_reference: scope.authorized_scope?.authorization_reference || '',
         scoring_rules: `本專案示範規則（task-spec 附錄 A）；風險胃納 ${R.params.riskAppetite}，門檻 P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}；權重 ${JSON.stringify(R.params.weights)}`,
         disclaimer: '本輸出由確定性示範引擎依合成資料產生；語言模型或引擎皆未驗證實際曝險；所有攻擊路徑為假設；任何主動測試與正式環境變更需人工書面授權。'
@@ -1270,7 +1272,7 @@
     const funded = plan?.budget_scenario;
     const high = p => p.P1 + p.P2;
     return {
-      status:invalid ? 'invalid' : plan ? 'selected' : 'unselected',
+      version:2, status:invalid ? 'invalid' : plan ? 'selected' : 'unselected',
       highest:top?.score ?? null, exposed:inputs?.exposed ?? null, exploited_signal:inputs?.kev ?? null,
       topology, pending_paths:topology ? counts.paths_to_check : null,
       conflicts:review.evidence.conflicting_pairs, ambiguous:review.evidence.ambiguous_pairs,
@@ -1335,10 +1337,18 @@
     for (const h of R.hypotheses) for (const id of new Set(h.nodes)) asset(id).paths.push(h.id);
     for (const a of R.recs) asset(a.asset_id).actions.push(a.finding_id);
     const blocked = new Set(plan?.planned.blocked);
-    return { assets:[...index.values()],
+    return { version:2, assets:[...index.values()],
+      allocation:plan ? {
+        hourly_twd:plan.resources.hourly_twd,
+        scheduled:plan.budget_scenario?.included ?? null,
+        alternative:plan.alternative && {
+          status:plan.alternative.status, included:plan.alternative.included,
+          cost_twd:plan.alternative.cost_twd
+        }
+      } : null,
       proposals:R.validation.map(v => ({path_id:v.hypothesis_id, validation_id:v.id})),
       reviews:plan?.order.map(r => ({
-      finding_id:r.id, state:r.state, after:r.after, blocked:blocked.has(r.id),
+      finding_id:r.id, hours:r.hours, state:r.state, after:r.after, blocked:blocked.has(r.id),
       verified:false
     })) ?? null };
   }
@@ -1433,7 +1443,7 @@
     return [...risks];
   }
 
-  const api = { applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

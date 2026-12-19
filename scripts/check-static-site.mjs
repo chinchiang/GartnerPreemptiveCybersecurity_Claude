@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
+import { outputVerdict } from './output-verdict.mjs';
 import { assemble } from './verify-publish.mjs';
 
 const base = 'https://pages.invalid/project/';
@@ -137,7 +138,14 @@ try {
   assert.equal(decision.spent, 0);
   assert.equal(decision.cost, 2400);
   assert.equal(decision.verified, null);
-  assert.equal(full.data_quality.traceability.reviews[0].state,'reviewed');
+  const trace = full.data_quality.traceability;
+  assert.equal(full.meta.decision_version, 2);
+  assert.equal(trace.reviews[0].state,'reviewed');
+  assert.equal(trace.reviews[0].hours,3);
+  assert.equal(trace.allocation.hourly_twd,800);
+  assert.deepEqual(trace.allocation.scheduled,reviewed.budget_scenario.included);
+  assert.deepEqual(trace.allocation.alternative.included,reviewed.alternative.included);
+  assert.equal(outputVerdict(full, JSON.parse(readFileSync('skills/shared/output-schema.json'))),null);
   assert.deepEqual(await page.locator('#decision-lines p').allTextContents(),decision.lines);
   // 攔截剪貼簿，三種瀏覽器都核對實際交付的內容。
   await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{
@@ -152,7 +160,7 @@ try {
   const redacted = await download('#dl-safe');
   assert.equal(redacted.summary, summary);
   assert.ok(decision.lines.slice(1).filter(line => !line.startsWith('人力經費')).every(line => summary.includes(line)));
-  assert.doesNotMatch(JSON.stringify(redacted), /2400|2000 元|F001|A01|traceability|evidence_ref/);
+  assert.doesNotMatch(JSON.stringify(redacted), /2400|2000 元|F001|A01|traceability|evidence_ref|allocation|hourly_twd|hours/);
   assert.match(await page.textContent('#comparison-status'), /已知成本超出預算/);
   const tables = page.locator('#comparison-result [role="region"][tabindex="0"]');
   assert.equal(await tables.count(), 3);
@@ -185,6 +193,8 @@ try {
   await page.fill('#inv', '0');
   await page.dispatchEvent('#inv', 'input');
   assert.equal((await download('#dl-json')).executive_summary.verified_counts.assets, 0);
+  await page.click('#decision-toggle');
+  assert.match(await page.innerText('#decision-lines'), /依授權資產代碼排序取樣/);
   assert.equal(await page.locator('#dl-comparison').count(), 0);
   await page.click('#reset');
   assert.equal(await page.isChecked('#paired-weights'), false);

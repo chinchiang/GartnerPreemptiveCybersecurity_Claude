@@ -24,6 +24,7 @@
       "type": "object",
       "required": ["organization", "analysis_date", "generated_by", "scope_reference", "scoring_rules", "disclaimer"],
       "properties": {
+        "decision_version": {"type":"integer","enum":[2],"description":"完整示範報告的決策及追溯契約版號。模型省略。"},
         "organization": { "type": "string" },
         "analysis_date": { "type": "string" },
         "generated_by": { "type": "string", "description": "平臺／模型名稱與 skill 版本" },
@@ -36,6 +37,30 @@
       "allOf": [{ "$ref": "#/$defs/block" }],
       "required": ["files"],
       "properties": {
+        "decision_review": {
+          "type":"object","description":"本機產生的清冊、計分稽核及逐段複核資訊。早期版本可能只有部分欄位。",
+          "properties":{
+            "score_audit":{"type":"object","required":["weights","rows"],"properties":{
+              "weights":{"type":"object"},
+              "rows":{"type":"array","items":{"type":"object","required":["finding_id","inputs","likelihood","impact","rank"],"properties":{
+                "finding_id":{"type":"string","minLength":1},"rank":{"type":"integer","minimum":1},
+                "inputs":{"type":"object","properties":{"kev":{"type":"boolean"},"exposed":{"type":"boolean"}}},
+                "likelihood":{"type":"object"},"impact":{"type":"object"}
+              }}}
+            }}
+          }
+        },
+        "traceability": {
+          "type": "object", "description": "完整示範報告專用。第 2 版隨報告保存逐項工時、前置、時薪及配置。舊版無版號。",
+          "required": ["assets", "proposals", "reviews"],
+          "properties": {
+            "version": {"type":"integer","enum":[2]},
+            "assets": {"type":"array","items":{"type":"object","required":["asset_id","findings","paths","actions"]}},
+            "proposals": {"type":"array","items":{"type":"object","required":["path_id","validation_id"]}},
+            "reviews": {"type":["array","null"],"items":{"type":"object","required":["finding_id","after","state","blocked","verified"],"properties":{"verified":{"enum":[false]},"hours":{"type":["integer","null"],"minimum":0,"maximum":1000000}}}},
+            "allocation": {"type":["object","null"],"properties":{"hourly_twd":{"type":["integer","null"],"minimum":0,"maximum":1000000},"scheduled":{"type":["array","null"]},"alternative":{"type":["object","null"]}}}
+          }
+        },
         "files": { "type": "array", "items": { "type": "object", "required": ["name", "records", "missing_fields", "anomalies"], "description": "每個檔案都要回報；沒有缺欄位或異常時寫空陣列。", "properties": { "name": { "type": "string" }, "records": { "type": "integer" }, "missing_fields": { "type": "array", "items": { "type": "string" } }, "anomalies": { "type": "array", "items": { "type": "string" } } } } },
         "scope_counts": {
           "type": "object",
@@ -119,6 +144,17 @@
       "allOf": [{ "$ref": "#/$defs/block" }],
       "required": ["text"],
       "properties": {
+        "decision": {
+          "type":"object","description":"本機決策摘要，與追溯版號一致。未查驗實際改善成果。",
+          "required":["status","highest","verified","lines"],
+          "properties":{
+            "version":{"type":"integer","enum":[2]},
+            "status":{"enum":["selected","unselected","invalid"]},
+            "highest":{"type":["number","null"],"minimum":0,"maximum":100},
+            "verified":{"type":"null"},
+            "lines":{"type":"array","items":{"type":"string"}}
+          }
+        },
         "verified_counts": {
           "type": "object",
           "description": "本機產生，模型省略。assets 為納入分析的不重複資產，affected_assets 只計有發現的資產。P1 至 P4 合計為 findings。unique_vulnerabilities 按弱點編號去重，有缺號時填 null，缺號筆數列入 missing_vuln_ids。",
