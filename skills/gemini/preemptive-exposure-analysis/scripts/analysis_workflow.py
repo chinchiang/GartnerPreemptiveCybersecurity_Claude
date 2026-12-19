@@ -2090,6 +2090,100 @@ def _decision_lines(c, d):
     return lines
 
 
+def _replay_scores(review, rows, tier, rules):
+    """依已核對的完整精度分項重播，與 replayScores 共用案例。"""
+    audit = review["score_audit"]
+    w = audit["weights"]
+    l, impact = rules["likelihood"], rules["impact"]
+    trials = [(key, float(format(w[key]+delta, ".15g")))
+              for key in rules["weights"] for delta in (-0.1, 0.1)]
+    trials = [(key, value) for key, value in trials if 0 <= value <= 2]
+    moves = {m["finding_id"]: m for m in review["rank_review"]}
+    supported = set(review["evidence"]["segments"]["supported_entries"])
+    entries = {e["finding_id"]: e for e in review["evidence"]["without_entry"]}
+    if (len(entries) != len(review["evidence"]["without_entry"])
+            or not _matches(review["weight_trials"], len(trials) if rows else 0)):
+        return False
+
+    def score(n, consequence):
+        return round1(max(0, min(10, n))*max(0, min(10, consequence)))
+
+    def scenario(n):
+        return dict(score=n, priority=tier(n))
+
+    sensitive = 0
+    for i, f in enumerate(rows):
+        a = audit["rows"][i]
+        x, parts, fid = a["inputs"], a["likelihood"], f["finding_id"]
+        if len(parts) != 9+int("kev" in x) or set(a["impact"]) != {"base", "crown", "entry"}:
+            return False
+        exploit = parts.get("epss", parts.get("cvss"))
+        raw = (parts["exposure"]+parts["easm"]+parts["exploit"]+exploit+parts.get("kev", 0)
+               +parts["identity"]+parts["config"]+parts["credit"]+parts["gap"]+parts["intel"])
+        base = a["impact"]["base"]+a["impact"]["crown"]
+        consequence = base+a["impact"]["entry"]
+        signals = [parts["exploit"], exploit, parts.get("kev", 0), parts["intel"]]
+        total = signals[0]+signals[1]+signals[2]+signals[3]
+        strongest = score(raw-(total-max(signals)), consequence)
+        unprotected = score(raw-parts["credit"], consequence)
+        if not _matches(f["sensitivity"], dict(
+                strongest_only=scenario(strongest), without_credit=scenario(unprotected),
+                raw_likelihood=round1(raw), raw_impact=round1(consequence),
+                signal_sum=round1(total), control_credit=round1(abs(parts["credit"])))):
+            return False
+        without = score(raw, base)
+        if without != f["score"] and not _matches(entries.pop(fid, None), dict(finding_id=fid, **scenario(without))):
+            return False
+        adjusted = f["score"] if f["asset_id"] in supported else without
+        changed = adjusted != f["score"]
+        if changed:
+            cause = "自身分數改變" if a["solo_rank"] == a["adjusted_rank"] else "自身分數與其他項目均改變"
+        else:
+            cause = "分數與順位不變" if a["rank"] == a["adjusted_rank"] else "其他項目移動"
+        if (a["cause"] != cause or (fid in moves) != (changed or a["rank"] != a["adjusted_rank"])
+                or moves.get(fid, f)["score"] != adjusted):
+            return False
+
+        # 零權重無法還原情資等級，單一合法等級仍須能解釋全部試算。
+        for signal in (l["intel"].values() if x["intel_hits"] else [0]):
+            if signal*w["intel"] != parts["intel"]:
+                continue
+            changes = []
+            low, high = min(f["score"], strongest, without), max(f["score"], unprotected)
+            for key, weight in trials:
+                v = {**w, key: weight}
+                likelihood = ((l["exposed"] if x["exposed"] else 0)*v["exposure"]
+                              + (l["easmIssues"] if x["easm"] else 0)*v["exposure"]
+                              + (l["exploitPublic"] if x["exploit"] else 0)*v["exploit"]
+                              + (l["epss"]*x["epss"] if "epss" in x else x["cvss"]/10*l["cvssFallback"])*v["exploit"]
+                              + (l["kev"] if x.get("kev") else 0)*v["exploit"]
+                              + min(l["identity"]["cap"], x["identities"])*v["identity"]
+                              + min(l["misconfig"]["cap"], x["configs"]*l["misconfig"]["perItem"])*v["control"]
+                              - min(l["controls"]["cap"], x["controls"]*l["controls"]["perItem"])*v["control"]
+                              + min(l["gaps"]["cap"], x["gaps"]*l["gaps"]["perItem"])*v["control"] + signal*v["intel"])
+                n = score(likelihood, (a["business"]+a["data"])*v["impact"]
+                          + (impact["crownJewel"] if x["crown"] else 0)*v["impact"]
+                          + (impact["entry"] if x["entry"] else 0)*v["impact"])
+                low, high = min(low, n), max(high, n)
+                if tier(n) != f["priority"]:
+                    changes.append(dict(key=key, weight=weight, priority=tier(n)))
+            c = review["calibration"][i]
+            if c["low"] == low and c["high"] == high and _matches(f["weight_changes"], changes):
+                break
+        else:
+            return False
+        drivers = []
+        if changes:
+            sensitive += 1
+            drivers.append("權重")
+        for label, value in (("訊號重疊", strongest), ("控制折抵", unprotected), ("入口加分", without)):
+            if tier(value) != f["priority"]:
+                drivers.append(label)
+        if a["drivers"] != drivers:
+            return False
+    return not entries and _matches(review["sensitive_findings"], sensitive)
+
+
 def _decision_evidence(report, review, rows):
     """只核對完整報告內可重算的資料，與 decisionEvidence 共用案例。"""
     rules = load_scoring_rules()
@@ -2162,6 +2256,8 @@ def _decision_evidence(report, review, rows):
                 or parts["exposure"] != (likelihood["exposed"]*w["exposure"] if x["exposed"] else 0)
                 or parts["easm"] != (likelihood["easmIssues"]*w["exposure"] if x["easm"] else 0)):
             return False
+    if report["meta"].get("score_version") and not _replay_scores(review, rows, tier, rules):
+        return False
     rule = rules["feasibility"]
     for h in report["attack_path_hypotheses"]["items"]:
         nodes = [values.get(n, rule["unknownNode"]) for n in h["node_ids"]]
@@ -2576,6 +2672,28 @@ def _brief_links(brief):
             yield f"{title} {i} → " + (f"{source} {n}" if n else "對應待查")
 
 
+def _ranking_note(row):
+    # 與示範引擎依相同順序逐項相加，避免不同 Python 版本的浮點加總差異。
+    def total(parts):
+        n = 0
+        for value in parts.values():
+            n += value
+        return n
+
+    likelihood, impact = total(row["likelihood"]), total(row["impact"])
+    score = round1(max(0, min(10, likelihood))*max(0, min(10, impact)))
+    notes = [f"套用上下限後為 {score:g} 分，分數較高者 {row['rank']-1} 筆"]
+    if not 0 <= likelihood <= 10:
+        notes.append("可能性已受上下限限制")
+    if not 0 <= impact <= 10:
+        notes.append("影響已受上下限限制")
+    if row["tied"] > 1:
+        notes.append("同分時代碼順序不代表優先差異")
+    if row["rank"] <= 10 < row["rank"]+row["tied"]-1:
+        notes.append("前十名含全部並列項目")
+    return "，".join(notes)
+
+
 def local_markdown(report, summary, review):
     """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
     lines = []
@@ -2636,7 +2754,7 @@ def local_markdown(report, summary, review):
         fallback = "（未知等級採 Internal）" if row["internal_default"] else ""
         notes.append(f"- 第 {i} 筆原順位 {row['rank']}，只調整本筆為第 {row['solo_rank']} 名，"
                      f"全部調整為第 {row['adjusted_rank']} 名，同分筆數（含本筆）{row['tied']} → {row['adjusted_tied']}，"
-                     f"入口證據試算結果為{row['cause']}。可能性加權後相加，{terms}。"
+                     f"入口證據試算結果為{row['cause']}。{_ranking_note(row)}。可能性加權後相加，{terms}。"
                      f"影響為業務與資料加權 {impact['base']:.12g}{fallback} ＋ 關鍵資產 {impact['crown']:.12g} "
                      f"＋ 入口 {impact['entry']:.12g}。距門檻 {interval['margin']} 分，試算 {interval['low']} 至 "
                      f"{interval['high']} 分，跨級因素為{'、'.join(row['drivers']) or '無'}。")

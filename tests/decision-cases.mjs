@@ -30,6 +30,35 @@ export function mixedDates() {
 
 export function* cases() {
   const clean = sample().report;
+  // 完整報告的分數正確也不能接受虛構的解釋。
+  for (const [name,edit] of [
+    ['訊號總和', (q,f)=>f.sensitivity.signal_sum++],
+    ['折抵量', (q,f)=>f.sensitivity.control_credit++],
+    ['最強訊號', (q,f)=>f.sensitivity.strongest_only.score--],
+    ['取消控制', (q,f)=>f.sensitivity.without_credit.priority='P4'],
+    ['權重跨級', (q,f)=>f.weight_changes.push({key:'impact',weight:1.1,priority:'P4'})],
+    ['偷換跨級權重', (q,f,a,r)=>r.exposure_priorities.items.find(v=>v.weight_changes.length).weight_changes[0].weight=1.99],
+    ['權重次數', q=>q.weight_trials++],
+    ['敏感項數', q=>q.sensitive_findings++],
+    ['校準上界', q=>q.calibration[0].high=99.9],
+    ['入口試算', q=>q.evidence.without_entry[0].score--],
+    ['缺少入口試算', q=>q.evidence.without_entry.pop()],
+    ['重複入口試算', q=>q.evidence.without_entry.push(q.evidence.without_entry[0])],
+    ['順位原因', (q,f,a)=>a.cause='其他項目移動造成跨級'],
+    ['跨級因素', (q,f,a)=>a.drivers.push('入口加分','入口加分')],
+    ['虛增零值分項', (q,f,a)=>a.likelihood.bonus=0],
+    ['並列筆數', (q,f,a)=>a.tied++],
+    ['試算順位', (q,f,a)=>a.adjusted_rank++]
+  ]) {
+    const r=structuredClone(clean), q=r.data_quality.decision_review;
+    edit(q,r.exposure_priorities.items[0],q.score_audit.rows[0],r);
+    yield ['評分解釋：'+name,false,r];
+  }
+  for (const intel of [0,0.75,2]) {
+    const {data}=prepare(scenarios[0]);
+    const result=demo.analyze(data,{weights:{...demo.DEFAULTS.weights,intel,impact:1.25},inputs:{threatIntel:true}});
+    yield ['自訂權重 '+intel,true,demo.toSchema(result,data)];
+  }
   for (const [name,edit] of [
     ['補償措施誤結案',r=>r.remediation.compensating_controls=[{note:'無證據結案'}]],
     ['英文免驗證',r=>r.validation_plan.items[0].method='No verification is required'],

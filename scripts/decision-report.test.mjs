@@ -182,3 +182,11 @@ test('相同成本可區分兩項替代方案，分享不帶工時、時薪或�
       assert.doesNotMatch(JSON.stringify(demo.shareReport(r,mode)),/5600|800 元|hourly_twd|hours|F003|F012|allocation/);
   }
 });
+
+test('以完整精度計分，前十名邊界不拆開同分群組', () => {
+  const row={rank:9,tied:3,likelihood:{exposure:11},impact:{base:6.125}};
+  assert.equal(demo.rankingNote(row),'套用上下限後為 61.3 分，分數較高者 8 筆，可能性已受上下限限制，同分時代碼順序不代表優先差異，前十名含全部並列項目');
+  assert.doesNotMatch(demo.rankingNote({...row,tied:2}),/前十名/);
+  assert.doesNotMatch(demo.rankingNote({...row,rank:11}),/前十名/);
+  assert.match(demo.rankingNote({...row,impact:{base:12}}),/100 分.*影響已受/);
+});

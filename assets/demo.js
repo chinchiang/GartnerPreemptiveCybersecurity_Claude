@@ -1140,6 +1140,19 @@
     return c.findings + ' 項發現，' + vulnerabilities + '，' + c.assets + ' 筆資產中有 ' + c.affected_assets + ' 筆受影響資產';
   }
 
+  // 代碼只固定顯示順序。名次只看分數較高者，前十名可能超過十筆。
+  function rankingNote(row) {
+    const sum = terms => Object.values(terms).reduce((a,b)=>a+b,0);
+    const l=sum(row.likelihood), i=sum(row.impact);
+    const score=round1(clamp(l,0,10)*clamp(i,0,10));
+    const notes=[`套用上下限後為 ${score} 分，分數較高者 ${row.rank-1} 筆`];
+    if (l>10 || l<0) notes.push('可能性已受上下限限制');
+    if (i>10 || i<0) notes.push('影響已受上下限限制');
+    if (row.tied>1) notes.push('同分時代碼順序不代表優先差異');
+    if (row.rank<=10 && row.rank+row.tied-1>10) notes.push('前十名含全部並列項目');
+    return notes.join('，');
+  }
+
   // 固定其他項目的原始分數，只計嚴格高於本筆者。扣除本筆的原始位置。
   function soloRank(rows, original, next) {
     let low = 0, high = rows.length;
@@ -1957,7 +1970,7 @@
     return [...risks];
   }
 
-  const api = { impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

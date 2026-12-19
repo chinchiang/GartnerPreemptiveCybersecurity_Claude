@@ -42,6 +42,13 @@ class DecisionIntegrity(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         periods.snapshot(report)
 
+    def test_ranking_note(self):
+        row = dict(rank=9, tied=3, likelihood=dict(exposure=11), impact=dict(base=6.125))
+        self.assertEqual(periods.workflow._ranking_note(row),
+                         "套用上下限後為 61.3 分，分數較高者 8 筆，可能性已受上下限限制，同分時代碼順序不代表優先差異，前十名含全部並列項目")
+        self.assertNotIn("前十名", periods.workflow._ranking_note(dict(row, tied=2)))
+        self.assertNotIn("前十名", periods.workflow._ranking_note(dict(row, rank=11)))
+
     def test_partial_signals(self):
         program = """import {prepare,scenarios} from './scripts/scenarios.mjs';
         import demo from './assets/demo.js';
