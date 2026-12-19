@@ -238,10 +238,18 @@ try {
   const [combined] = await Promise.all([page.waitForEvent('download'),page.click('#dl-json')]);
   const detailed = await readFile(await combined.path());
   const assessmentSha256 = createHash('sha256').update(detailed).digest('hex');
-  assert.equal(detailed.length,8627987);
-  assert.equal(assessmentSha256,'783411b4242e96badae2c82f41c42319e41454788c66a17678114f8d256e8628');
+  assert.equal(detailed.length,8628256);
+  assert.equal(assessmentSha256,'63aeab687e74f4a88c9857d0b7b152d56208da596c22f509cd745b641f835d25');
   assert.ok(detailed.length < 9*1024*1024);
-  assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(detailed),null,2)).digest('hex'),
+  const priorAssessment = JSON.parse(detailed);
+  const lines = priorAssessment.executive_summary.decision.lines;
+  const main = lines.findIndex(line=>line.startsWith('主要效益試算'));
+  assert.ok(main>=0 && lines[main+1].startsWith('以下僅比較人力方案'));
+  lines.splice(main,2);
+  priorAssessment.data_quality.traceability.allocation.assessment.version=1;
+  assert.equal(createHash('sha256').update(JSON.stringify(priorAssessment)).digest('hex'),
+    '783411b4242e96badae2c82f41c42319e41454788c66a17678114f8d256e8628');
+  assert.equal(createHash('sha256').update(JSON.stringify(priorAssessment,null,2)).digest('hex'),
     'c34ab59f6298f87fe5480932e2a61594c16904de9237be73e4692b6a5be05983');
   const estimate = JSON.parse(detailed).data_quality.traceability.allocation.assessment.estimate;
   assert.deepEqual(estimate,{included:210,labor_twd:840000,spent_twd:945000,balance_twd:0,

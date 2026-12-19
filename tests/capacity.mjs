@@ -112,12 +112,20 @@ function checkSelectedReports() {
         const rich = rows.map(row=>({...row,fit:'yes',extra:1000000}));
         demo.applyDecision(r,demo.planRemediation(r,rich,{rate:800,budget:900000,totalBudget:1000000}));
         const assessed = demo.exportJSON(r.report);
-        assert.equal(Buffer.byteLength(assessed),8708634);
+        assert.equal(Buffer.byteLength(assessed),8708900);
         assert.ok(Buffer.byteLength(assessed)<16*1024*1024);
         assert.equal(createHash('sha256').update(assessed).digest('hex'),
-          '4163905c41e40475a958028c1d6bb8d518c88987df919136e48763661acf9b59');
+          '1b046ae9fbf635fa27e66a6f5d55fcad8eb141cf2e6c3e18963b22c2fc0d50c1');
         assert.ok(Buffer.byteLength(assessed) < 9*1024*1024);
-        assert.equal(createHash('sha256').update(JSON.stringify(JSON.parse(assessed),null,2)).digest('hex'),
+        const priorAssessment = JSON.parse(assessed);
+        const lines = priorAssessment.executive_summary.decision.lines;
+        const main = lines.findIndex(line=>line.startsWith('主要效益試算'));
+        assert.ok(main>=0 && lines[main+1].startsWith('以下僅比較人力方案'));
+        lines.splice(main,2);
+        priorAssessment.data_quality.traceability.allocation.assessment.version=1;
+        assert.equal(createHash('sha256').update(JSON.stringify(priorAssessment)).digest('hex'),
+          '4163905c41e40475a958028c1d6bb8d518c88987df919136e48763661acf9b59');
+        assert.equal(createHash('sha256').update(JSON.stringify(priorAssessment,null,2)).digest('hex'),
           '7aacdc443b727a69a8a40b7380b53163451da88e4df3ec8fd6beadeb00127253');
         assert.ok(r.report.data_quality.decision_review.score_audit.rows.every(row=>row.inputs.consequences==='4--'));
         continue;

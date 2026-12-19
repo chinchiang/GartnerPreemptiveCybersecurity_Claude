@@ -83,7 +83,7 @@
             "allocation": {"type":["object","null"],"properties":{"hourly_twd":{"type":["integer","null"],"minimum":0,"maximum":1000000},"scheduled":{"type":["array","null"]},
               "assessment":{"type":"object","description":"依 reviews 排序的適用性、非人力成本與總預算試算。",
                 "required":["version","verified","fit","extra_twd","outcomes","cap_twd","estimate"],
-                "properties":{"version":{"enum":[1]},"verified":{"enum":[false]},
+                "properties":{"version":{"enum":[1,2]},"verified":{"enum":[false]},
                   "fit":{"type":"array","items":{"enum":["unknown","yes","no"]}},
                   "extra_twd":{"type":"array","items":{"type":["integer","null"],"minimum":0,"maximum":1000000}},
                   "cap_twd":{"type":["integer","null"],"minimum":0,"maximum":1000000}}},

@@ -609,6 +609,7 @@
       { stage: '改善方案核准', who: '變更委員會 / OT 負責人', what: '正式環境變更、OT 變更與維護窗口' },
       { stage: '驗證執行授權', who: 'CISO', what: '任何外部掃描、BAS 或滲透測試須書面授權' }
     ];
+    if (findings.some(f=>f.calculation?.inputs.consequences?.includes('5'))) reviewPoints.unshift(impactPoint());
     const missingSummary = [...new Set(findings.flatMap(f => f.missing))];
     if (S.inactiveEdges) missingSummary.push(`排除 ${S.inactiveEdges} 條未生效、已失效、日期無效或觀測逾期的拓樸關係`);
     if (S.excludedEdges) missingSummary.push(`排除 ${S.excludedEdges} 條與對外狀態矛盾或無法支持後續移動的資料關係`);
@@ -861,7 +862,7 @@
     const assets = rows=>new Set(rows.map(f=>f.asset_id)).size;
     const fewer = assets(high)-assets(left);
     const p1 = left.filter(f=>f.priority==='P1').length;
-    return {version:1, verified:false, fit, extra_twd, outcomes, cap_twd:cap, missing,
+    return {version:2, verified:false, fit, extra_twd, outcomes, cap_twd:cap, missing,
       known_twd:known, total_twd:missing ? null : known,
       minimum_shortfall_twd:cap==null ? null : Math.max(0,known-cap),
       estimate:cap==null ? null : {included:included.size, labor_twd:labor, spent_twd:spent,
@@ -1402,7 +1403,23 @@
     return { quality, grades, changes, note };
   }
 
-  // 完整報告以一開始的序號追溯，避免把名稱與外部文字帶入管理摘要。
+  // 完整報告以 1 為起始序號，避免把名稱與外部文字帶入管理摘要。
+  // 重大衝擊也須涵蓋未列入改善清單的 P3、P4。
+  function impactIndexes(review,findings) {
+    const audit = review?.score_audit?.rows??[];
+    const ids = new Set(audit.filter(row=>row.inputs.consequences?.includes('5')).map(row=>row.finding_id));
+    return (findings??audit).flatMap((row,i)=>ids.has(row.finding_id) ? [i+1] : []);
+  }
+
+  function impactReview(indexes) {
+    if (!indexes.length) return [];
+    return ['重大衝擊複核　'+indexes.length+' 項發現涉及中斷、人身安全或復原衝擊第 5 級。請營運及安全負責人優先複核，原始分級不變。'];
+  }
+
+  function impactPoint() {
+    return {stage:'重大衝擊複核',who:'營運及安全負責人',what:'依管理摘要的發現序號逐筆核對停機、人身安全及復原後果，低分仍須複核'};
+  }
+
   function reportBrief(report) {
     const findings = report.exposure_priorities.items, actions = report.remediation.items;
     const paths = report.attack_path_hypotheses.items;
@@ -1425,6 +1442,8 @@
       `根本修正 ${root} 項、暫時緩解 ${temp} 項、類型待查 ${actions.length-root-temp} 項。請確認負責人、核准與驗收證據，暫時緩解保留原風險。`,
       `路徑假設 ${paths.length} 條，其中 ${supported} 條有時序一致的網路紀錄。驗證提案涵蓋 ${new Set(proposal_paths.filter(Boolean)).size} 條假設。未證實可達或阻斷。`
     ];
+    const indexes = impactIndexes(review,findings);
+    if (indexes.length) lines.push(...impactReview(indexes),'重大衝擊待查發現序號　'+indexes.join('、')+'。');
     return {version:1,lines,action_findings,proposal_paths};
   }
 
@@ -1580,7 +1599,9 @@
   // 分享版只從本機計算結果挑選數值和固定列舉。即使關閉管理摘要遮罩，也不沿用任何報告文字。
   function decisionCounts(review) {
     const changes = review.rank_review.filter(r => r.crosses).length;
-    const gaps = review.path_checks.filter(c => Object.values(c).some(a => a.length)).length;
+    const grades = review.path_assurance?.support?.grades;
+    const gaps = review.path_checks.filter((c,i) =>
+      c.misaligned===true || grades?.[i]==='misaligned' || Object.values(c).some(a => a.length)).length;
     return { priority_changes:changes, paths_to_check:gaps };
   }
 
@@ -1683,14 +1704,33 @@
     })) ?? null };
   }
 
+  // 對外只重建核對過的數量，不帶出費用、識別碼與適用性明細。
+  function managedLines(counts, decision, assessment, financial) {
+    const lines = decisionLines(counts,decision,financial);
+    if (decision.status!=='selected' || !assessment) return lines;
+    if (assessment.version===2) {
+      const e = assessment.estimate;
+      const high = counts.P1+counts.P2;
+      const valid = (n,max)=>Number.isSafeInteger(n) && n>=0 && n<=max;
+      if (e && (!valid(e.p1,counts.P1) || !valid(e.p2,counts.P2) || !valid(e.included,decision.selected) ||
+        e.p1+e.p2+e.included!==high || !valid(e.fewer_assets,e.included))) throw Error('數值異常');
+      const main = e ? '主要效益試算　符合條件且預算內納入 '+e.included+' 項，若根本修正成功，剩餘 P1 '+e.p1+
+        ' 項、P2 '+e.p2+' 項，減少高優先資產 '+e.fewer_assets+' 筆。尚未驗收。' :
+        '主要效益試算　未填總預算，暫停估算可執行效益。';
+      const start = lines.findIndex(s=>s.startsWith('改善試算'));
+      lines.splice(start,0,main,'以下僅比較人力方案，未套用適用性及其他費用，不得認列為可執行效益。');
+    }
+    if (financial) lines.push(assessmentLine(assessment));
+    return lines;
+  }
+
   function applyDecision(R, plan, invalid = false) {
     if (R.refused || !R.report || R.report.refused) throw Error('無授權結果');
     const report = R.report;
     const summary = report.executive_summary;
     const d = decisionData(R, report.data_quality.decision_review, summary.decision.topology,
       invalid ? null : plan, invalid);
-    d.lines = decisionLines(summary.verified_counts, d, true);
-    if (!invalid && plan?.assessment) d.lines.push(assessmentLine(plan.assessment));
+    d.lines = managedLines(summary.verified_counts,d,plan?.assessment,true);
     summary.decision = d;
     report.data_quality.traceability = traceability(R, invalid ? null : plan);
   }
@@ -1701,6 +1741,7 @@
     const counts = reportCounts(visible, result.findings, result.hypotheses, result.recs);
     const summary = [countLine(counts), 'P1 / P2 / P3 / P4 各 ' + [counts.P1, counts.P2, counts.P3, counts.P4].join(' / ') + ' 項',
       (result.report?.executive_summary?.decision?.topology === false ? '未提供或未啟用拓樸，' : counts.paths + ' 條未驗證路徑假設，') + counts.recommendations + ' 項改善建議',
+      ...impactReview(impactIndexes(result.report?.data_quality?.decision_review)),
       ...(result.report?.data_quality?.decision_review?.rank_review && counts.paths ?
         [decisionBrief(result.report.data_quality.decision_review)] : []),
       !counts.assets ? '無可分析資產，無法判斷風險' : !counts.findings ? '無發現不代表零風險' : '排程前請核對資料涵蓋、時效與跨級項目'
@@ -1717,8 +1758,9 @@
           ['selected','blocked','reported','remaining_planned','remaining_reported','remaining_funded','fewer_assets']
             .some(k=>!count(decision[k],high))) throw Error('數值異常');
     }
-    const shared = decision ? summary + '\n' + decisionLines(counts, decision).slice(1).join('\n') +
-      (decision.status==='selected' ? '\n人力方案未計入適用性與其他費用，請另核對完整報告。' : '') : summary;
+    const assessment = result.report?.data_quality?.traceability?.allocation?.assessment;
+    const shared = decision ? summary + '\n' + managedLines(counts,decision,assessment,false).slice(1).join('\n') +
+      (decision.status==='selected' && assessment?.version!==2 ? '\n人力方案未計入適用性與其他費用，請另核對完整報告。' : '') : summary;
     if (!technical) return shared;
     const aliases = new Map(visible.map((a, i) => [a.asset_id, '資產' + (i + 1)]));
     const asset = id => {
@@ -1800,7 +1842,7 @@
     return [...risks];
   }
 
-  const api = { reportBrief, briefLinks, assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

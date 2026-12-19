@@ -52,6 +52,15 @@ class DecisionIntegrity(unittest.TestCase):
             audit = periods.workflow._review_basis(data)[0]["score_audit"]
             self.assertEqual(audit, report["data_quality"]["decision_review"]["score_audit"])
 
+    def test_draft_claims(self):
+        report = dict(attack_path_hypotheses={"items": []}, validation_plan={"items": []},
+                      exposure_priorities={"items": [dict(priority="P1", score=90)]},
+                      remediation={"items": [dict(priority="P1")]})
+        for text in ("P1 共九十九項", "P1 / P2 / P3 / P4 各 0 / 0 / 0 / 0 項",
+                     "改善建議 1 建議 99 天內複核", "所有風險均已解除"):
+            self.assertFalse(periods.workflow.draft_matches(text, report))
+        self.assertTrue(periods.workflow.draft_matches("P1 共 1 項，改善建議 1 建議 1 天內複核", report))
+
     def test_inventory(self):
         rows = [{"asset_id": "A%02d" % n} for n in range(1, 13)]
         for percent in (0, 25, 50, 75, 100):

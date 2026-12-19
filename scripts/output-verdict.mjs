@@ -125,7 +125,7 @@ export function evidenceProblems(value, bundle) {
       continue;
     }
     if (typeof item !== 'string') continue;
-    const text = item.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '');
+    const text = item.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu, '');
     for (const [id] of text.matchAll(/(?<![A-Z0-9_-])(?:(?:CVE|SYN)-[0-9]{4}-[0-9]{4,}|[AFKT][0-9]{2,}|SYNTHETIC-(?:GROUP|OT)-[A-Z0-9-]+)(?![A-Z0-9_-])/giu)) {
       if (!allowed.has(id.toUpperCase())) errors.add('unknown_reference');
     }
@@ -160,7 +160,7 @@ function unsafeMethod(value) {
 
 // 只轉換筆數前的中文數字，避免改到資產名稱或一般敘述。
 function countText(summary) {
-  return summary.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/gu, '').replace(/最高優先(?:級|層級)/gu, 'P1')
+  return summary.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu, '').replace(/最高優先(?:級|層級)/gu, 'P1')
     .replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台臺部種處])/gu, token => {
       let total = 0, digit = 0;
       for (const ch of token.replaceAll('兩', '二').replaceAll('〇', '零')) {
@@ -488,7 +488,7 @@ function decisionEvidence(report, review, rows) {
     const edges=h.edges.map(line=>({trust:/；(identity|misconfig)）$/u.exec(line)?.[1]}));
     if(edges.length!==h.node_ids.length || scorePath(h.node_ids,edges)!==h.feasibility) return false;
   }
-  const actions=report.remediation.items, s=report.executive_summary;
+  const actions=report.remediation.items;
   if(moves.size || actions.length!==review.follow_up.length || actions.some((r,i)=>{
     const due=review.follow_up[i];
     return due.finding_id!==r.finding_id || due.review_days!==(r.priority==='P1'?1:7) || !nonBlank(due.checkpoint) ||
@@ -496,25 +496,48 @@ function decisionEvidence(report, review, rows) {
       [r,r.plan].some(v=>('verified' in v && v.verified!==false) ||
         ['actual_savings_twd','verified_reduction','accepted_at'].some(k=>k in v));
   })) return false;
-  const text=countText([s.text,...(s.decisions_requested??[])].join('\n'));
-  for(const [,p1,p2] of text.matchAll(/P1\s*\/\s*P2\s*(?:分別為|為|共|:|=)?\s*([0-9]+)\s*\/\s*([0-9]+)/gi))
-    if(+p1!==s.verified_counts.P1 || +p2!==s.verified_counts.P2) return false;
+  return true;
+}
+
+export function managementClaims(value,rows,actions) {
+  const text=countText(value).replace(/\s+/gu,' ');
+  const counts={P1:0,P2:0,P3:0,P4:0};
+  let highest;
+  for (const row of rows) {
+    counts[row.priority]++;
+    highest=Math.max(highest??0,row.score);
+  }
+  if (/風險\s*(?:均|都|全數|全部|已){1,3}\s*(?:消除|解除|歸零)|(?:無須|不需|不必)再?(?:人工)?複核/u.test(text)) return false;
+  for (const [,levels] of text.matchAll(/P1\s*\/\s*P2\s*\/\s*P3\s*\/\s*P4\s*(?:各為|各|分別為|為|共|:|=)\s*(\d+(?:\s*\/\s*\d+){3})/giu))
+    if (levels.split('/').some((n,i)=>+n!==counts['P'+(i+1)])) return false;
+  for (const [,index,days] of text.matchAll(/改善建議\s*第?\s*(\d{1,10})\s*(?:項|:|,)?\s*(?:建議|應|須)?\s*於?\s*(\d+)\s*天內複核/gu)) {
+    const action=actions[+index-1];
+    if (!action || +days!==(action.priority==='P1'?1:7)) return false;
+  }
+  for(const [,p1,p2] of text.matchAll(/P1\s*\/\s*P2\s*(?:各為|各|分別為|為|共|:|=)?\s*([0-9]+)\s*\/\s*([0-9]+)/gi))
+    if(+p1!==counts.P1 || +p2!==counts.P2) return false;
   for(const [,k,n] of text.matchAll(/(P[1-4])\s*(?:共|為|有|:|=|\()?\s*([0-9]+)\s*[筆項件](?!\s*對外曝露)/gi))
-    if(+n!==s.verified_counts[k.toUpperCase()]) return false;
+    if(+n!==counts[k.toUpperCase()]) return false;
   for(const [,n,k] of text.matchAll(/([0-9]+)\s*[筆項件]\s*(P[1-4])/gi))
-    if(+n!==s.verified_counts[k.toUpperCase()]) return false;
+    if(+n!==counts[k.toUpperCase()]) return false;
   for(const [,n] of text.matchAll(/最高分\s*(?:為|:|=)?\s*([0-9]+(?:\.[0-9]+)?)/g))
-    if(+n!==rows[0]?.score) return false;
+    if(+n!==highest) return false;
   return !/已全數修復|已完成改善|已通過驗收/.test(text);
 }
 
 
 function consistentDecision(report) {
   const {data_quality:q, executive_summary:s} = report;
+  if (!report.refused && s && report.exposure_priorities?.items &&
+      !managementClaims([s.text,s.decision_note,...(s.decisions_requested??[])].join('\n'),
+        report.exposure_priorities.items,report.remediation?.items??[])) return false;
   const version = report.meta?.decision_version;
   const review = q?.decision_review ?? {};
   if ('briefing_version' in (report.meta??{}) || 'briefing' in review) {
     if (report.meta.briefing_version!==1 || !isDeepStrictEqual(review.briefing,demo.reportBrief(report))) return false;
+    if (demo.impactIndexes(review).length &&
+        !isDeepStrictEqual(report.human_review_points[0],{...demo.impactPoint(),status:'pending'})) return false;
+    if (!isDeepStrictEqual(s.evidence_review,demo.decisionCounts(review))) return false;
     const actions = report.remediation.items;
     if (review.follow_up.length!==actions.length || actions.some((a,i)=>
       review.follow_up[i].finding_id!==a.finding_id || review.follow_up[i].review_days!==(a.priority==='P1'?1:7))) return false;
@@ -607,6 +630,7 @@ function consistentDecision(report) {
       ...(a && {fit:a.fit[i],extra:a.extra_twd[i]}),
       state:r.state,after:r.after,checked:r.state==='reviewed'})),legacy ? {} :
       {rate:t.allocation.hourly_twd,budget:d.budget,...(a && {totalBudget:a.cap_twd})});
+    if (a?.version===1 && plan?.assessment) plan.assessment.version=1;
     if (!plan || plan.error) return false;
   }
   demo.applyDecision(R,plan,d.status==='invalid');
