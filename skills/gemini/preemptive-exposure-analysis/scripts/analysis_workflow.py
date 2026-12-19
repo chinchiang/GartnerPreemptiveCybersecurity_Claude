@@ -1887,7 +1887,10 @@ def local_markdown(report, summary, review):
     notes.extend(f"- 改善建議 {i}　建議 {row['review_days']} 天內複核，{row['checkpoint']}"
                  for i, row in enumerate(review["follow_up"], 1))
     notes.append(f"- 不計入口加分時有 {len(evidence['without_entry'])} 項分數改變。請比對 JSON 複核清單。")
-    return ("## 管理摘要（本機產生）\n\n" + summary["decision_note"] + "\n\n" + summary["text"] +
+    counts = summary["evidence_review"]
+    brief = (f"僅保留證據齊備的網路入口加分後，{counts['priority_changes']} 項可能跨級。"
+             f"{counts['paths_to_check']} 條假設待補證。請核對 JSON 的 rank_review 及 path_checks，原始分級不變。")
+    return ("## 管理摘要（本機產生）\n\n" + summary["decision_note"] + "\n\n" + brief + "\n\n" + summary["text"] +
             "\n\n## 依 JSON 順序複核\n\n" + "\n".join(notes) +
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
 
@@ -1908,7 +1911,7 @@ def _review_basis(source, projected=None):
             if not (rows[key] if shape == "rows" else rows[key][shape["rows"]])]
     topo = rows["topology"]
     day = source["scope"].get("analysis_date")
-    _, rejected, conflict, inactive = _path_edges(topo["edges"], assets, assets, topo["crown_jewels"], day)
+    edges, rejected, conflict, inactive = _path_edges(topo["edges"], assets, assets, topo["crown_jewels"], day)
     periods = {}
     groups = {}
     evidence = dict(observation_gaps=0, rejected_observations=0, ambiguous_pairs=0, conflicting_pairs=0)
@@ -1944,6 +1947,7 @@ def _review_basis(source, projected=None):
     changes = {key: [] for key in findings.values()}
     evidence["without_entry"] = []
     calibration = []
+    rank_review = []
     trials = 0
     if assets and findings:
         rules = load_scoring_rules()
@@ -1955,11 +1959,36 @@ def _review_basis(source, projected=None):
         bounds = {f["finding_id"]: [f["score"], f["sensitivity"]["strongest_only"]["score"],
                                    f["sensitivity"]["without_credit"]["score"]] for f in original}
         trial = {**raw, "topology": {**topo, "edges": []}}
-        for f in _score_findings(trial, None, rules, "balanced", 100, effects):
+        without = _score_findings(trial, None, rules, "balanced", 100, effects)
+        for f in without:
             fid = f["finding_id"]
             bounds[fid].append(f["score"])
             if f["score"] != scores[fid]:
                 evidence["without_entry"].append(dict(finding_id=findings[fid], score=f["score"], priority=f["priority"]))
+        def complete_network(edge):
+            start = edge["from"]
+            complete, trust, seen = periods[(names[start], names[edge["to"]])]
+            return complete and seen and (trust == "network" or (start == "internet" and trust == "exposed"))
+
+        supported = reachable_entries([e for e in edges if complete_network(e)], topo["crown_jewels"],
+                                      rules["feasibility"]["maxHops"])
+        adjusted = {f["finding_id"]: f for f in without}
+        for f in original:
+            if f["asset_id"] in supported:
+                adjusted[f["finding_id"]] = f
+
+        def ranks(rows):
+            by_score = {}
+            return {f["finding_id"]: by_score.setdefault(f["score"], i) for i, f in enumerate(rows, 1)}
+
+        before = ranks(original)
+        after = ranks(sorted(adjusted.values(), key=lambda f: -f["score"]))
+        for fid in before:
+            row = adjusted[fid]
+            if scores[fid] != row["score"] or before[fid] != after[fid]:
+                rank_review.append({"finding_id": findings[fid], "from": before[fid], "to": after[fid],
+                                    "score": row["score"], "priority": row["priority"],
+                                    "crosses": row["priority"] != base[fid]})
         if base:
             for key, weight in rules["weights"].items():
                 for delta in (-0.1, 0.1):
@@ -1987,6 +2016,7 @@ def _review_basis(source, projected=None):
                                  not topo["crown_jewels"] else "not_found")
     quality["evidence"] = evidence
     quality["calibration"] = calibration
+    quality["rank_review"] = rank_review
     return quality, periods, changes
 
 
@@ -2030,6 +2060,9 @@ def _attach_review(data, bundle):
                                  else "期間齊備，待核對權限" if identity
                                  else "期間齊備，待核對可達性")
     data["data_quality"]["decision_review"] = quality
+    data["executive_summary"]["evidence_review"] = {
+        "priority_changes": sum(r["crosses"] for r in quality["rank_review"]),
+        "paths_to_check": sum(any(c.values()) for c in quality["path_checks"])}
     limits = quality["empty_or_disabled"] or data["data_quality"]["missing_inputs"]
     notes = ["無可分析資產，無法判斷風險" if not assets else "無發現不代表零風險" if not findings else "",
              "先核對資料涵蓋與排除原因" if limits else "請確認資料仍有效",

@@ -1,6 +1,8 @@
 """在本機比對兩份完整 JSON 報告，僅輸出統計，不傳輸資料。"""
 import argparse
+import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -16,15 +18,20 @@ def reject_constant(_):
     raise ValueError
 
 
-def load(path):
+def read_document(path):
     if not path.is_file():
         raise ValueError
     with path.open("rb") as stream:
         raw = stream.read(MAX_REPORT + 1)
     if len(raw) > MAX_REPORT:
         raise ValueError
-    return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=workflow._unique_fields,
+    data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=workflow._unique_fields,
                       parse_constant=reject_constant)
+    return data, hashlib.sha256(raw).hexdigest()
+
+
+def load(path):
+    return read_document(path)[0]
 
 
 def required(value):
@@ -140,12 +147,55 @@ def compare(previous, current):
     return result
 
 
+def follow_up(previous, current, ledger, hashes):
+    """使用兩份完整報告與人工驗收紀錄，僅輸出彙總，不讀取外部證據內容。"""
+    result = compare(previous, current)
+    _, start, basis, old = snapshot(previous)
+    _, end, other, new = snapshot(current)
+    if (not isinstance(ledger, dict) or set(ledger) != {"previous_sha256", "current_sha256", "reviews"}
+            or (ledger["previous_sha256"], ledger["current_sha256"]) != hashes
+            or not isinstance(ledger["reviews"], list)):
+        raise ValueError
+    targets = {item["finding_id"] for item in previous["remediation"]["items"]}
+    seen = set()
+    accepted = set()
+    for row in ledger["reviews"]:
+        if not isinstance(row, dict) or set(row) != {"finding_id", "reviewed_on", "outcome", "evidence_ref"}:
+            raise ValueError
+        key, day = required(row["finding_id"]), required(row["reviewed_on"])
+        if (key not in targets or key not in old or key in seen or not workflow._is_full_date(day)
+                or not start < day <= end or row["outcome"] not in ("accepted", "partial", "failed")
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", required(row["evidence_ref"]))):
+            raise ValueError
+        seen.add(key)
+        if row["outcome"] == "accepted":
+            accepted.add(key)
+    # 代碼重編不能把同一資產與弱點組合誤列為改善。未再出現仍需人工複核。
+    present = {row[:2] for row in new.values()}
+    remaining = {key for key in targets if old[key][:2] in present}
+    inventory = current["data_quality"]["inventory_basis"]
+    comparable = basis == other and inventory["authorized_assets"] == inventory["analyzed_assets"]
+    result["驗收追蹤"] = {
+        "前期建議": len(targets), "未回報": len(targets - seen), "部分改善或未通過": len(seen - accepted),
+        "回報通過但仍有相同資產與弱點": len(accepted & remaining),
+        "回報通過且本期未見": len(accepted - remaining) if comparable else None,
+        "未通過或未回報且本期未見": len(targets - accepted - remaining) if comparable else None,
+        "本期殘餘高優先資產": len({r[0] for r in new.values() if r[2] in ("P1", "P2")}),
+        "提醒": "僅核對人工回報及報告內容，未查驗原始證據。清冊或基準不同時不認列未見項目。"}
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path, help="前期完整報告")
     parser.add_argument("current", type=Path, help="本期完整報告")
+    parser.add_argument("--reviews", type=Path, help="綁定兩份報告 SHA-256 的人工驗收紀錄")
     args = parser.parse_args()
     try:
-        print(json.dumps(compare(load(args.previous), load(args.current)), ensure_ascii=False, indent=2))
+        previous, first = read_document(args.previous)
+        current, second = read_document(args.current)
+        result = (follow_up(previous, current, load(args.reviews), (first, second))
+                  if args.reviews else compare(previous, current))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError):
-        sys.exit("無法比較。請核對完整報告格式、檔案大小、日期順序、組織、授權範圍與跨期識別碼。")
+        sys.exit("無法比較。請核對完整報告、日期、組織、授權範圍、跨期識別碼及驗收紀錄的摘要與格式。")

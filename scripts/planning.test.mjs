@@ -7,6 +7,33 @@ import { prepare, scenarios } from './scenarios.mjs';
 const sample = () => demo.analyze(prepare(scenarios[0]).data);
 const choice = (id, hours, after = [], state = 'pending') => ({ id, hours, after, state });
 
+test('預算最佳組合可跳過首筆超支，遵守前置、成本、資產去重及上限', () => {
+  const result = sample();
+  const run = (rows, budget) => demo.planRemediation(result, rows, {rate:100, budget});
+  const rows = [choice('F001', 6), choice('F003', 2), choice('F012', 2), choice('F009', 0)];
+  const plan = run(rows, 400);
+  assert.deepEqual(plan.budget_scenario.included, []);
+  assert.deepEqual(plan.alternative.included, ['F003','F012']);
+  assert.equal(plan.alternative.p1, 2);
+  assert.equal(plan.alternative.fewer_assets, 2);
+  assert.equal(plan.alternative.cost_twd, 400);
+  assert.equal(plan.alternative.verified, false);
+  rows[1].after = ['F001'];
+  assert.deepEqual(run(rows, 400).alternative.included, ['F012']);
+  rows[2].after = ['F009'];
+  assert.deepEqual(run(rows, 400).alternative.included, []);
+  assert.deepEqual(run([choice('F001',1), choice('F003',2)],200).alternative.included, ['F003']);
+  assert.deepEqual(run([choice('F003',2), choice('F012',1)],200).alternative.included, ['F012']);
+  assert.equal(run([choice('F003',null)],100).alternative, null);
+  assert.deepEqual(run([choice('F003',0)],0).alternative.included, ['F003']);
+  const many = Array.from({length:17}, (_, i) => choice('new' + i, 1));
+  for (const row of many) {
+    result.findings.push({...result.findings[0], finding_id:row.id});
+    result.recs.push({...result.recs[0], finding_id:row.id});
+  }
+  assert.equal(run(many, 100).alternative.status, 'limit');
+});
+
 test('同資產高優先發現全部移除才計一次，人工回報、預算與完整排程分開估算', () => {
   const result = sample();
   const first = choice('F001', 2);

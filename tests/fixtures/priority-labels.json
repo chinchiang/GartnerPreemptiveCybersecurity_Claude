@@ -1,0 +1,24 @@
+{
+  "basis": "人工依公開示範規則計算，影響固定 10，對外加 3、公開利用加 2、已知遭利用加 3、EPSS 乘 3，可能性上限 10。三組優先級依嚴格、平衡、寬鬆排列。",
+  "columns": ["id","internet_exposed","exploit_public","kev","epss","score","strict","balanced","tolerant"],
+  "cases": [
+    ["zero",false,false,false,0,0,"P4","P4","P4"],
+    ["below15",false,false,false,0.49,14.7,"P4","P4","P4"],
+    ["at15",false,false,false,0.5,15,"P3","P4","P4"],
+    ["below20",false,false,false,0.66,19.8,"P3","P4","P4"],
+    ["at20",false,true,false,0,20,"P3","P3","P4"],
+    ["below25",false,false,false,0.83,24.9,"P3","P3","P4"],
+    ["at25",false,false,false,0.833,25,"P3","P3","P3"],
+    ["below30",false,false,false,0.99,29.7,"P3","P3","P3"],
+    ["at30",true,false,false,0,30,"P2","P3","P3"],
+    ["below40",false,true,false,0.66,39.8,"P2","P3","P3"],
+    ["at40",true,false,false,0.333,40,"P2","P2","P3"],
+    ["below50",false,true,false,0.99,49.7,"P2","P2","P3"],
+    ["at50",true,true,false,0,50,"P1","P2","P2"],
+    ["below60",false,false,true,0.99,59.7,"P1","P2","P2"],
+    ["at60",true,false,true,0,60,"P1","P1","P2"],
+    ["below70",true,false,true,0.33,69.9,"P1","P1","P2"],
+    ["at70",false,true,true,0.667,70,"P1","P1","P1"],
+    ["cap",true,true,true,1,100,"P1","P1","P1"]
+  ]
+}

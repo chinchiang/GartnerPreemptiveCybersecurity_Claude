@@ -661,6 +661,43 @@
     };
   }
 
+  // 只在已知成本、小型清單中窮舉。依拓樸順序決定是否選入，保證前置條件完整。
+  function budgetAlternative(order, eligible, findings, rate, budget) {
+    const rows = order.filter(r => eligible.has(r.id));
+    if (rows.length > 16) return { status:'limit', verified:false };
+    const items = new Map(findings.map(f => [f.finding_id, f]));
+    const left = new Map();
+    for (const f of findings) if (['P1','P2'].includes(f.priority))
+      left.set(f.asset_id, (left.get(f.asset_id) || 0) + 1);
+    let best = null;
+    const selected = new Set();
+    function visit(i, cost, p1, assets, hours) {
+      if (i === rows.length) {
+        // 字典序先看 P1，再看高優先資產、剩餘 P2、成本與工時。同分保留先排入者。
+        const value = [p1, assets, selected.size - p1, -cost, -hours];
+        const diff = best && value.findIndex((n, j) => n !== best.value[j]);
+        if (!best || (diff >= 0 && value[diff] > best.value[diff]))
+          best = { value, included:[...selected], cost_twd:cost, hours };
+        return;
+      }
+      const r = rows[i], f = items.get(r.id);
+      const next = cost + r.hours * rate;
+      if (next <= budget && r.after.every(id => selected.has(id))) {
+        const n = left.get(f.asset_id);
+        left.set(f.asset_id, n - 1);
+        selected.add(r.id);
+        visit(i + 1, next, p1 + Number(f.priority === 'P1'), assets + Number(n === 1), hours + r.hours);
+        selected.delete(r.id);
+        left.set(f.asset_id, n);
+      }
+      visit(i + 1, cost, p1, assets, hours);
+    }
+    visit(0, 0, 0, 0, 0);
+    const { value, ...plan } = best;
+    return { ...plan, status:'optimal', verified:false, p1:value[0], fewer_assets:value[1], p2:value[2],
+      deferred:order.filter(r => !plan.included.includes(r.id)).map(r => r.id) };
+  }
+
   // 相依關係由使用者指定。清單順序只決定同時可執行時的先後，不能替代核准。
   function planRemediation(result, choices, options = {}) {
     if (!Array.isArray(choices) || !choices.length || result.refused ||
@@ -738,7 +775,8 @@
       funded: budgetScenario ? benefit(new Set(budgetScenario.included.filter(id => eligible.has(id))), budgetScenario.cost_twd) : null };
     const p1 = simulation.before.priorities.P1 - simulation.estimated.priorities.P1;
     const p2 = simulation.before.priorities.P2 - simulation.estimated.priorities.P2;
-    return { ...simulation, order, benefits, budget_scenario: budgetScenario,
+    const alternative = budgetScenario ? budgetAlternative(order, eligible, result.findings, options.rate, options.budget) : null;
+    return { ...simulation, order, benefits, alternative, budget_scenario: budgetScenario,
       resources: { hours, hourly_twd: options.rate ?? null, cost_twd: cost, budget_twd: options.budget ?? null,
         known_cost_twd: knownCost, minimum_shortfall_twd: shortfall,
         balance_twd: cost == null || options.budget == null ? null : options.budget - cost,
@@ -810,6 +848,26 @@
   }
 
   // 僅在產生報告時重算單項權重。證據以篩選前的有效關係核對，避免合併平行連線時遺失日期。
+  function evidenceRanking(original, changed, supported) {
+    const byId = new Map(changed.map(f => [f.finding_id, f]));
+    const adjusted = original.map(f => supported.has(f.asset_id) ? f : byId.get(f.finding_id) ?? f);
+    function ranks(rows) {
+      const result = new Map();
+      let rank = 1;
+      rows.forEach((f, i) => {
+        if (i && f.score !== rows[i-1].score) rank = i + 1;
+        result.set(f.finding_id, rank);
+      });
+      return result;
+    }
+    const before = ranks(original), after = ranks([...adjusted].sort((a,b) => b.score - a.score));
+    return adjusted.flatMap(({finding_id, score, priority}, i) => {
+      const from = before.get(finding_id), to = after.get(finding_id);
+      return from === to && score === original[i].score ? [] :
+        [{ finding_id, from, to, score, priority, crosses:priority !== original[i].priority }];
+    });
+  }
+
   function decisionReview(R, data, inventory) {
     const visible = new Set(inventory.visible.map(a => a.asset_id));
     const enabled = R.params.inputs;
@@ -893,6 +951,10 @@
       .findings.filter(f => f.score !== base.get(f.finding_id))
       .map(({ finding_id, score, priority }) => ({ finding_id, score, priority }));
     quality.evidence = evidence;
+    // 一條完整替代路線即可保留該入口加分，不把其他入口的證據移用到此處。
+    const supportedEntries = new Set(R.hypotheses.filter((_, i) =>
+      Object.values(path_checks[i]).every(gap => !gap.length)).map(h => h.entry));
+    quality.rank_review = evidenceRanking(R.findings, evidence.without_entry, supportedEntries);
     evidence.without_entry.forEach(include);
     quality.path_checks = path_checks;
     quality.calibration = R.findings.map(f => {
@@ -951,7 +1013,7 @@
       attack_path_hypotheses: { ...block(`拓樸邊 + 節點可能性的 DFS 推論（最長 ${F.maxHops} 跳）`), items: R.hypotheses.map((h, index) => ({ period_review: review.grades[index], id: h.id, entry: nameOf(h.entry), target: nameOf(h.target), entry_id: h.entry, target_id: h.target, nodes: ['internet', ...h.nodes.map(nameOf)], node_ids: h.nodes, edges: h.edges.map(e => `${nameOf(e.from)} → ${nameOf(e.to)}（${e.via}；${e.trust}）`), feasibility: h.feasibility, blocking_controls: h.blockingControls, control_coverage: h.coverage, prerequisites: h.conditions, status: 'hypothesis' })) },
       remediation: { ...block('P1/P2 發現的規則對映'), items: R.recs.map(r => ({ finding_id: r.finding_id, asset_name: r.asset, priority: r.priority, action: r.action, owner: r.owner, effort: r.effort, verify: r.verify, approval_level: r.approval, plan: r.plan })), compensating_controls: R.compensating },
       validation_plan: { ...block('前 3 條路徑假設；僅提案'), items: R.validation.map(v => ({ id: v.id, hypothesis: `${v.hypothesis_id}：${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.entry)} → ${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.target)}`, method: v.method, authorization_required: v.requires, authorization_status: v.authorized ? '已授權' : '尚未授權主動測試', scope_exclusions: v.scope_exclusions, success_criteria: v.success })) },
-      executive_summary: { ...block('面向 reporting.audience 的摘要'), decision_note: review.note, audience: R.summary.audience, verified_counts: reportCounts(inventory.visible, R.findings, R.hypotheses, R.recs), text: R.summary.text, decisions_requested: R.summary.decisions },
+      executive_summary: { ...block('面向 reporting.audience 的摘要'), decision_note: review.note, evidence_review: decisionCounts(review.quality), audience: R.summary.audience, verified_counts: reportCounts(inventory.visible, R.findings, R.hypotheses, R.recs), text: R.summary.text, decisions_requested: R.summary.decisions },
       metrics: { ...block('由優先序與路徑假設計算', false), items: R.metrics.map(m => ({ ...m, next_review: '每週' })) },
       human_review_points: R.reviewPoints.map(p => ({ ...p, status: 'pending' }))
     };
@@ -1053,12 +1115,27 @@
   }
 
   // 分享版只從本機計算結果挑選數值和固定列舉。即使關閉管理摘要遮罩，也不沿用任何報告文字。
+  function decisionCounts(review) {
+    const changes = review.rank_review.filter(r => r.crosses).length;
+    const gaps = review.path_checks.filter(c => Object.values(c).some(a => a.length)).length;
+    return { priority_changes:changes, paths_to_check:gaps };
+  }
+
+  function decisionBrief(review) {
+    if (!review.path_checks.length) return '無路徑假設可複核，請確認清冊與連線紀錄';
+    const {priority_changes:changes, paths_to_check:gaps} = decisionCounts(review);
+    return '僅保留證據齊備的網路入口加分後，' + changes + ' 項可能跨級。' + gaps +
+      ' 條假設待補證，請先核對路徑明細，再核准改善排程。原始分級不變';
+  }
+
   function shareReport(result, technical = false) {
     if (!result || result.refused) throw Error('無授權結果');
     const { visible } = inventoryView(result.rows.assets, result.params.inventoryCompleteness);
     const counts = reportCounts(visible, result.findings, result.hypotheses, result.recs);
     const summary = [countLine(counts), 'P1 / P2 / P3 / P4 各 ' + [counts.P1, counts.P2, counts.P3, counts.P4].join(' / ') + ' 項',
       counts.paths + ' 條未驗證路徑假設，' + counts.recommendations + ' 項改善建議',
+      ...(result.report?.data_quality?.decision_review?.rank_review && counts.paths ?
+        [decisionBrief(result.report.data_quality.decision_review)] : []),
       !counts.assets ? '無可分析資產，無法判斷風險' : !counts.findings ? '無發現不代表零風險' : '排程前請核對資料涵蓋、時效與跨級項目'
     ].join('。\n') + '。';
     if (!technical) return summary;
@@ -1124,7 +1201,7 @@
     return [...risks];
   }
 
-  const api = { planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { decisionBrief, planRemediation, shareReport, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

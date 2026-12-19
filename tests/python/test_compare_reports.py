@@ -49,6 +49,16 @@ class PeriodComparison(unittest.TestCase):
         self.assertNotIn("vpn-gw", str(change))
         self.assertEqual(change["持續出現"], 13)
         self.assertEqual(change["本期未見"], 1)
+        hashes = ("a"*64, "b"*64)
+        row = dict(finding_id="F001", reviewed_on="2026-09-12", outcome="accepted", evidence_ref="CAB-7")
+        ledger = dict(previous_sha256=hashes[0], current_sha256=hashes[1], reviews=[row])
+        follow = periods.follow_up(before, after, ledger, hashes)["驗收追蹤"]
+        self.assertEqual(follow["回報通過且本期未見"], 1)
+        self.assertEqual(follow["回報通過但仍有相同資產與弱點"], 0)
+        row["outcome"] = "partial"
+        follow = periods.follow_up(before, after, ledger, hashes)["驗收追蹤"]
+        self.assertEqual(follow["回報通過且本期未見"], 0)
+        self.assertEqual(follow["未通過或未回報且本期未見"], 1)
         self.assertEqual(change["本期新增"], 0)
         self.assertEqual(change["持續項目變化"]["進入P1"], 1)
         self.assertEqual(change["持續項目變化"]["移出P1"], 0)
@@ -123,6 +133,24 @@ class PeriodComparison(unittest.TestCase):
             with self.assertRaises(ValueError):
                 periods.compare(self.old, invalid)
 
+    def test_review_record(self):
+        hashes = ("a"*64, "b"*64)
+        row = dict(finding_id="F001", reviewed_on="2026-09-10", outcome="accepted", evidence_ref="PRIVATE")
+        ledger = dict(previous_sha256=hashes[0], current_sha256=hashes[1], reviews=[row])
+        result = periods.follow_up(self.old, self.new, ledger, hashes)
+        self.assertEqual(result["驗收追蹤"]["回報通過但仍有相同資產與弱點"], 1)
+        self.assertEqual(result["驗收追蹤"]["本期殘餘高優先資產"], 7)
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertNotIn("F001", str(result))
+        for patch in [dict(previous_sha256="x"), dict(current_sha256="x"), dict(reviews=[row, row]),
+                      *[dict(reviews=[dict(row, **extra)]) for extra in [
+                          dict(finding_id="missing"), dict(evidence_ref=""), dict(outcome="ok"),
+                          dict(reviewed_on="2026-09-08"), dict(reviewed_on="2026-09-16")]]]:
+            with self.assertRaises(ValueError):
+                periods.follow_up(self.old, self.new, {**ledger, **patch}, hashes)
+        self.new["meta"]["scoring_rules"] += "變動"
+        self.assertIsNone(periods.follow_up(self.old, self.new, ledger, hashes)["驗收追蹤"]["回報通過且本期未見"])
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"
@@ -131,6 +159,13 @@ class PeriodComparison(unittest.TestCase):
                    str(ROOT / "tests/fixtures/full-report.json"), str(path)]
             good = subprocess.run(cmd, check=True, capture_output=True, encoding="utf-8")
             self.assertEqual(json.loads(good.stdout)["本期未見"], 0)
+            reviews = Path(tmp) / "reviews.json"
+            reviews.write_text(json.dumps(dict(previous_sha256=periods.read_document(Path(cmd[-2]))[1],
+                                                current_sha256=periods.read_document(path)[1], reviews=[])))
+            audit = subprocess.run([*cmd, "--reviews", str(reviews)], check=True, capture_output=True, encoding="utf-8")
+            self.assertEqual(json.loads(audit.stdout)["驗收追蹤"]["未回報"], 8)
+            path.write_text(json.dumps(self.new) + " ")
+            self.assertNotEqual(subprocess.run([*cmd, "--reviews", str(reviews)], capture_output=True).returncode, 0)
             path.write_text('{"PRIVATE":1,"PRIVATE":2}', encoding="utf-8")
             bad = subprocess.run(cmd, capture_output=True, encoding="utf-8")
             self.assertNotEqual(bad.returncode, 0)

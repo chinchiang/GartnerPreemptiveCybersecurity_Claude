@@ -92,7 +92,7 @@ class Management(unittest.TestCase):
                 self.assertEqual([f["weight_changes"] for f in priorities], changes)
                 self.assertEqual([p["period_review"] for p in paths], periods)
                 local = report["executive_summary"]
-                for key in ["decision_note", "audience", "verified_counts", "decisions_requested", "confidence", "missing_inputs"]:
+                for key in ["decision_note", "audience", "verified_counts", "decisions_requested", "confidence", "missing_inputs", "evidence_review"]:
                     self.assertEqual(local[key], site[key])
                 for summary in (site, local):
                     self.assertLessEqual(len(summary["text"]), 300)

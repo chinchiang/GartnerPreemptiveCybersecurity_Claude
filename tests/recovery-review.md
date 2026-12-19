@@ -1,5 +1,11 @@
 # 第六階段發布與復原驗收
 
+## P5-24 至 P5-26 正式發布
+
+[PR #374](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/374) 的[推送](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50309564608)與 [PR 驗證](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50309626329) 各 14 項工作通過，Windows 兩輪各 782 項，無略過。工作區下載截圖壓縮檔失敗，改用工作註記核對兩輪各 13 張核准摘要，含來源頁與部署頁的成對版本。Chromium、Firefox、WebKit 兩輪各自匯出的 7,227,902 位元組完整報告 SHA-256 相同。
+
+[正式部署](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50310277594) 的提交為 `119f61fb985082a00e938524ac2d735584af4b79`。首次回讀 40 個檔案，含 9 個 ZIP。兩份簽證及重建的 CycloneDX 1.6 摘要均符合。GitHub 執行器已重新下載核對三份證據，保存至 2027-03-18。[手動巡檢](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50310503092) 已在隔離目錄成功復原含控制檔的 41 個檔案。
+
 ## P5-19 至 P5-23 正式發布
 
 [PR #373](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/pull/373) 首次執行發現瀏覽器報告未同步。更新檢查名稱、124 項報告與網站複本後，[推送](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50306262894)與 [PR 驗證](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50306274075) 各 14 項成功。Windows 各 778 項通過，無略過。透過檢查註記核對兩輪各 13 張正式視覺基準，來源與部署頁採核准的成對版本。三種瀏覽器兩輪匯出的 6,423,306 位元組完整報告摘要相同。
