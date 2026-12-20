@@ -561,9 +561,14 @@
 
   function budgetNotes(review) {
     if (!review) return [];
-    const {marginal,scheduled,reported,alternative} = review;
+    const {marginal,scheduled,reported,alternative,funding:f,tradeoff:t} = review;
     const id = key=>/^[A-Za-z0-9_-]+$/.test(key) ? key : '請核對試算 JSON';
     const lines = [
+      '符合條件且成本齊備的根本修正 '+f.eligible+' 項，排除 '+f.excluded+' 項。'+
+        (f.eligible ? '全部納入需 '+f.total_twd+' 元，其中人力 '+f.labor_twd+' 元、其他費用 '+f.extra_twd+' 元。'+
+          '總預算缺口 '+f.total_gap_twd+' 元，'+(f.labor_gap_twd==null?'未設人力上限':'人力預算缺口 '+f.labor_gap_twd+' 元')+
+          '。人力已含在總額內，缺口不可相加。':'請先複核適用性、前置條件及成本。'),
+      ...(f.reported_outside?['另有 '+f.reported_outside+' 項回報已改善但未納入總預算排程，請核對驗收與費用，不列入本方案效益。']:[]),
       '總預算內逐項試算，依排程假定根本修正成功。僅最後一筆高優先發現解除時，才計入一筆資產效益。',
       window.DEMO.budgetDecisionNote(review),
       ...marginal.map(m=>id(m.finding_id)+' · '+m.cost_twd+' 元 · 預估減少一筆 '+m.priority+
@@ -572,9 +577,11 @@
         marginal.filter(m=>m.partial).length+' 項不扣分。尚未查驗證據，不得與預估效益相加。'
     ];
     if (scheduled.stress==='limit') lines.push('總預算內超過 64 項，未試算單項驗收失敗。');
-    const w = scheduled.worst;
-    if (w) lines.push('總預算內優先複核 '+id(w.finding_id)+'。若驗收失敗，含相依措施共 '+w.lost_fixes+
-      ' 項無法認列，剩餘 P1 增加 '+w.extra_p1+' 筆，少解除 '+w.lost_assets+' 筆高優先資產。未假定可收回費用。');
+    function failure(label,w) {
+      if (w) lines.push(label+'優先複核 '+id(w.finding_id)+'。若驗收失敗，含相依措施共 '+w.lost_fixes+
+        ' 項無法認列，剩餘 P1 增加 '+w.extra_p1+' 筆，少解除 '+w.lost_assets+' 筆高優先資產。未假定可收回費用。');
+    }
+    failure('總預算內',scheduled.worst);
     if (alternative.status==='limit') lines.push('可選根本修正超過 16 項，沿用排程，未窮舉替代方案。');
     else if (alternative.included.length) {
       lines.push('總預算替代方案同時遵守已填的人力上限，依序優先減少 P1、高優先資產、P2，再比較總成本及工時。只比較所選措施，未自動改排。');
@@ -582,7 +589,16 @@
         ' 元，其中人力 '+alternative.labor_twd+' 元。剩餘 P1 '+alternative.p1+' 筆、P2 '+alternative.p2+
         ' 筆，減少高優先資產 '+alternative.fewer_assets+' 筆。剩餘最高分 '+(alternative.highest??'無剩餘發現')+
         '，原排程為 '+(scheduled.highest??'無剩餘發現')+'。');
-    } else lines.push('目前預算與前置條件下，無可納入的根本修正。');
+      if (t.added.length || t.removed.length) {
+        const change=n=>n===0?'不變':(n>0?'增加 ':'減少 ')+Math.abs(n);
+        lines.push('相較總預算原排程，新增 '+(t.added.map(id).join('、')||'無')+'，移出 '+(t.removed.map(id).join('、')||'無')+
+          '。總成本（元）'+change(t.extra_twd)+'，人力成本（元）'+change(t.extra_labor_twd)+
+          '。剩餘 P1 筆數'+change(-t.fewer_p1)+'，剩餘 P2 筆數'+change(-t.fewer_p2)+
+          '，仍有高優先發現的資產數'+change(-t.fewer_assets)+'。');
+        if (t.higher_peak) lines.push('替代方案的剩餘最高分較高，改排前請複核移出項目與剩餘風險。');
+        failure('替代方案',alternative.worst);
+      } else lines.push('替代方案與總預算原排程納入相同項目，效益不可重複認列。');
+    } else lines.push('目前條件下無可納入的根本修正。');
     return lines;
   }
 
