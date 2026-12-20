@@ -78,6 +78,15 @@ def matrix(platform, tmp):
             raise AssertionError((variant, code, calls.call_count, err.getvalue()[-500:]))
         result = json.loads((out / f"{platform}-output.json").read_text(encoding="utf-8"))
         counts = result["executive_summary"]["verified_counts"]
+        markdown = (out / f"{platform}-report.md").read_text(encoding="utf-8")
+        local, separator, draft_text = markdown.partition("## 模型技術草稿（須人工複核）")
+        if not separator or not draft_text.strip() or local.count("決策提醒　") != 1:
+            raise AssertionError("摘要與技術草稿未分隔")
+        if local.count("- 發現序號 ") != counts["findings"] or local.count("- 清冊判讀：") != 1:
+            raise AssertionError("缺少逐筆複核或路徑判讀")
+        for bad in ("F001 分級 P4", "Ｆ００１ **分數**：10", "## 依 JSON 順序複核"):
+            if aw.draft_matches(bad, result):
+                raise AssertionError("草稿矛盾未攔截")
         if (counts["findings"], counts["P1"]) != (14, 4 if variant == "no-intel" else 5):
             raise AssertionError("合成基準不符")
         print(platform, variant, counts["findings"], counts["P1"], counts["paths"], counts["recommendations"])

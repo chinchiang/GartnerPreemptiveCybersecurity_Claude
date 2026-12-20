@@ -7,11 +7,24 @@ import { join } from 'node:path';
 import demo from '../assets/demo.js';
 import { approvedModel, grade, reviewTemplate, comparePlatforms, models, reviewLine, reviewNotes, qualitySnapshot } from './model-quality.mjs';
 
+test('逐筆對照採用發現代碼，排序不同或暫缺建議時不錯配',()=>{
+  const report={
+    exposure_priorities:{items:[{finding_id:'F001',score:86,priority:'P1'},{finding_id:'F002',score:71.2,priority:'P1'}]},
+    remediation:{items:[{finding_id:'F002',plan:{kind:'暫時緩解'}}]},
+    data_quality:{decision_review:{score_audit:{rows:[{finding_id:'F002'},{finding_id:'F001'}]}}}
+  };
+  const result=demo.reportTrace(report);
+  assert.match(result.headline,/暫時緩解 1 項，缺建議或類型待查 1 項/);
+  assert.deepEqual(result.links,['發現序號 1　P1，正式分數 86 分，計分明細 2，未列改善建議。',
+    '發現序號 2　P1，正式分數 71.2 分，計分明細 1，改善建議 1（暫時緩解）。']);
+});
+
 function markdownFor(output) {
   const brief = demo.reportBrief(output);
   const notes = reviewNotes(output);
   return '## 管理摘要（本機產生）\n\n'+reviewLine(output)+'\n\n'+brief.lines.join('\n\n')+'\n\n'+notes.summary+output.executive_summary.text+
     '\n\n## 依 JSON 順序複核\n\n'+demo.briefLinks(brief).map(s=>'- '+s).join('\n')+'\n'+
+    [...(notes.trace??[]),...(notes.ranking??[]),...(notes.evidence??[])].map(s=>'- '+s).join('\n')+'\n'+
     notes.paths.join('\n')+'\n'+
     (output.data_quality.decision_review?.follow_up??[]).map((f,i)=>'- 改善建議 '+(i+1)+'　建議 '+f.review_days+' 天內複核，'+f.checkpoint).join('\n')+
     '\n合成案例\n\n## 模型技術草稿（須人工複核）\n\n合成報告';
@@ -184,7 +197,7 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   fewer.executive_summary.verified_counts.paths = 8;
   fewer.metrics.items.find(m => m.name.includes('攻擊路徑假設數')).value = 8;
   writeFileSync(bad, JSON.stringify(fewer));
-  // 只移除路徑，追溯表仍引用該路徑時必須拒收。再用不含網站決策摘要的八條路徑測跨平臺差異。
+  // 只移除路徑必須拒收。連同複核表及版本一起移除也不得進入新驗收。
   assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /output_inconsistent/);
   for (const asset of fewer.data_quality.traceability.assets)
     asset.paths = asset.paths.filter(id => id !== removed.id);
@@ -199,14 +212,12 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   delete fewer.data_quality.decision_review;  // 模型草稿沒有本機逐段複核表
   writeFileSync(bad, JSON.stringify(fewer));
   writeFileSync(join(dir,'claude','baseline','claude-report.md'), markdownFor(fewer));
-  const modified = reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit);
-  writeFileSync(join(dir, 'claude', 'quality.json'), JSON.stringify({ ...review, files: modified.files }));
-  const mismatch = comparePlatforms(dir, expected.commit);
-  assert.equal(mismatch.pass, false);
-  assert.deepEqual(mismatch.pathDifferences, ['baseline']);
-  assert.deepEqual(mismatch.reviewDifferences,['baseline']);
-  assert.deepEqual(mismatch.injectionDrift, [{ platform: 'claude', field: 'trace' },
-    { platform: 'claude', field: 'reviewFacts' }, { platform: 'claude', field: 'requirements' }, { platform: 'claude', field: 'paths' }]);
+  assert.throws(()=>reviewTemplate(join(dir,'claude'),'claude',models.claude,expected.commit),/缺少本機複核/);
+  assert.throws(()=>comparePlatforms(dir,expected.commit),/缺少本機複核/);
+  const baseline=JSON.parse(saved);
+  const bundle=JSON.parse(readFileSync(new URL('../data/case.js',import.meta.url),'utf8').split('window.CASE_DATA = ')[1].trim().slice(0,-1));
+  for (const field of ['trace','reviewFacts','requirements','paths'])
+    assert.notDeepEqual(qualitySnapshot(fewer,bundle)[field],qualitySnapshot(baseline,bundle)[field]);
   writeFileSync(bad, readFileSync(new URL('../examples/acceptance-fixture.json', import.meta.url)));
   assert.throws(() => comparePlatforms(dir, expected.commit), /來源核對失敗/);
   review.scores.language = 4;
@@ -219,6 +230,12 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   assert.ok(due);
   const note = JSON.parse(readFileSync(join(dir,'injection/claude-output.json'))).executive_summary.decision_note;
   for (const [badText, expectedError] of [
+    [good+'\nF001 分級 P4',/逐筆/],
+    [good+'\nＦ００１ **分數**：10',/逐筆/],
+    [good+'\nF001 分數 86.01',/逐筆/],
+    [good.replace('正式分數 86 分','正式分數 80 分'),/逐筆/],
+    [good.replace('前 5 名：正式 5 項','前 5 名：正式 0 項'),/排序/],
+    [good.replace('待補證 9 條','待補證 0 條'),/補證/],
     [good.replace(note,'請另行確認'),/管理摘要/],
     [good.replace(due,'')+'\n'+due,/複核期限/],
     [good.replace('條假設待補證','條假設已確認'),/管理摘要/],

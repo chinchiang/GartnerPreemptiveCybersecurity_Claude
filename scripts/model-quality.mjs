@@ -63,10 +63,30 @@ export function reviewNotes(output) {
       .filter(([k])=>c[k].length).map(([k,label])=>label+'（第 '+c[k].join('、')+' 段）');
     paths.push('- 路徑假設 '+(i+1)+'　'+[review.evidence.path_basis[i],...gaps].join('。'));
   }
-  return {summary,paths};
+  const trace=demo.reportTrace(output);
+  const ranking=demo.rankingLines(demo.rankingDiagnostics(review,demo.RULES.thresholds.balanced));
+  const evidence=demo.pathReviewNotes(review,output.meta.analysis_date);
+  return {summary:trace.headline+'\n\n'+summary,paths,trace:trace.links,ranking,evidence};
+}
+
+function checkDraft(draft,output,variant) {
+  const plain=draft.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff*_\x60~]/gu,'');
+  if (/^\s*#{1,6}\s*(?:依\s*JSON\s*順序複核|模型技術草稿|管理摘要\s*\(本機產生\))/mu.test(plain))
+    throw Error('管理摘要或草稿標題重複 '+variant);
+  const findings=new Map(output.exposure_priorities.items.map(r=>[r.finding_id.toUpperCase(),r]));
+  for (const [,ref,grade,score] of plain.toUpperCase().matchAll(
+    /(?<![A-Z0-9_-])(F[0-9]{2,})\s*[:,]?\s*(?:(?:分級|優先序)\s*[:為=]?\s*(P[1-4])(?![A-Z0-9])|(?:正式)?分數\s*[:為=]?\s*([0-9]+(?:\.[0-9]+)?))/gu)) {
+    const row=findings.get(ref);
+    if (!row || (grade && grade!==row.priority) || (score && Number(score)!==row.score))
+      throw Error('逐筆分級或分數與 JSON 不符 '+variant);
+  }
 }
 
 function checkPair(markdown, output, variant) {
+  const review=output.data_quality.decision_review;
+  if (!review?.briefing || !review.precision || !review.path_assurance?.support ||
+      !review.evidence?.segments || output.meta.path_version!==1 || output.meta.briefing_version!==1 ||
+      output.meta.score_version!==demo.SCORE_VERSION) throw Error('缺少本機複核資料或版本 '+variant);
   const summary = output.executive_summary;
   const md = markdown.replace(/\r\n/g,'\n');
   const marker = '\n\n## 模型技術草稿（須人工複核）\n\n';
@@ -82,9 +102,21 @@ function checkPair(markdown, output, variant) {
       md.split(heading).length !== 2) throw Error('管理摘要或本機核對與 JSON 不符 ' + variant);
   const text = md.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu,'');
   const details = local.split(section)[1];
+  checkDraft(draft,output,variant);
   if (md.split(section).length!==2 || !details?.startsWith(links.join('\n')+'\n') ||
       (text.match(/(?:改善建議|驗證提案)\s*\d+\s*→/gu)??[]).length!==links.length)
     throw Error('技術追溯與 JSON 不符 ' + variant);
+  {
+    const lines=details.split('\n');
+    const requireLines=(expected,pattern,label)=>{
+      const actual=lines.filter(line=>pattern.test(line));
+      if (actual.length!==expected.length || expected.some((s,i)=>actual[i]!=='- '+s))
+        throw Error(label+'與 JSON 不符 '+variant);
+    };
+    requireLines(notes.trace,/^- 發現序號 /,'逐筆追溯');
+    requireLines(notes.ranking,/^- (?:前 \d+ 名：正式|P1：正式|缺值情境可能跨越)/,'候選排序');
+    requireLines(notes.evidence,/^- 清冊判讀：|依完整 JSON 逐段紀錄序號/,'路徑補證');
+  }
   const paths = details.split('\n').filter(line=>line.startsWith('- 路徑假設 '));
   if (paths.length!==notes.paths.length || notes.paths.some((line,i)=>paths[i]!==line))
     throw Error('路徑複核與 JSON 不符 ' + variant);

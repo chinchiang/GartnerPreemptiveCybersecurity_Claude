@@ -95,6 +95,7 @@ try {
   await page.locator('#decision-toggle').press('Enter');
   assert.match(await page.locator('#decision-lines').textContent(), /最多 5 跳.*共用節點/);
   const share = await download('#dl-safe');
+  assert.doesNotMatch(JSON.stringify(share),/發現序號 .*正式分數|決策提醒/);
   assert.doesNotMatch(JSON.stringify(share), /briefing|action_findings|proposal_paths|path_assurance|共用節點|precision-1|consequences/);
   assert.match(confirmations.pop(), /去識別技術版/);
   assert.equal(share.format, 'deidentified-v1');
@@ -226,6 +227,8 @@ try {
   assert.match(markdown,/最多 5 跳.*停止延伸/);
   assert.match(markdown,/共用節點 .* 涉及/);
   const panel = await page.textContent('#decision-lines');
+  assert.ok([panel,markdown].every(text=>text.includes('決策提醒　P1 中僅列暫時緩解 2 項')));
+  assert.match(markdown,/發現序號 1　P1，正式分數 86 分，計分明細 1，改善建議 1（根本修正）/);
   const brief = full.data_quality.decision_review.briefing;
   assert.ok(brief.lines.every(line=>markdown.includes(line) && panel.includes(line)));
   full.data_quality.decision_review.follow_up.forEach((f,i)=>

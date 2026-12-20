@@ -2788,6 +2788,19 @@ def draft_matches(report, data):
     """技術草稿核對明列的分級筆數、最高分、驗收宣稱與 H、V 代碼，未標示的自然語言仍須人工複核。"""
     import unicodedata
     text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", unicodedata.normalize("NFKC", report))
+    plain = re.sub(r"[*_\x60~]", "", text)
+    if re.search(r"(?m)^\s*#{1,6}\s*(?:依\s*JSON\s*順序複核|模型技術草稿|管理摘要\s*\(本機產生\))", plain):
+        return False
+    findings = {r["finding_id"].upper(): r for r in data["exposure_priorities"]["items"] if r.get("finding_id")}
+    for ref in re.findall(r"(?<![A-Z0-9_-])F[0-9]{2,}(?![A-Z0-9_-])", text.upper()):
+        if ref not in findings:
+            return False
+    for ref, grade, score in re.findall(
+            r"(?<![A-Z0-9_-])(F[0-9]{2,})\s*[:,]?\s*(?:(?:分級|優先序)\s*[:為=]?\s*(P[1-4])(?![A-Z0-9])|"
+            r"(?:正式)?分數\s*[:為=]?\s*([0-9]+(?:\.[0-9]+)?))", plain.upper()):
+        row = findings.get(ref)
+        if not row or (grade and grade != row["priority"]) or (score and float(score) != row["score"]):
+            return False
     if not _summary_claims(text, data["exposure_priorities"]["items"], data.get("remediation", {}).get("items", []), data):
         return False
     for prefix, key in (("H", "attack_path_hypotheses"), ("V", "validation_plan")):
@@ -2953,7 +2966,27 @@ def path_review_notes(review, day):
     return notes
 
 
-def local_markdown(report, summary, review, bundle=None):
+def _report_trace(data):
+    actions = {a["finding_id"]: (i, a.get("plan", {}).get("kind"))
+               for i, a in enumerate(data["remediation"]["items"], 1)}
+    audit = {r["finding_id"]: i for i, r in enumerate(data["data_quality"]["decision_review"]["score_audit"]["rows"], 1)}
+    temporary = pending = 0
+    links = []
+    for i, f in enumerate(data["exposure_priorities"]["items"], 1):
+        key = f["finding_id"]
+        index, kind = actions.get(key, (None, None))
+        if kind not in ("根本修正", "暫時緩解"):
+            kind = "類型待查"
+        if f["priority"] == "P1":
+            temporary += kind == "暫時緩解"
+            pending += kind == "類型待查"
+        action = f"改善建議 {index}（{kind}）" if index else "未列改善建議"
+        links.append(f"發現序號 {i}　{f['priority']}，正式分數 {f['score']:g} 分，計分明細 {audit.get(key, '待查')}，{action}。")
+    return (f"決策提醒　P1 中僅列暫時緩解 {temporary} 項，缺建議或類型待查 {pending} 項。"
+            "請核對補償控制與下次複核日，未驗收前保留原風險。", links)
+
+
+def local_markdown(report, summary, review, bundle=None, data=None):
     """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
     lines = []
     skip = 0
@@ -3073,8 +3106,10 @@ def local_markdown(report, summary, review, bundle=None):
     line = (f"本機核對　P1/P2/P3/P4 共 {levels} 筆，路徑假設 {verified['paths']} 條，"
             f"改善建議 {verified['recommendations']} 項。效益待驗收。")
     briefing = review["briefing"]
-    notes[:0] = ["- " + link for link in _brief_links(briefing)]
+    headline, links = _report_trace(data) if data else ("", [])
+    notes[:0] = ["- " + link for link in [*_brief_links(briefing), *links]]
     return ("## 管理摘要（本機產生）\n\n" + line + "\n\n" + "\n\n".join(briefing["lines"]) +
+            ("\n\n" + headline if headline else "") +
             "\n\n" + summary["decision_note"] + "\n\n" + brief + "\n\n" + summary["text"] +
             "\n\n## 依 JSON 順序複核\n\n" + "\n".join(notes) +
             "\n\n---\n\n## 模型技術草稿（須人工複核）\n\n" + "\n".join(lines))
@@ -3689,7 +3724,7 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
         print(f"[錯誤] {VERDICT_HEADINGS[kind]}（{kind}）" + detail, file=sys.stderr)
         return 4
     if bundle is not None:
-        report_path.write_text(local_markdown(report, data["executive_summary"], data["data_quality"]["decision_review"], bundle),
+        report_path.write_text(local_markdown(report, data["executive_summary"], data["data_quality"]["decision_review"], bundle, data),
                                encoding="utf-8")
     json_path.write_text(serialized, encoding="utf-8")
     print(f"[完成] JSON 輸出：{json_path}")

@@ -213,6 +213,10 @@ class SourceChecks(unittest.TestCase):
         self.assertEqual(report["data_quality"]["out_of_scope_excluded"], [])
 
     def test_draft_pairs(self):
+        self.assertTrue(aw.draft_matches("F001 分級 P1，F001 分數為 86.0", BASE))
+        for text in ("F001 分級 P4", "Ｆ００１ **分數**：10", "F999", "F001 分數 86.01",
+                     "## 依 JSON 順序複核", "## 模型技術草稿（須人工複核）", "## 管理摘要（本機產生）"):
+            self.assertFalse(aw.draft_matches(text, BASE), text)
         self.assertTrue(aw.draft_matches("Ｐ１／Ｐ２ 為 ５／３，版本 v2", BASE))
         self.assertTrue(aw.draft_matches("P1 共 5 筆，最高分 86 分", BASE))
         for text in ("P1 共 0 筆", "最高分 10 分", "已通過驗收", "P1/P2 共 8/0", "參考 Ｈ\u200b999", "參考 V999", "P1/P2：" + "9"*5000 + "/3"):
