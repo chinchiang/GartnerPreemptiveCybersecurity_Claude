@@ -1277,6 +1277,50 @@
     return {version:SCORE_VERSION, independent,business,low,high,rank,changed,top_changes,fill};
   }
 
+  // 僅由完整報告的本機計分明細衍生，不回寫正式分數或重排清單。
+  function rankingDiagnostics(review,thresholds) {
+    const p=review.precision, rows=review.score_audit.rows;
+    const details=rows.map((row,i)=>{
+      const parts=row.likelihood;
+      const impact=clamp(row.impact.base+row.impact.crown+row.impact.entry,0,10);
+      const score=omit=>{
+        const raw=Object.entries(parts).reduce((n,[k,v])=>k===omit?n:n+v,0);
+        return round1(clamp(raw,0,10)*impact);
+      };
+      const without={};
+      for (const key of ['exploit','epss','cvss','kev','intel']) {
+        if (parts[key]>0) without[key]=score(key);
+      }
+      const missing=[];
+      if (!('epss' in parts)) missing.push('EPSS');
+      if (!('kev' in parts)) missing.push('KEV');
+      if (row.internal_default) missing.push('資料分級');
+      const code=row.inputs.consequences??'---';
+      ['中斷','安全','復原'].forEach((name,j)=>{if (code[j]==='-') missing.push(name);});
+      return {without,missing,baseline:score(),low:tier(p.low[i],thresholds),high:tier(p.high[i],thresholds),
+        possibleP1:p.low[i]<thresholds[0] && p.high[i]>=thresholds[0]};
+    });
+    const lists={};
+    for (const cut of [5,10,20,'P1']) {
+      const count={before:0,after:0,entered:0,left:0};
+      rows.forEach((row,i)=>{
+        const a=cut==='P1'?details[i].baseline>=thresholds[0]:row.rank<=cut;
+        const b=cut==='P1'?p.independent[i]>=thresholds[0]:p.rank[i]<=cut;
+        if (a) count.before++;
+        if (b) count.after++;
+        if (!a && b) count.entered++;
+        if (a && !b) count.left++;
+      });
+      lists[cut]=count;
+    }
+    const pairs={};
+    const keys=['exploit','epss','kev','intel'];
+    keys.forEach((a,i)=>keys.slice(i+1).forEach(b=>{
+      pairs[a+'+'+b]=details.filter(r=>a in r.without && b in r.without).length;
+    }));
+    return {lists,rows:details,pairs};
+  }
+
   // 由未捨入的加權明細重算，兩種保守假設方向相反，不得把分差直接相加。
   function stabilityReview(audit, thresholds) {
     const controls = RULES.likelihood.controls;
@@ -2068,7 +2112,7 @@
     return [...risks];
   }
 
-  const api = { dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { rankingDiagnostics, dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

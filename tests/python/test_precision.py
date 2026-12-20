@@ -101,6 +101,21 @@ def evaluate(holdout=False, external=None):
 
 
 class Precision(unittest.TestCase):
+    def test_ranking_diagnostics(self):
+        data, _ = inputs()
+        program = PROGRAM.split("console.log")[0] + """
+console.log(JSON.stringify(demo.rankingDiagnostics(report.data_quality.decision_review,result.thresholds)));"""
+        for mode in MODES:
+            review = aw._review_basis(data, risk_appetite=mode)[0]
+            d = aw.ranking_diagnostics(review, aw.load_scoring_rules()["thresholds"][mode])
+            site = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", program, mode],
+                              cwd=ROOT, input=json.dumps(data).encode(), timeout=30))
+            self.assertEqual(d, site)
+            self.assertEqual([r["baseline"] for r in d["rows"]],
+                             [f["score"] for f in aw.score_findings(data, risk_appetite=mode)])
+            top = d["lists"]["10"]
+            self.assertEqual(top["entered"] + top["left"], review["precision"]["top_changes"])
+
     def test_reproducible(self):
         data, reference = inputs()
         self.assertEqual(len(reference), 120)
