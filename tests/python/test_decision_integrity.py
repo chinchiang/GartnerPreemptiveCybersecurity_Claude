@@ -33,6 +33,17 @@ class DecisionIntegrity(unittest.TestCase):
                     summary = report["executive_summary"]
                     self.assertEqual(summary["evidence_review"]["paths_to_check"], 1)
                     markdown = periods.workflow.local_markdown("", summary, review)
+                    self.assertIn("前 5 名：正式", markdown)
+                    self.assertIn("逐項排除正加分訊號", markdown)
+                    self.assertIn("同筆發現同時加分", markdown)
+                    source = {"scope": {"analysis_date": "2026-09-08"}, "controls": {"as_of": "2026-09-01"},
+                              "vulnerabilities": [{"finding_id": review["score_audit"]["rows"][0]["finding_id"],
+                                                   "first_seen": "2026-08-20"}]}
+                    dated = periods.workflow.local_markdown("", summary, review, source)
+                    self.assertIn("首次發現 2026-08-20", dated)
+                    self.assertIn("控制措施 2026-09-01", dated)
+                    source["_projected"] = True
+                    self.assertEqual(markdown, periods.workflow.local_markdown("", summary, review, source))
                     self.assertIn("全段有近期網路紀錄 2 條", markdown)
                     self.assertIn("全段有紀錄仍須排除時序不符的路徑", markdown)
                     self.assertIn("其中 1 條觀測早於共同有效期，僅 1 條符合網路紀錄與時序條件", markdown)

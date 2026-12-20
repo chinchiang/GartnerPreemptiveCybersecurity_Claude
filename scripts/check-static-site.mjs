@@ -90,6 +90,7 @@ try {
   assert.match(confirmations.pop(), /完整技術報告/);
   await page.locator('#decision-toggle').press('Enter');
   assert.ok(await page.isVisible('#decision-lines'));
+  assert.match(await page.locator('#decision-lines').textContent(), /前 5 名：正式 .*候選/);
   assert.deepEqual(await page.locator('#decision-lines p').allTextContents(), original.executive_summary.decision.lines);
   await page.locator('#decision-toggle').press('Enter');
   assert.match(await page.locator('#decision-lines').textContent(), /最多 5 跳.*共用節點/);
@@ -212,6 +213,9 @@ try {
   }));
   await page.click('#copy-md');
   const markdown = await page.evaluate(() => window.lastCopy);
+  assert.match(markdown,/逐項排除正加分訊號/);
+  assert.match(markdown,/快照日期：外部曝險/);
+  assert.match(markdown,/同筆發現同時加分/);
   assert.match(markdown,/完整排程優先複核 F001/);
   assert.match(markdown,/替代方案相較原預算排程，人力成本不變/);
   assert.match(markdown,/最多 5 跳.*停止延伸/);

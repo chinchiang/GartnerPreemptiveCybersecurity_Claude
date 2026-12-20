@@ -2870,7 +2870,51 @@ def _ranking_note(row):
     return "，".join(notes)
 
 
-def local_markdown(report, summary, review):
+def ranking_diagnostics(review, thresholds):
+    """由計分明細重算單項試算與候選名單。依名次納入全部同分項目。"""
+    p = review["precision"]
+    rows = review["score_audit"]["rows"]
+    details = []
+
+    def tier(n):
+        return "P" + str(1 + sum(n < boundary for boundary in thresholds))
+
+    for i, row in enumerate(rows):
+        terms = row["likelihood"]
+        m = row["impact"]
+        impact = min(10, max(0, m["base"] + m["crown"] + m["entry"]))
+
+        def score(omit=None):
+            raw = 0
+            for key, value in terms.items():
+                if key != omit:
+                    raw += value
+            return round1(min(10, max(0, raw))*impact)
+
+        without = {k: score(k) for k in ("exploit", "epss", "cvss", "kev", "intel") if terms.get(k, 0) > 0}
+        missing = [k.upper() for k in ("epss", "kev") if k not in terms]
+        if row["internal_default"]:
+            missing.append("資料分級")
+        code = row["inputs"].get("consequences", "---")
+        missing.extend(k for k, v in zip(("中斷", "安全", "復原"), code, strict=True) if v == "-")
+        details.append(dict(without=without, missing=missing, baseline=score(), low=tier(p["low"][i]),
+                            high=tier(p["high"][i]), possibleP1=p["low"][i] < thresholds[0] <= p["high"][i]))
+    lists = {}
+    for cut in (5, 10, 20, "P1"):
+        if cut == "P1":
+            before = {i for i, r in enumerate(details) if r["baseline"] >= thresholds[0]}
+            after = {i for i, n in enumerate(p["independent"]) if n >= thresholds[0]}
+        else:
+            before = {i for i, r in enumerate(rows) if r["rank"] <= cut}
+            after = {i for i, n in enumerate(p["rank"]) if n <= cut}
+        lists[str(cut)] = dict(before=len(before), after=len(after), entered=len(after-before), left=len(before-after))
+    keys = ("exploit", "epss", "kev", "intel")
+    pairs = {a+"+"+b: sum(a in r["without"] and b in r["without"] for r in details)
+             for i, a in enumerate(keys) for b in keys[i+1:]}
+    return dict(lists=lists, rows=details, pairs=pairs)
+
+
+def local_markdown(report, summary, review, bundle=None):
     """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
     lines = []
     skip = 0
@@ -2883,6 +2927,26 @@ def local_markdown(report, summary, review):
     # 以清單順序對應 JSON，僅引用本機產生的固定說明及數字。
     evidence = review["evidence"]
     notes = [f"- 單項試算有 {sum(r['crosses'] for r in review['calibration'])} 項可能跨級。請複核門檻，分數範圍無法推估發生機率。"]
+    # API 腳本的正式本機分數表使用 balanced。投影資料不回填來源日期。
+    diagnostic = ranking_diagnostics(review, load_scoring_rules()["thresholds"]["balanced"])
+    notes.append("- 候選排序僅供複核。曝露與利用各取最高，對外時不計入口。同名次全列，不改正式分級。進出為兩種算法的差異，不能認列為改善。")
+    for cut, counts in diagnostic["lists"].items():
+        title = cut if cut == "P1" else f"前 {cut} 名"
+        notes.append(f"- {title}：正式 {counts['before']} 項，候選 {counts['after']} 項，"
+                     f"進入 {counts['entered']} 項，移出 {counts['left']} 項。")
+    notes.append(f"- 缺值情境可能跨越 P1 門檻 {sum(r['possibleP1'] for r in diagnostic['rows'])} 項。先補證再核准排程。")
+    notes.append("- 依資產代碼查 assets.csv、exposures.json、identities.csv、misconfigurations.csv、controls.json 與 topology.json。依發現編號查 vulnerabilities.csv 的公開利用、EPSS、KEV 或 CVSS，依弱點代碼查 threat-intel.json。未註日期者待補證。")
+    dates = {}
+    if bundle and not bundle.get("_projected"):
+        def stamp(record, key):
+            value = record.get(key) if isinstance(record, dict) else None
+            return value if isinstance(value, str) and _is_full_date(value) else "未註日期"
+
+        dates = {f["finding_id"]: stamp(f, "first_seen") for f in object_list(bundle.get("vulnerabilities"))}
+        sources = [("exposures", "外部曝險"), ("controls", "控制措施"), ("threat_intel", "威脅情資")]
+        notes.append("- 分析日 " + stamp(bundle.get("scope"), "analysis_date") + "。快照日期：" +
+                     "、".join(label + " " + (stamp(bundle[key], "as_of") if key in bundle else "未提供")
+                              for key, label in sources) + "。日期不代表已驗證成效。")
     detail = review.get("path_assurance")
     if detail:
         notes.append(f"- 全段有近期網路紀錄 {detail['recorded']} 條。仍須逐段核對路由、身分授權與控制實效。"
@@ -2925,6 +2989,9 @@ def local_markdown(report, summary, review):
                      "試算範圍不代表統計信賴區間。完整精度見 JSON 的 score_audit。")
     labels = dict(exposure="曝露", easm="外部議題", exploit="公開利用", epss="EPSS", kev="KEV",
                   cvss="CVSS 近似", identity="身分", config="設定偏差", credit="控制折抵", gap="控制缺口", intel="情資")
+    pairs = "、".join("＋".join(labels[k] for k in pair.split("+")) + f" {n} 筆"
+                     for pair, n in diagnostic["pairs"].items())
+    notes.append(f"- 同筆發現同時加分：{pairs}。同時出現不代表重複計分或因果關係。")
     for i, (row, interval) in enumerate(zip(audit["rows"], review["calibration"]), 1):
         terms = "、".join(f"{labels[k]} {v:.12g}" for k, v in row["likelihood"].items())
         impact = row["impact"]
@@ -2936,6 +3003,12 @@ def local_markdown(report, summary, review):
                      f"＋ 入口 {impact['entry']:.12g}。距門檻 {interval['margin']} 分，試算 {interval['low']} 至 "
                      f"{interval['high']} 分，跨級因素為{'、'.join(row['drivers']) or '無'}。")
         p, j = review["precision"], i-1
+        detail_row = diagnostic["rows"][j]
+        trials = "、".join(f"{labels[k]} {v:g} 分" for k, v in detail_row["without"].items()) or "無正加分訊號"
+        notes.append(f"  - 首次發現 {dates.get(row['finding_id'], '未註日期')}。逐項排除正加分訊號後的分數：{trials}。"
+                     f"各自試算，分差不可相加。待補或未納入：{'、'.join(detail_row['missing']) or '無'}。"
+                     f"缺值情境分級 {detail_row['low']} 至 {detail_row['high']}"
+                     + ("，可能跨越 P1 門檻。" if detail_row["possibleP1"] else "。"))
         levels = "／".join("未知" if n == "-" else n for n in row["inputs"].get("consequences", "---"))
         notes.append(f"  - {p['version']} 試算（不改分級）：曝露與利用各取最高，對外時不計入口，"
                      f"{p['independent'][j]:g} 分，第 {row['rank']} → {p['rank'][j]} 名。"
@@ -3564,7 +3637,7 @@ def save_outputs(output_dir: Path, platform: str, report: str, json_text: str, o
         print(f"[錯誤] {VERDICT_HEADINGS[kind]}（{kind}）" + detail, file=sys.stderr)
         return 4
     if bundle is not None:
-        report_path.write_text(local_markdown(report, data["executive_summary"], data["data_quality"]["decision_review"]),
+        report_path.write_text(local_markdown(report, data["executive_summary"], data["data_quality"]["decision_review"], bundle),
                                encoding="utf-8")
     json_path.write_text(serialized, encoding="utf-8")
     print(f"[完成] JSON 輸出：{json_path}")
