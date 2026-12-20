@@ -1,5 +1,8 @@
 {
   "credential": [
+    "https:\\/\\/demo:sample@example",
+    "to\u034fken=demo",
+    "p\ufe0fwd=demo",
     "https://demo:sample@example",
     "https%3A%2F%2Fdemo%3Asample%40example",
     "to\u00adken=demo",
@@ -42,6 +45,8 @@
     "user%40example.org"
   ],
   "ip": [
+    "2001:db8::/32",
+    "fe80::",
     "192.0.2.12",
     "IP:192.0.2.12:443",
     "IP:2001:db8::2",

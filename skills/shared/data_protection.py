@@ -69,7 +69,7 @@ def _address(text):
 
 def _check(text, blocked, key=False):
     def normalize(s):
-        return re.sub(r"[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]", "", unicodedata.normalize("NFKC", s))
+        return re.sub(r"[\u00ad\u034f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]", "", unicodedata.normalize("NFKC", s))
 
     def scan(s):
         if (SECRET.search(s) or RULES["credential"].search(s)
@@ -82,7 +82,8 @@ def _check(text, blocked, key=False):
     plain = normalize(text)
     scan(plain)
     def decode_layer(value):
-        return normalize(re.sub(r"\\u([a-fA-F0-9]{4})", lambda m: chr(int(m[1], 16)), html.unescape(unquote(value))))
+        decoded = re.sub(r"\\{1,2}/", "/", html.unescape(unquote(value)))
+        return normalize(re.sub(r"\\u([a-fA-F0-9]{4})", lambda m: chr(int(m[1], 16)), decoded))
 
     decoded = plain
     for _ in range(2):

@@ -2146,8 +2146,9 @@
 
   function exportRisks(text) {
     const risks = new Set();
-    const normalize = s => s.normalize('NFKC').replace(/[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
+    const normalize = s => s.normalize('NFKC').replace(/[\u00ad\u034f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g, '');
     function scan(s) {
+      if (/\b[a-f\d]{1,4}(?::[a-f\d]{1,4}){0,6}::(?![:\w])/i.test(s)) risks.add('網路或雲端識別資訊');
       if (/(?:https?|ftps?):\/\/[^:/?#@\s]*:[^/?#@\s]+@/i.test(s)) risks.add('憑證');
       if (/-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{12,}|\bbearer\s+\S{6,}|eyJ[\w-]{6,}\.[\w-]+\.[\w-]+|(?:password|passwd|passphrase|pwd|api[_-]?key|token|secret|session[_-]?id|cookie|authorization|private[_-]?key|密碼|金鑰|權杖)[\\"']*\s*[:=]\s*\S|(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|amqps?|mssql|sqlserver):\/\//i.test(s))
         risks.add('憑證');
@@ -2172,6 +2173,7 @@
         return point <= 0x10ffff ? String.fromCodePoint(point) : original;
       })
       .replace(/&equals;/g, '=').replace(/&colon;/g, ':').replace(/&commat;/g, '@')
+      .replace(/\\{1,2}\//g, '/')
       .replace(/\\[nrt]/g, ' ')
       .replace(/\\u([a-f\d]{4})/ig, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
     let decoded = plain;

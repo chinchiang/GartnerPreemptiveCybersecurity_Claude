@@ -117,6 +117,12 @@ def path_sequences(report):
             or review.get("incomplete_periods") != 0 or "topology" in gaps
             or review.get("omitted_assets") != 0):
         return None
+    members = None
+    if "inventory_ids" in review:
+        ids = review["inventory_ids"]
+        if not isinstance(ids, list) or not all(isinstance(node, str) for node in ids):
+            return None
+        members = set(ids)
     sequences = set()
     limit = workflow.load_scoring_rules()["feasibility"]["maxHops"]
     for path in report["attack_path_hypotheses"]["items"]:
@@ -125,6 +131,7 @@ def path_sequences(report):
             return None
         key = tuple(required(node) for node in ids)
         if ("internet" in key or len(set(key)) != len(key) or key in sequences
+                or (members is not None and not members.issuperset(key))
                 or path.get("entry_id") != key[0] or path.get("target_id") != key[-1]
                 or path["status"] != "hypothesis" or len(path["edges"]) != len(key)
                 or len(path["nodes"]) != len(key) + 1 or path["nodes"][0] != "internet"
@@ -168,14 +175,29 @@ def identity_review(old, new):
             "前期待查": sum(unseen[p] for p in pending), "本期待查": sum(added[p] for p in pending)}
 
 
+def check_identities(periods):
+    """同一發現編號跨期不得改指其他資產或弱點，包括中間一期未見的編號。"""
+    known = {}
+    for findings in periods:
+        for key, row in findings.items():
+            if known.setdefault(key, row[:2]) != row[:2]:
+                raise ValueError
+
+
+def reference(value):
+    """拒絕只有分隔符號或明示尚待補件的代號。"""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", required(value)):
+        return False
+    return value.strip("_-").lower() not in {"", "tbd", "unknown", "none", "null", "pending", "n_a", "n-a"}
+
+
 def compare(previous, current):
     scope, start, basis, old = snapshot(previous)
     other, end, next_basis, new = snapshot(current)
     if scope != other or start >= end:
         raise ValueError
     common = old.keys() & new.keys()
-    if any(old[key][:2] != new[key][:2] for key in common):
-        raise ValueError
+    check_identities((old, new))
     review = identity_review(old, new)
     result = {"查核範圍": "僅核對報告內可重算的資料。未核實來源或現場修復，舊版缺欄不回推。",
               "前期": start, "本期": end, "前期發現": len(old), "本期發現": len(new),
@@ -240,7 +262,7 @@ def follow_up(previous, current, ledger, hashes):
         key, day = required(row["finding_id"]), required(row["reviewed_on"])
         if (key not in targets or key not in old or key in seen or not workflow._is_full_date(day)
                 or not start < day <= end or row["outcome"] not in ("accepted", "partial", "failed")
-                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", required(row["evidence_ref"]))):
+                or not reference(row["evidence_ref"])):
             raise ValueError
         seen.add(key)
         outcomes[row["outcome"]] += 1
@@ -285,6 +307,7 @@ def device_review(reports, hashes, devices):
     if len({row[0] for row in snapshots}) != 1 or any(
             a[1] >= b[1] for a, b in zip(snapshots, snapshots[1:])):
         raise ValueError
+    check_identities(row[3] for row in snapshots)
     result = {"需人工核對": True, "相同代碼換機": None, "同設備重編": None,
               "設備弱點變化": None, "再度出現的設備弱點組合": None, "已查驗修復": False}
     if devices is None:
@@ -299,7 +322,7 @@ def device_review(reports, hashes, devices):
         mapping = devices[digest]
         if not isinstance(mapping, dict) or set(mapping) != set(ids):
             raise ValueError
-        if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", required(v)) for v in mapping.values()):
+        if any(not reference(v) for v in mapping.values()):
             raise ValueError
         if len(set(mapping.values())) != len(mapping):
             raise ValueError
