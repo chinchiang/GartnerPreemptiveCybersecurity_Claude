@@ -1702,6 +1702,34 @@
     return {version:1,lines,action_findings,proposal_paths};
   }
 
+  // 只用正式結果與清單序號，避免把原始名稱帶入管理段落。
+  function reportTrace(report) {
+    const actions=new Map(report.remediation.items.map((a,i)=>[a.finding_id,{index:i+1,kind:a.plan?.kind}]));
+    const audit=new Map(report.data_quality.decision_review?.score_audit.rows.map((r,i)=>[r.finding_id,i+1]));
+    let temporary=0, pending=0;
+    const links=report.exposure_priorities.items.map((f,i)=>{
+      const action=actions.get(f.finding_id);
+      const kind=['根本修正','暫時緩解'].includes(action?.kind)?action.kind:'類型待查';
+      if (f.priority==='P1') {
+        if (kind==='暫時緩解') temporary++;
+        if (kind==='類型待查') pending++;
+      }
+      return '發現序號 '+(i+1)+'　'+f.priority+'，正式分數 '+f.score+' 分，計分明細 '+(audit.get(f.finding_id)??'待查')+
+        (action?'，改善建議 '+action.index+'（'+kind+'）':'，未列改善建議')+'。';
+    });
+    const headline='決策提醒　P1 中僅列暫時緩解 '+temporary+' 項，缺建議或類型待查 '+pending+
+      ' 項。請核對補償控制與下次複核日，未驗收前保留原風險。';
+    return {headline,links};
+  }
+
+  function rankingLines({lists,rows}) {
+    return [
+      ...Object.entries(lists).map(([cut,c])=>(cut==='P1'?cut:'前 '+cut+' 名')+'：正式 '+c.before+
+        ' 項，候選 '+c.after+' 項，進入 '+c.entered+' 項，移出 '+c.left+' 項。'),
+      '缺值情境可能跨越 P1 門檻 '+rows.filter(r=>r.possibleP1).length+' 項。先補證再核准排程。'
+    ];
+  }
+
   function briefLinks(brief) {
     return [...brief.action_findings.map((n,i)=>'改善建議 '+(i+1)+' → '+(n?'發現 '+n:'對應待查')),
       ...brief.proposal_paths.map((n,i)=>'驗證提案 '+(i+1)+' → '+(n?'路徑假設 '+n:'對應待查'))];
@@ -2165,7 +2193,7 @@
     return [...risks];
   }
 
-  const api = { pathReviewNotes, rankingDiagnostics, dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { reportTrace, rankingLines, pathReviewNotes, rankingDiagnostics, dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
