@@ -10,6 +10,48 @@ const choice = (id, hours, after = [], state = 'pending') => ({ id, hours, after
 const priced = (id, extra=0, after=[])=>({...choice(id,1,after),fit:'yes',extra});
 const review = (rows,totalBudget,budget)=>demo.planRemediation(sample(),rows,{rate:100,budget,totalBudget}).budget_review;
 
+test('可編列成本排除不適用、暫緩及缺成本的前置鏈，保留因預算跳過的可行鏈',()=>{
+  const rows=[priced('F001',50),priced('F002',0,['F001']),{...priced('F003',700),fit:'no'},
+    priced('F012',10,['F003']),priced('F009'),priced('F006',null),priced('F008',0,['F006'])];
+  const r=review(rows,149,99);
+  assert.deepEqual(r.funding,{eligible:2,excluded:5,labor_twd:200,extra_twd:50,total_twd:250,
+    labor_gap_twd:101,total_gap_twd:101,reported_outside:0});
+  assert.equal(r.scheduled.cost_twd,0);
+  assert.deepEqual(r.alternative.included,[]);
+  assert.equal(review(rows,250).funding.labor_gap_twd,null);
+  assert.equal(review(rows,250,200).funding.total_gap_twd,0);
+  assert.deepEqual(review(rows,250,200).alternative.included,['F001','F002']);
+  assert.equal(review([{...priced('F001'),state:'reviewed',checked:true}],0).funding.reported_outside,1);
+});
+
+test('替代方案保留剩餘最高分的取捨，驗收失敗連同相依項目重算',()=>{
+  const rows=[priced('F001',100),priced('F003'),priced('F012',0,['F003'])];
+  const r=review(rows,200,200);
+  assert.deepEqual(r.tradeoff,{added:['F003','F012'],removed:['F001'],extra_twd:0,extra_labor_twd:100,
+    fewer_p1:1,fewer_p2:0,fewer_assets:2,higher_peak:true});
+  assert.deepEqual(r.alternative.worst,{finding_id:'F003',lost_fixes:2,extra_p1:2,lost_assets:2});
+  assert.equal(r.alternative.stress,'tested');
+  assert.equal(review(rows,0,0).alternative.stress,'empty');
+  assert.equal(review(rows,0,0).tradeoff.higher_peak,false);
+});
+
+test('相依措施組合以手列可行集合核對 256 種上限，成本和資產效益不重計',()=>{
+  const data=sample();
+  const rows=[priced('F001',20),priced('F002',0,['F001']),priced('F003',50),priced('F012',0,['F003'])];
+  // 各組依 P1、完全解除的資產、P2、成本預先排好。未解除 F002 時 A01 仍有 P2。
+  const options=[
+    [470,400,3,3,1],[370,300,3,2,0],[370,300,2,2,1],[250,200,2,2,0],
+    [270,200,2,1,0],[220,200,1,1,1],[150,100,1,1,0],[120,100,1,0,0],[0,0,0,0,0]
+  ];
+  const caps=[0,99,100,119,120,149,150,199,200,220,250,270,300,370,400,470];
+  for (const budget of caps) for (const totalBudget of caps) {
+    const {alternative:a,funding:f}=demo.planRemediation(data,rows,{rate:100,budget,totalBudget}).budget_review;
+    const [cost,labor,p1,assets,p2]=options.find(([t,l])=>t<=totalBudget && l<=budget);
+    assert.deepEqual([a.cost_twd,a.labor_twd,a.p1,a.fewer_assets,a.p2],[cost,labor,5-p1,assets,3-p2]);
+    assert.deepEqual([f.total_twd,f.labor_twd,f.extra_twd],[470,400,70]);
+  }
+});
+
 test('總預算邊際效益只在最後一筆高優先發現解除時計入，部分改善與已回報分開',()=>{
   const rows=[{...priced('F001',20),state:'reviewed',checked:true},
     {...priced('F002',30,['F001']),state:'partial'}];
@@ -22,6 +64,7 @@ test('總預算邊際效益只在最後一筆高優先發現解除時計入，�
   assert.match(demo.budgetDecisionNote(review(rows,249)),/仍有 1 筆.*可再解除 0 筆/);
   const done=review(rows.map(r=>({...r,state:"reviewed",checked:true})),250);
   assert.equal(done.reported.fewer_assets,1);
+  assert.equal(done.funding.reported_outside,0);
   assert.match(demo.budgetDecisionNote(done),/可再解除 0 筆/);
   assert.equal(review(rows,249).scheduled.fewer_assets,0);
   assert.equal(review(rows,null),null);
@@ -329,6 +372,8 @@ test('64 項根本修正仍逐項複核，65 項保留剩餘風險並標示未�
       {rate:1,totalBudget:n}).budget_review;
     assert.equal(budget.alternative.status,n>16?'limit':'optimal');
     assert.equal(budget.scheduled.stress,n>64?'limit':'tested');
+    assert.equal(budget.alternative.stress,n>64?'limit':'tested');
+    assert.equal(budget.tradeoff===null,n>16);
     assert.equal(budget.alternative.included.length,n);
   }
 });
@@ -378,6 +423,10 @@ test('雙重預算以手算門檻核對 120 組情境，同資產只在最後一
       assert.equal(e.p1,5-Number(first));
       assert.equal(e.p2,3-Number(both));
       assert.equal(plan.assessment.verified,false);
+      const funding=plan.budget_review.funding;
+      assert.equal(funding.eligible,fit==='yes'?2:0);
+      assert.equal(funding.labor_gap_twd,fit==='yes'?200-budget:0);
+      assert.equal(funding.total_gap_twd,fit==='yes'?Math.max(0,250-totalBudget):0);
     }
 });
 

@@ -968,12 +968,17 @@
       left.set(f.asset_id,(left.get(f.asset_id) || 0)+1);
     }
     const eligible = new Set(), included = new Set(), reported = new Set(), marginal = [];
+    let labor=0, extras=0, reportedOutside=0;
     const rows = order.map((r,i)=>({...r,id:r.id ?? r.finding_id,extra:assessment.extra_twd[i]}));
     for (const [i,r] of rows.entries()) {
       const status = assessment.outcomes[i];
       if (['included','dependency','labor_limit','total_limit'].includes(status) &&
-          rate!=null && r.hours!=null && r.extra!=null && r.after.every(id=>eligible.has(id)))
+          rate!=null && r.hours!=null && r.extra!=null && r.after.every(id=>eligible.has(id))) {
         eligible.add(r.id);
+        labor+=r.hours*rate;
+        extras+=r.extra;
+      }
+      if (r.state==='reviewed' && status!=='included') reportedOutside++;
       if (status!=='included') continue;
       included.add(r.id);
       if (r.state==='reviewed' && r.after.every(id=>reported.has(id))) reported.add(r.id);
@@ -986,9 +991,22 @@
     const {snapshot,scenario} = effectScenarios(findings,rows);
     const scheduled = scenario(included,assessment.estimate.spent_twd);
     const option = budgetAlternative(rows,eligible,findings,rate,budget,assessment);
-    const alternative = snapshot(new Set(option.included),option.cost_twd);
-    return {verified:false,marginal,scheduled,reported:snapshot(reported,null),
-      alternative:{...alternative,status:option.status,included:option.included,labor_twd:option.hours*(rate??0)}};
+    // 只對已知成本、適用且可連同前置一起執行的根本修正估算。人力已含在總額內。
+    const funding={eligible:eligible.size,excluded:rows.length-eligible.size,labor_twd:labor,
+      extra_twd:extras,total_twd:labor+extras,labor_gap_twd:budget==null?null:Math.max(0,labor-budget),
+      total_gap_twd:Math.max(0,labor+extras-assessment.cap_twd),reported_outside:reportedOutside};
+    const chosen=new Set(option.included);
+    const alternative={...scenario(chosen,option.cost_twd),status:option.status,
+      included:option.included,labor_twd:option.hours*(rate??0)};
+    const tradeoff=option.status==='limit'?null:{
+      added:option.included.filter(id=>!included.has(id)),removed:[...included].filter(id=>!chosen.has(id)),
+      extra_twd:alternative.cost_twd-scheduled.cost_twd,
+      extra_labor_twd:alternative.labor_twd-assessment.estimate.labor_twd,
+      fewer_p1:scheduled.p1-alternative.p1,fewer_p2:scheduled.p2-alternative.p2,
+      fewer_assets:alternative.fewer_assets-scheduled.fewer_assets,
+      higher_peak:alternative.highest!=null && (scheduled.highest==null || alternative.highest>scheduled.highest)
+    };
+    return {verified:false,marginal,scheduled,reported:snapshot(reported,null),funding,alternative,tradeoff};
   }
 
   function budgetDecisionNote({scheduled,reported}) {

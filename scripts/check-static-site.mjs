@@ -196,6 +196,9 @@ try {
   assert.deepEqual(trace.allocation.assessment,reviewed.assessment);
   assert.equal(reviewed.assessment.total_twd,2721);
   assert.deepEqual(reviewed.assessment.outcomes,['labor_limit']);
+  assert.equal(reviewed.budget_review.funding.labor_gap_twd,400);
+  assert.equal(reviewed.budget_review.funding.total_gap_twd,0);
+  assert.match(await page.innerText('#comparison-result'),/另有 1 項回報已改善但未納入總預算排程/);
   assert.deepEqual(reviewed.budget_review.alternative.included,[]);
   assert.equal(reviewed.budget_review.reported.p1,original.executive_summary.verified_counts.P1);
   assert.equal(trace.allocation.hourly_twd,800);
@@ -277,6 +280,10 @@ try {
   await page.click('#copy-md');
   const detailed = await page.evaluate(() => window.lastCopy);
   const displayed = await page.innerText('#comparison-result');
+  for (const text of [displayed,detailed]) {
+    assert.match(text,/全部納入需 2721 元，其中人力 2400 元、其他費用 321 元/);
+    assert.match(text,/總預算缺口 0 元，人力預算缺口 0 元/);
+  }
   for (const line of ['同資產仍有 1 筆高優先發現','總預算內優先複核 F001','替代納入 F001。預估支出 2721 元，其中人力 2400 元'])
     assert.ok(displayed.includes(line) && detailed.includes(line),line);
   assert.doesNotMatch(JSON.stringify(await download('#dl-safe')),/budget_review|替代納入|2721|F001/);
@@ -284,8 +291,30 @@ try {
   assert.equal(exact.data_quality.traceability.allocation.assessment.estimate.spent_twd,2721);
   await page.fill('#plan-total','2720');
   assert.match(await page.textContent('#comparison-result'),/超出總預算/);
+  assert.match(await page.textContent('#comparison-result'),/總預算缺口 1 元，人力預算缺口 0 元/);
   await page.selectOption('[data-id="F001"] [data-fit]', 'no');
   assert.ok(await page.isDisabled('#dl-comparison'));
+  await page.click('#clear-remedies');
+  for (const key of ['F001','F003','F012']) {
+    await page.check('[data-remedy][value="'+key+'"]');
+    const row=page.locator('[data-id="'+key+'"]');
+    await row.locator('[data-hours]').fill('1');
+    await row.locator('[data-fit]').selectOption('yes');
+    await row.locator('[data-extra]').fill(key==='F001'?'100':'0');
+  }
+  await page.fill('#plan-rate','100');
+  await page.fill('#plan-budget','200');
+  await page.fill('#plan-total','200');
+  const option=(await download('#dl-comparison')).budget_review;
+  assert.equal(option.tradeoff.higher_peak,true);
+  assert.deepEqual(option.tradeoff.removed,['F001']);
+  await page.click('#copy-md');
+  for (const text of [await page.innerText('#comparison-result'),await page.evaluate(()=>window.lastCopy)]) {
+    assert.match(text,/新增 F003、F012，移出 F001/);
+    assert.match(text,/替代方案的剩餘最高分較高/);
+    assert.match(text,/替代方案優先複核 F003/);
+  }
+  assert.doesNotMatch(JSON.stringify(await download('#dl-safe')),/tradeoff|funding|F003|替代方案優先複核/);
   await page.click('#clear-remedies');
   assert.equal(await tables.count(), 0);
   assert.equal(await page.inputValue('#plan-total'), '');
