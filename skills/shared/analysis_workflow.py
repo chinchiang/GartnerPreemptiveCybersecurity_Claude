@@ -2237,6 +2237,33 @@ def _coverage_matches(path):
         isinstance(v, str) and any(label in v for label in labels) for v in path["control_coverage"])
 
 
+def _review_trails(adjacency, targets, maximum):
+    """沿用報告驗證的走訪上限，區分查無候選與走訪未完成。"""
+    trails = set()
+    visits = cuts = 0
+
+    def walk(node, trail):
+        nonlocal visits, cuts
+        if len(trail) >= maximum:
+            cuts += int(node in adjacency)
+            return
+        for end in adjacency.get(node, ()):
+            visits += 1
+            if visits > 100000:
+                raise ValueError("超出走訪上限")
+            if end == "internet" or end in trail:
+                continue
+            if end in targets:
+                trails.add(trail+(end,))
+                if len(trails) > 5000:
+                    raise ValueError("超出路徑上限")
+            else:
+                walk(end, trail+(end,))
+
+    walk("internet", ())
+    return trails, visits, cuts
+
+
 def _replay_paths(report, review, findings, maximum):
     """依完整網站報告重建可用的有向關係，與 replayPaths 共用驗收案例。"""
     paths = report["attack_path_hypotheses"]["items"]
@@ -2281,28 +2308,7 @@ def _replay_paths(report, review, findings, maximum):
              or review["omitted_assets"] or undated or review["evidence"]["rejected_observations"]
              or review["evidence"]["observation_gaps"])):
         return False
-    trails = set()
-    visits = cuts = 0
-
-    def walk(node, trail):
-        nonlocal visits, cuts
-        if len(trail) >= maximum:
-            cuts += int(node in adjacency)
-            return
-        for end in adjacency.get(node, ()):
-            visits += 1
-            if visits > 100000:
-                raise ValueError("超出走訪上限")
-            if end == "internet" or end in trail:
-                continue
-            if end in targets:
-                trails.add(trail+(end,))
-                if len(trails) > 5000:
-                    raise ValueError("超出路徑上限")
-            else:
-                walk(end, trail+(end,))
-
-    walk("internet", ())
+    trails, visits, cuts = _review_trails(adjacency, targets, maximum)
     if ((search is not None and (visits != search["visits"] or cuts != search["depth_cuts"]))
             or len(trails) != len(paths) or (cuts and review["evidence"]["network_basis"] == "not_found")):
         return False
@@ -2913,6 +2919,40 @@ def ranking_diagnostics(review, thresholds):
     return dict(lists=lists, rows=details, pairs=pairs)
 
 
+def path_review_notes(review, day):
+    """即使未列出假設也列出待補證紀錄，序號由一開始。"""
+    evidence = review["evidence"]
+    grades = review["path_assurance"]["support"]["grades"]
+    same, distributed = grades.count("same_day"), grades.count("distributed")
+    status = {"candidate": "有網路紀錄支持部分或全部假設", "unknown": "證據或涵蓋範圍不足，無法判定",
+              "not_found": "本次範圍未找到符合條件的假設"}
+    notes = [f"清冊判讀：{status[evidence['network_basis']]}。未證實可達或阻斷。"
+             f"同日 {same} 條、跨日 {distributed} 條、待補證 {len(grades)-same-distributed} 條。跨日紀錄不能證實同時有效。"]
+    actions = {"信任類型或同代碼描述矛盾": "核對信任類型與代碼對照，釐清前排除",
+               "平行連線識別不足": "請清冊維護人確認獨立連線代碼，勿合併推定",
+               "觀測無效、逾九十天或超出時序": "重新取得有效觀測紀錄",
+               "期間無效或不適用": "確認生效與失效日期",
+               "清冊不支持此關係": "核對資產與關係適用性",
+               "待補日期": "補齊生效日、截止日與觀測日"}
+    tasks = {}
+    today = date.fromisoformat(day) if isinstance(day, str) and _is_full_date(day) else None
+    for i, row in enumerate(evidence["segments"]["rows"], 1):
+        reason = row["reason"]
+        if reason in actions:
+            tasks.setdefault(actions[reason], []).append(i)
+        if reason not in ("待補日期", "日期齊備"):
+            continue
+        if row["identity"] == "有關聯，待核實":
+            tasks.setdefault("身分關聯須另查授權與網路紀錄", []).append(i)
+        seen = row["last_observed"]
+        if today and (row["valid_until"] == day or (seen and (today-date.fromisoformat(seen)).days == 90)):
+            tasks.setdefault("已達有效期或觀測九十天末日，下次分析前更新", []).append(i)
+    for label, ids in tasks.items():
+        sample = "、".join(map(str, ids[:5])) + (" 等" if len(ids) > 5 else "")
+        notes.append(f"{label}。共 {len(ids)} 筆，依完整 JSON 逐段紀錄序號 {sample}。")
+    return notes
+
+
 def local_markdown(report, summary, review, bundle=None):
     """保留合成案例的技術草稿，移除舊提示詞常見的摘要段落。"""
     lines = []
@@ -2948,6 +2988,8 @@ def local_markdown(report, summary, review, bundle=None):
                               for key, label in sources) + "。日期不代表已驗證成效。")
     detail = review.get("path_assurance")
     if detail:
+        day = (bundle or {}).get("scope", {}).get("analysis_date")
+        notes.extend("- " + line for line in path_review_notes(review, day))
         notes.append(f"- 全段有近期網路紀錄 {detail['recorded']} 條。仍須逐段核對路由、身分授權與控制實效。"
                      "本機模型沒有走訪統計，未列出不代表已阻斷。共用節點的條數不可相加。")
         support = detail["support"]
@@ -3462,6 +3504,17 @@ def _review_basis(source, projected=None, risk_appetite="balanced"):
     evidence["network_basis"] = ("unknown" if not periods or conflict or rejected or undated or
                                  evidence["rejected_observations"] or evidence["observation_gaps"] or
                                  not topo["crown_jewels"] else "not_found")
+    if evidence["network_basis"] == "not_found":
+        adjacency = {}
+        for edge in edges:
+            adjacency.setdefault(edge["from"], set()).add(edge["to"])
+        try:
+            trails, _, cuts = _review_trails(adjacency, set(topo["crown_jewels"]), rules["feasibility"]["maxHops"])
+        except ValueError:
+            evidence["network_basis"] = "unknown"
+        else:
+            if cuts or trails:
+                evidence["network_basis"] = "unknown"
     quality["evidence"] = evidence
     quality["calibration"] = calibration
     quality["rank_review"] = rank_review
