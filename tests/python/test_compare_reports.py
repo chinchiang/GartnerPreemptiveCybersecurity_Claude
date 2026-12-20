@@ -41,6 +41,18 @@ class PeriodComparison(unittest.TestCase):
             self.assertEqual(review, {"疑似重編組合": 0, "多筆難以配對組合": 1,
                                       "前期待查": prior, "本期待查": current})
 
+    def test_nonadjacent_identity(self):
+        first = copy.deepcopy(self.old)
+        self.old["meta"]["analysis_date"] = "2026-09-12"
+        middle = json.loads(json.dumps(self.old).replace("F001", "F900"))
+        hashes = ("a"*64, "b"*64, "c"*64)
+        reports = [first, middle, self.new]
+        periods.device_review(reports, hashes, None)
+        first["exposure_priorities"]["items"][0]["vuln_id"] = "OTHER"
+        periods.snapshot(first)
+        with self.assertRaises(ValueError):
+            periods.device_review(reports, hashes, None)
+
     def test_same_findings(self):
         totals = periods.compare(self.old, self.new)
         self.assertEqual(totals["持續出現"], 14)
@@ -178,6 +190,11 @@ class PeriodComparison(unittest.TestCase):
         review["evidence"] = dict(observation_gaps=0, rejected_observations=0, ambiguous_pairs=0,
                                   conflicting_pairs=0, network_basis="candidate")
         self.assertIsNotNone(periods.path_sequences(self.new))
+        review["inventory_ids"] = list({node for p in paths for node in p["node_ids"]})
+        self.assertIsNotNone(periods.path_sequences(self.new))
+        review["inventory_ids"].remove(paths[0]["node_ids"][1])
+        self.assertIsNone(periods.path_sequences(self.new))
+        del review["inventory_ids"]
         for search in (None, {}, {"depth_cuts": 1}):
             review["path_assurance"] = {"search": search}
             self.assertIsNone(periods.path_sequences(self.new))
@@ -296,6 +313,7 @@ class PeriodComparison(unittest.TestCase):
         for patch in [dict(previous_sha256="x"), dict(current_sha256="x"), dict(reviews=[row, row]),
                       *[dict(reviews=[dict(row, **extra)]) for extra in [
                           dict(finding_id="missing"), dict(evidence_ref=""), dict(outcome="ok"),
+                          dict(evidence_ref="--_"), dict(evidence_ref="_TbD_"), dict(evidence_ref="N-A"),
                           dict(reviewed_on="2026-09-08"), dict(reviewed_on="2026-09-16")]]]:
             with self.assertRaises(ValueError):
                 periods.follow_up(self.old, self.new, {**ledger, **patch}, hashes)
@@ -350,6 +368,11 @@ class PeriodComparison(unittest.TestCase):
                 device.write_text(json.dumps(mapping), encoding="utf-8")
                 return run("--devices", str(device))
             stable = save()
+            original = mapping[hashes[0]][ids[0]]
+            mapping[hashes[0]][ids[0]] = "UNKNOWN"
+            with self.assertRaises(ValueError):
+                periods.device_review(reports, hashes, mapping)
+            mapping[hashes[0]][ids[0]] = original
             self.assertEqual(stable["驗收追蹤"]["回報通過但仍有相同資產與弱點"], 1)
             result = stable["設備識別複核"]
             self.assertEqual(result[field], 1)
