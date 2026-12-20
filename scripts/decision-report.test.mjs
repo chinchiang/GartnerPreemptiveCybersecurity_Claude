@@ -96,6 +96,39 @@ test('主要效益排除不適用、未確認、暫時緩解、受阻與缺成�
   }
 });
 
+test('尚未產生完整報告的原始分析也須核對分級與胃納',()=>{
+  const {data}=prepare(scenarios[0]);
+  for (const riskAppetite of ['typo','',null,[]])
+    assert.throws(()=>demo.analyze(data,{riskAppetite}),/胃納/);
+  const raw=demo.analyze(data);
+  raw.findings[0].priority='P4';
+  for (const mode of [false,true]) assert.throws(()=>demo.shareReport(raw,mode),/數值異常/);
+});
+
+test('各種分享狀態都須核對分數、分級、拓樸、路徑數與補證數',()=>{
+  for (const state of ['selected','invalid','unselected']) {
+    const r=sample();
+    const plan=demo.planRemediation(r,[{id:'F001',state:'pending',hours:1,after:[]}]);
+    demo.applyDecision(r,state==='selected'?plan:null,state==='invalid');
+    const d=r.report.executive_summary.decision;
+    const pending=d.pending_paths;
+    d.topology=false;
+    d.pending_paths=null;
+    for (const mode of [false,true]) assert.throws(()=>demo.shareReport(r,mode),/數值異常/);
+    d.topology=true;
+    d.pending_paths=pending;
+    for (const [obj,key,value] of [[r.findings[0],'priority','P4'],[r.findings[1],'score',72],
+      [d,'topology',false],[d,'pending_paths',0],[d,'conflicts',999],[d,'limited',true],
+      [r.hypotheses[0],'feasibility',0.01],[r.hypotheses[0].nodes,0,'A99'],
+      [r.report.executive_summary.verified_counts,'P1',0],[r,'hypotheses',[]]]) {
+      const old=obj[key];
+      obj[key]=value;
+      for (const mode of [false,true]) assert.throws(()=>demo.shareReport(r,mode),/數值異常/);
+      obj[key]=old;
+    }
+  }
+});
+
 test('詳細試算未確認適用性不得回報已改善，既有人力模式保留',()=>{
   const r=sample(), row={id:'F001',after:[],hours:1,state:'reviewed',checked:true};
   for (const fit of [undefined,'unknown','no'])

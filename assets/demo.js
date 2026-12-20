@@ -209,6 +209,19 @@
     return index;
   }
 
+  function dateProblems(data, inputs = DEFAULTS.inputs) {
+    const day = data.scope?.analysis_date;
+    const invalid = (row,key) => row && Object.hasOwn(row,key) &&
+      (![day,row[key]].every(v=>typeof v==='string' && GATE.isFullDate(v)) || row[key]>day);
+    const problems = [];
+    if (GATE.rows(data.vulnerabilities).some(v=>invalid(v,'first_seen'))) problems.push('vulnerabilities.first_seen');
+    for (const key of ['exposures','controls','threatIntel']) {
+      const source = key==='threatIntel' ? data.threat_intel ?? data.threatIntel : data[key];
+      if (inputs[key] && invalid(source,'as_of')) problems.push(key+'.as_of');
+    }
+    return problems;
+  }
+
   function scoring(data, params = DEFAULTS, effects = new Map(), audit = false) {
     const P = { ...DEFAULTS, ...params, inputs: { ...DEFAULTS.inputs, ...(params.inputs || {}) }, weights: { ...DEFAULTS.weights, ...(params.weights || {}) } };
     if (typeof P.riskAppetite !== 'string' || !Object.hasOwn(RULES.thresholds, P.riskAppetite))
@@ -247,6 +260,8 @@
       rows = scoringRows({ ...scoped, threatIntel });
     }
     const scopedAssets = rows.assets;
+    const dates = dateProblems({...data,vulnerabilities:rows.vulnerabilities},P.inputs);
+    if (dates.length) return {refused:true, dateError:true, problems:dates,P,th,rows,findings:[]};
     const assets = new Map(scopedAssets.map(a => [a.asset_id, a]));
 
     const controlRows = rows.controls.controls;
@@ -552,8 +567,11 @@
     const { P, th } = S;
     if (S.refused) {
       return {
-        refused: true, reason: '缺少授權範圍（scope），或必要欄位缺少或不合格，無授權範圍不得分析。', requiredFields: GATE.requiredScopeFields(), problemFields: S.problems,
-        params: P, rows: S.rows, findings: [], hypotheses: [], recs: [], compensating: [], validation: [], metrics: [], reviewPoints: [], missingSummary: ['授權範圍（scope）'], hidden: [], outOfScope: [], excludedByList: [], thresholds: th
+        refused: true, dateError:S.dateError,
+        reason: S.dateError ? '資料日期無效或晚於分析日，請修正後重新分析。'+S.problems.join('、') :
+          '缺少授權範圍（scope），或必要欄位缺少或不合格，無授權範圍不得分析。',
+        requiredFields: S.dateError ? [] : GATE.requiredScopeFields(), problemFields: S.problems,
+        params: P, rows: S.rows, findings: [], hypotheses: [], recs: [], compensating: [], validation: [], metrics: [], reviewPoints: [], missingSummary: S.dateError ? S.problems : ['授權範圍（scope）'], hidden: [], outOfScope: [], excludedByList: [], thresholds: th
       };
     }
     const { rows, assets, assetList, hidden, outOfScope, excludedByList, edges, findings } = S;
@@ -1592,6 +1610,9 @@
       ...brief.proposal_paths.map((n,i)=>'驗證提案 '+(i+1)+' → '+(n?'路徑假設 '+n:'對應待查'))];
   }
 
+  // 保留本次分析的公開數量與狀態，不序列化、不保存原始資料或識別碼。
+  const shareChecks = new WeakMap();
+
   function toSchema(R, data, generatedBy = 'demo-engine (assets/demo.js) / skill 1.0.0') {
     const scope = data.scope || {};
     const missing = summaryLimits(R.missingSummary || []);
@@ -1599,9 +1620,9 @@
     const block = (basis, requires = true) => ({ confidence: conf, basis, missing_inputs: missing, requires_human: requires });
     const nameOf = (id) => R.rows.assets.find(a => a.asset_id === id)?.name || id;
     if (R.refused) {
-      return { meta: { organization: scope.organization || '未知', analysis_date: scope.analysis_date || '', generated_by: generatedBy, scope_reference: '', scoring_rules: '未執行', disclaimer: '缺少授權範圍，已拒絕分析。' },
+      return { meta: { organization: scope.organization || '未知', analysis_date: scope.analysis_date || '', generated_by: generatedBy, scope_reference: '', scoring_rules: '未執行', disclaimer: R.dateError ? R.reason : '缺少授權範圍，已拒絕分析。' },
         refused: true, missing_fields: R.problemFields, required_fields: R.requiredFields,
-        data_quality: block('缺少 scope'), exposure_priorities: { ...block('未執行'), items: [] }, attack_path_hypotheses: { ...block('未執行'), items: [] }, remediation: { ...block('未執行'), items: [], compensating_controls: [] }, validation_plan: { ...block('未執行'), items: [] }, executive_summary: { ...block('未執行'), audience: [], text: '缺少授權範圍，無法分析。', decisions_requested: ['提供 scope（授權範圍）後重跑'] }, metrics: { ...block('未執行'), items: [] }, human_review_points: [] };
+        data_quality: block(R.dateError ? R.reason : '缺少 scope'), exposure_priorities: { ...block('未執行'), items: [] }, attack_path_hypotheses: { ...block('未執行'), items: [] }, remediation: { ...block('未執行'), items: [], compensating_controls: [] }, validation_plan: { ...block('未執行'), items: [] }, executive_summary: { ...block('未執行'), audience: [], text: R.dateError ? R.reason : '缺少授權範圍，無法分析。', decisions_requested: [R.dateError ? '修正資料日期後重跑' : '提供 scope（授權範圍）後重跑'] }, metrics: { ...block('未執行'), items: [] }, human_review_points: [] };
     }
     // 只列入本次實際納入分析的檔案（被切換掉的類別視同未提供，不列入，並反映在 missing_inputs）
     const inventory = inventoryView(R.rows.assets, R.params.inventoryCompleteness);
@@ -1630,7 +1651,7 @@
       },
       data_quality: { ...block('各檔案筆數與可用性'), decision_review: review.quality, traceability:traceability(R), files, ...(R.outOfScope.length || R.excludedByList.length ? { scope_counts: { outside: R.outOfScope.length, excluded: R.excludedByList.length } } : {}), out_of_scope_excluded: [...R.outOfScope, ...(R.excludedByList || [])], inventory_basis: inventory.basis, inventory_completeness_estimate: R.params.inventoryCompleteness },
       exposure_priorities: { ...block('可能性 × 影響（附錄 A 示範規則）'), items: R.findings.map(f => ({ finding_id: f.finding_id, asset_id: f.asset_id, asset_name: f.asset.name, vuln_id: f.vuln_id, title: f.title, priority: f.priority, score: f.score, weight_changes: review.changes.get(f.finding_id), sensitivity: f.sensitivity, likelihood: round1(f.likelihood), impact: round1(f.impact), factors: f.factors, missing: f.missing, confidence: f.confidence })), thresholds: { P1: R.thresholds[0], P2: R.thresholds[1], P3: R.thresholds[2] } },
-      attack_path_hypotheses: { ...block(`拓樸邊 + 節點可能性的 DFS 推論（最長 ${F.maxHops} 跳）`), items: R.hypotheses.map((h, index) => ({ period_review: review.grades[index], id: h.id, entry: nameOf(h.entry), target: nameOf(h.target), entry_id: h.entry, target_id: h.target, nodes: ['internet', ...h.nodes.map(nameOf)], node_ids: h.nodes, edges: h.edges.map(e => `${nameOf(e.from)} → ${nameOf(e.to)}（${e.via}；${e.trust}）`), feasibility: h.feasibility, blocking_controls: h.blockingControls, control_coverage: h.coverage, prerequisites: h.conditions, status: 'hypothesis' })) },
+      attack_path_hypotheses: { ...block(`拓樸邊 + 節點可能性的 DFS 推論（最長 ${F.maxHops} 跳）`), items: R.hypotheses.map((h, index) => ({ period_review: review.grades[index], id: h.id, entry: nameOf(h.entry), target: nameOf(h.target), entry_id: h.entry, target_id: h.target, nodes: ['internet', ...h.nodes.map(nameOf)], node_ids: [...h.nodes], edges: h.edges.map(e => `${nameOf(e.from)} → ${nameOf(e.to)}（${e.via}；${e.trust}）`), feasibility: h.feasibility, blocking_controls: h.blockingControls, control_coverage: h.coverage, prerequisites: h.conditions, status: 'hypothesis' })) },
       remediation: { ...block('P1/P2 發現的規則對映'), items: R.recs.map(r => ({ finding_id: r.finding_id, asset_name: r.asset, priority: r.priority, action: r.action, owner: r.owner, effort: r.effort, verify: r.verify, approval_level: r.approval, plan: r.plan })), compensating_controls: R.compensating },
       validation_plan: { ...block('前 3 條路徑假設；僅提案'), items: R.validation.map(v => ({ id: v.id, hypothesis: `${v.hypothesis_id}：${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.entry)} → ${nameOf(R.hypotheses.find(h => h.id === v.hypothesis_id)?.target)}`, method: v.method, authorization_required: v.requires, authorization_status: v.authorized ? '已授權' : '尚未授權主動測試', scope_exclusions: v.scope_exclusions, success_criteria: v.success })) },
       executive_summary: { ...block('面向 reporting.audience 的摘要'), decision_note: review.note, decision, evidence_review: decisionCounts(review.quality), audience: R.summary.audience, verified_counts: verified, text: R.summary.text, decisions_requested: R.summary.decisions },
@@ -1638,6 +1659,9 @@
       human_review_points: R.reviewPoints.map(p => ({ ...p, status: 'pending' }))
     };
     review.quality.briefing = reportBrief(report);
+    shareChecks.set(R,{topology:decision.topology,status:decision.status,
+      ...decisionCounts(review.quality),conflicts:decision.conflicts,ambiguous:decision.ambiguous,
+      unsupported:decision.unsupported,inactive:decision.inactive});
     return report;
   }
 
@@ -1673,6 +1697,7 @@
     if (!('assets' in bundle) || !('vulnerabilities' in bundle)) return null;
     // 只跑 S1 與 S3，不跑 S4 的路徑窮舉（#248）
     const R = scoring({ ...bundle, threatIntel: bundle.threat_intel }, { riskAppetite: 'balanced', inventoryCompleteness });
+    if (R.dateError) throw Error('資料日期無效或晚於分析日');
     const findings = R.findings.map(f => ({ finding_id: f.finding_id, asset_id: f.asset_id, vuln_id: f.vuln_id,
       likelihood: round1(f.likelihood), impact: round1(f.impact), score: f.score, priority: f.priority, factors: f.factors }));
     const notFinite = findings.filter(f => ![f.likelihood, f.impact, f.score].every(Number.isFinite)).map(f => String(f.finding_id));
@@ -1873,6 +1898,8 @@
     d.lines = managedLines(summary.verified_counts,d,plan?.assessment,true);
     summary.decision = d;
     report.data_quality.traceability = traceability(R, invalid ? null : plan);
+    const saved = shareChecks.get(R);
+    if (saved) saved.status = d.status;
   }
 
   // 只核對會影響分享決策的欄位。明細文字不進入分享報告。
@@ -1903,10 +1930,39 @@
     }
   }
 
+  function checkShareCounts(result,counts) {
+    const reject = ()=>{throw Error('數值異常');};
+    const matches = (expected,value)=>Object.keys(expected).every(k=>expected[k]===value?.[k]);
+    const thresholds = RULES.thresholds[result.params.riskAppetite];
+    if (!thresholds || result.findings.some(f=>!Number.isFinite(f.score) ||
+        f.score!==round1(f.likelihood*f.impact) || f.priority!==tier(f.score,thresholds))) reject();
+    const saved = shareChecks.get(result);
+    const report = result.report;
+    if (!saved && !report) return;
+    const summary = report?.executive_summary, d = summary?.decision;
+    const quality = report?.data_quality, review = quality?.decision_review;
+    const items = report?.exposure_priorities?.items;
+    const paths = report?.attack_path_hypotheses?.items;
+    if (!saved || !d || !review || !matches(counts,summary.verified_counts) ||
+        items?.length!==counts.findings || result.findings.some((f,i)=>
+          !matches({finding_id:f.finding_id,asset_id:f.asset_id,vuln_id:f.vuln_id,priority:f.priority,score:f.score},items[i])) ||
+        paths?.length!==counts.paths || result.hypotheses.some((h,i)=>
+          paths[i]?.id!==h.id || paths[i].feasibility!==h.feasibility ||
+          paths[i].node_ids?.length!==h.nodes.length || h.nodes.some((id,j)=>paths[i].node_ids[j]!==id)) ||
+        review.path_checks?.length!==counts.paths || (!saved.topology && counts.paths)) reject();
+    const {status,topology,priority_changes,paths_to_check,...evidence}=saved;
+    if (!matches({status,topology,...evidence},d) ||
+        !matches({priority_changes,paths_to_check},summary.evidence_review) ||
+        !matches({priority_changes,paths_to_check},decisionCounts(review))) reject();
+    if (status!=='selected' && (quality.traceability?.allocation || quality.traceability?.reviews ||
+        !matches(decisionData(result,review,topology,null,status==='invalid'),d))) reject();
+  }
+
   function shareReport(result, technical = false) {
     if (!result || result.refused) throw Error('無授權結果');
     const { visible } = inventoryView(result.rows.assets, result.params.inventoryCompleteness);
     const counts = reportCounts(visible, result.findings, result.hypotheses, result.recs);
+    checkShareCounts(result,counts);
     const summary = [countLine(counts), 'P1 / P2 / P3 / P4 各 ' + [counts.P1, counts.P2, counts.P3, counts.P4].join(' / ') + ' 項',
       (result.report?.executive_summary?.decision?.topology === false ? '未提供或未啟用拓樸，' : counts.paths + ' 條未驗證路徑假設，') + counts.recommendations + ' 項改善建議',
       ...impactReview(impactIndexes(result.report?.data_quality?.decision_review)),
@@ -2012,7 +2068,7 @@
     return [...risks];
   }
 
-  const api = { walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -30,6 +30,11 @@ export function mixedDates() {
 
 export function* cases() {
   const clean = sample().report;
+  for (const field of ['ROI','actualCostTwd','status','evidence']) {
+    const changed=structuredClone(clean);
+    changed.remediation.items[0].plan[field]={verified:true};
+    yield ['計畫未定義欄位 '+field,false,changed];
+  }
   const swapped=structuredClone(clean);
   const fixes=swapped.remediation.items;
   const temp=fixes.find(r=>r.plan.kind==='暫時緩解');

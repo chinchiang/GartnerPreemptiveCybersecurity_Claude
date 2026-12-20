@@ -208,10 +208,14 @@ function checkQuality(output, bundle, level, missing, issues, inventory, percent
   }
 }
 
-function unverifiedAction(v) {
-  return isObject(v) && (('verified' in v && v.verified!==false) ||
-    ['actual_savings_twd','verified_reduction','accepted_at','actual_cost_twd','paid_twd','verified_at','roi']
-      .some(k=>Object.hasOwn(v,k)));
+// 僅改善區塊採封閉欄位。舊報告可明列 verified:false，不能自行認列實績。
+function unsupportedClaims(block,schema) {
+  const fields=schema.properties.remediation.properties;
+  const action=fields.items.items.properties;
+  const allowed=(row,keys)=>Object.keys(row).every(k=>Object.hasOwn(keys,k) || (k==='verified' && row[k]===false));
+  return !allowed(block,{...schema.$defs.block.properties,...fields}) ||
+    block.items.some(r=>!allowed(r,action) || (r.plan && !allowed(r.plan,action.plan.properties))) ||
+    (block.compensating_controls??[]).some(c=>!allowed(c,fields.compensating_controls.items.properties));
 }
 
 function sourceProblems(output, table, bundle, percent) {
@@ -285,7 +289,6 @@ function sourceProblems(output, table, bundle, percent) {
   const planned = new Set();
   for (const r of output.remediation.items) {
     const finding = seen.get(r.finding_id);
-    if ([r,r.plan].some(unverifiedAction)) issues.add('unverified_evidence');
     const original=expected.get(r.finding_id);
     if (original && r.plan?.kind==='根本修正' && original.patch_available!==true &&
         !['configuration','storage-policy'].includes(original.remediation_type)) issues.add('remediation_mismatch');
@@ -665,7 +668,6 @@ function decisionEvidence(report, review, rows) {
     const due=review.follow_up[i];
     return due.finding_id!==r.finding_id || due.review_days!==(r.priority==='P1'?1:7) || !nonBlank(due.checkpoint) ||
       ![r.action,r.owner,r.effort,r.verify,r.approval_level].every(nonBlank) ||
-      [r,r.plan].some(unverifiedAction) ||
       (report.meta.briefing_version===1 && (
         ![r.plan.impact,r.plan.dependency,r.plan.compensation].every(nonBlank) ||
         r.plan.residual!==(r.plan.kind==='暫時緩解' ? '保留原發現，指定複查期限並追蹤廠商修正' :
@@ -877,6 +879,10 @@ export function outputVerdict(output, schema, table, bundle = null, inventoryCom
     if (problems.length) return { kind: 'score_table_mismatch', problems };
   }
   if (invalidDisposition(output)) return {kind:'output_inconsistent',problems:['unsafe_disposition']};
+  if (unsupportedClaims(output.remediation,schema))
+    return {kind:'output_inconsistent',problems:['unverified_evidence']};
+  if (bundle && demo.dateProblems(bundle).length)
+    return {kind:'output_inconsistent',problems:['invalid_date']};
   if (bundle) problems = sourceProblems(output, table, bundle, inventoryCompleteness);
   if (!problems.length) {
     let valid = false;

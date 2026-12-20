@@ -17,6 +17,26 @@ const bundle = gate.scopedBundle({ ...data, threat_intel: threatIntel });
 const table = demo.scoreTable(bundle);
 const baseline = JSON.parse(read('tests/fixtures/full-report.json'));
 
+test('日期不晚於分析日，未來與無效日期不得計分或產出可採用報告',()=>{
+  for (const key of ['vulnerabilities','controls','exposures','threat_intel']) {
+    const b=structuredClone(bundle);
+    const set=day=>{
+      if (key==='vulnerabilities') b.vulnerabilities[0].first_seen=day;
+      else b[key].as_of=day;
+    };
+    set(b.scope.analysis_date);
+    assert.equal(demo.scoreTable(b).findings[0].score,86);
+    for (const day of ['2026-09-09','2026-02-30',null,'',123]) {
+      set(day);
+      const r=demo.analyze({...b,threatIntel:b.threat_intel});
+      assert.ok(r.refused);
+      assert.match(r.reason,/日期/);
+      assert.throws(()=>demo.scoreTable(b),/日期/);
+      assert.ok(outputVerdict(baseline,schema,table,b));
+    }
+  }
+});
+
 test('以本機清冊設定驗證六個邊界，報告不能自行選擇比例', () => {
   for (const [inventoryCompleteness, count] of [[0, 0], [50, 6], [79, 9], [80, 10], [95, 11], [100, 12]]) {
     const input = structuredClone(ctx.window.CASE_DATA);

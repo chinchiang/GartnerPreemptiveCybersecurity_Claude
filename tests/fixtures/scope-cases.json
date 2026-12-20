@@ -21,7 +21,7 @@
     { "name": "analysis_date 不是日期", "set": { "analysis_date": "not a date" }, "remove": [], "problems": ["analysis_date"] },
     { "name": "analysis_date 是不存在的日期 2 月 30 日", "set": { "analysis_date": "2026-02-30" }, "remove": [], "problems": ["analysis_date"] },
     { "name": "analysis_date 是非閏年的 2 月 29 日", "set": { "analysis_date": "2026-02-29" }, "remove": [], "problems": ["analysis_date"] },
-    { "name": "analysis_date 是閏年的 2 月 29 日（可以分析）", "set": { "analysis_date": "2024-02-29" }, "remove": [], "problems": [] },
+    { "name": "analysis_date 是閏年的 2 月 29 日（可以分析）", "set": { "analysis_date": "2028-02-29" }, "remove": [], "problems": [] },
     { "name": "analysis_date 沒有連字號", "set": { "analysis_date": "20260908" }, "remove": [], "problems": ["analysis_date"] },
     { "name": "analysis_date 的月與日沒有補零", "set": { "analysis_date": "2026-9-8" }, "remove": [], "problems": ["analysis_date"] },
     { "name": "analysis_date 帶時間", "set": { "analysis_date": "2026-09-08T00:00:00Z" }, "remove": [], "problems": ["analysis_date"] },
