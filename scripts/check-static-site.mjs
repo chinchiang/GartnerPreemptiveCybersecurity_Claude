@@ -216,6 +216,8 @@ try {
   assert.match(markdown,/逐項排除正加分訊號/);
   assert.match(markdown,/快照日期：外部曝險/);
   assert.match(markdown,/同筆發現同時加分/);
+  assert.match(markdown,/清冊判讀：.*未證實可達或阻斷/);
+  assert.match(markdown,/逐段紀錄序號/);
   assert.match(markdown,/完整排程優先複核 F001/);
   assert.match(markdown,/替代方案相較原預算排程，人力成本不變/);
   assert.match(markdown,/最多 5 跳.*停止延伸/);

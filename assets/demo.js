@@ -1424,6 +1424,41 @@
   }
 
   // 只複核報告已列的假設。相同入口的另一條路徑不可替本段補證。
+  // 只輸出清單序號與固定文字。即使沒有路徑，遭排除的紀錄仍須逐類交代。
+  function pathReviewNotes(review,day) {
+    const {network_basis:basis,segments}=review.evidence;
+    const {grades}=review.path_assurance.support;
+    const count=g=>grades.filter(v=>v===g).length;
+    const status={candidate:'有網路紀錄支持部分或全部假設',unknown:'證據或涵蓋範圍不足，無法判定',
+      not_found:'本次範圍未找到符合條件的假設'};
+    const notes=['清冊判讀：'+status[basis]+'。未證實可達或阻斷。'+
+      '同日 '+count('same_day')+' 條、跨日 '+count('distributed')+' 條、待補證 '+
+      (grades.length-count('same_day')-count('distributed'))+' 條。跨日紀錄不能證實同時有效。'];
+    const tasks=new Map();
+    const add=(label,i)=>{
+      if (!tasks.has(label)) tasks.set(label,[]);
+      tasks.get(label).push(i+1);
+    };
+    const actions={
+      '信任類型或同代碼描述矛盾':'核對信任類型與代碼對照，釐清前排除',
+      '平行連線識別不足':'請清冊維護人確認獨立連線代碼，勿合併推定',
+      '觀測無效、逾九十天或超出時序':'重新取得有效觀測紀錄',
+      '期間無效或不適用':'確認生效與失效日期',
+      '清冊不支持此關係':'核對資產與關係適用性',
+      '待補日期':'補齊生效日、截止日與觀測日'
+    };
+    segments.rows.forEach((r,i)=>{
+      if (actions[r.reason]) add(actions[r.reason],i);
+      if (!['待補日期','日期齊備'].includes(r.reason)) return;
+      if (r.identity==='有關聯，待核實') add('身分關聯須另查授權與網路紀錄',i);
+      if (day && (r.valid_until===day || (Date.parse(day)-Date.parse(r.last_observed))/86400000===90))
+        add('已達有效期或觀測九十天末日，下次分析前更新',i);
+    });
+    for (const [label,ids] of tasks) notes.push(label+'。共 '+ids.length+' 筆，依完整 JSON 逐段紀錄序號 '+
+      ids.slice(0,5).join('、')+(ids.length>5?' 等':'')+'。');
+    return notes;
+  }
+
   function pathAssurance(review, paths, findings, search, day) {
     if (search !== null && (!Number.isInteger(search.visits) || !Number.isInteger(search.depth_cuts) ||
         search.visits < paths.length || search.visits > PATH_VISITS || paths.length > PATH_COUNT ||
@@ -2112,7 +2147,7 @@
     return [...risks];
   }
 
-  const api = { rankingDiagnostics, dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { pathReviewNotes, rankingDiagnostics, dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

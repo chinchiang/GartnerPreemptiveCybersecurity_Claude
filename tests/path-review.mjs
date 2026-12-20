@@ -292,6 +292,28 @@ console.log(JSON.stringify({calendar:calendar.length,coherent,misaligned:calenda
 const limit = {...one,last_observed:'2026-06-10'};
 const beyond = {...two,...stale};
 const mismatch = {...two,connection_id:'a'};
+// 判讀與待辦要能分辨相同輸入的限制，不得帶出原始代碼或描述。
+function notesFor(edges) {
+  const {data}=prepare(scenarios[0]);
+  data.topology={crown_jewels:['A06'],edges};
+  const report=demo.toSchema(demo.analyze(data),data);
+  const before=JSON.stringify(report);
+  const notes=demo.pathReviewNotes(report.data_quality.decision_review,data.scope.analysis_date).join('\n');
+  assert.equal(JSON.stringify(report),before);
+  assert.doesNotMatch(notes,/A01|A06|第二筆紀錄/);
+  return notes;
+}
+assert.match(notesFor([entry,route]),/無法判定.*待補證 1 條/);
+assert.match(notesFor([entry,route,parallel]),/無法判定.*待補證 0 條[\s\S]*獨立連線代碼/);
+assert.match(notesFor([start,one,mismatch]),/釐清前排除/);
+assert.match(notesFor([start,weak]),/另查授權與網路紀錄/);
+assert.match(notesFor(mixed),/同日 1 條、跨日 0 條、待補證 1 條/);
+assert.match(notesFor([start,limit]),/已達有效期或觀測九十天末日/);
+assert.doesNotMatch(notesFor([start,{...limit,last_observed:'2026-06-11'}]),/末日/);
+assert.match(notesFor([start,beyond]),/重新取得有效觀測紀錄/);
+assert.match(notesFor([start,{...a,valid_until:'2026-09-08'}]),/下次分析前更新/);
+assert.match(notesFor([start,{...a,...expired}]),/確認生效與失效日期/);
+assert.match(notesFor([start,...Array(6).fill(route)]),/共 6 筆，依完整 JSON 逐段紀錄序號 1、2、3、4、5 等/);
 const boundaries = [
   [[start,limit,beyond], ['distributed'],1,0,0],
   [[start,limit,limit,beyond,beyond], ['distributed'],2,0,0],
@@ -316,7 +338,10 @@ for (const [list, grades, rejected, conflicts, ambiguous] of boundaries) {
     permutations.push([edges]);
   }
 }
+// 只有第六段才到目標。五段即終止的清冊和因上限截斷必須分開。
+const chain = [start, ...['A02','A03','A04','A05','A06'].map((to,i)=>observed(link('A0'+(i+1),to)))];
 const batches = [...permutations,...calendar,[mixed], ...timeline.map(([edges])=>[edges]),...cases.map(([,edges]) => [[entry,...edges]]),
+  [chain.slice(0,5)], [chain],
   ...additional.map(([,edges]) => [edges]), ...pairs,...extra];
 const inputs = [], expectedReviews = [];
 for (const [edges, expectedEntries, reason, expected] of batches) {
@@ -326,6 +351,10 @@ for (const [edges, expectedEntries, reason, expected] of batches) {
   const report = demo.toSchema(result, data);
   const review = report.data_quality.decision_review;
   const detail = review.path_assurance;
+  if (edges[0]===start && edges[1]===chain[1]) {
+    assert.equal(detail.search.depth_cuts,edges.length-5);
+    assert.equal(review.evidence.network_basis,edges.length===6?'unknown':'not_found');
+  }
   assert.equal(detail.permissions_verified || detail.blocking_verified,false);
   if (expected) {
     assert.deepEqual(detail.routes.map(r=>r.steps).sort(),expected.sort(),JSON.stringify(edges));
@@ -352,7 +381,7 @@ for (const [edges, expectedEntries, reason, expected] of batches) {
     assert.deepEqual(demo.toSchema(demo.analyze(reverse), reverse).data_quality.decision_review.evidence.segments, segments);
   }
   inputs.push([data,report.attack_path_hypotheses.items.map(({id,node_ids})=>({id,node_ids}))]);
-  expectedReviews.push([demo.decisionCounts(review),segments, review.rank_review, review.evidence.network_basis, {...detail,search:null},
+  expectedReviews.push([demo.pathReviewNotes(review,data.scope.analysis_date),demo.decisionCounts(review),segments, review.rank_review, review.evidence.network_basis, {...detail,search:null},
     review.evidence.path_basis,report.attack_path_hypotheses.items.map(p=>p.period_review)]);
 }
 const python = `
@@ -366,7 +395,7 @@ for data,paths in json.load(sys.stdin):
                 attack_path_hypotheses=dict(items=paths),remediation=dict(items=[]))
     aw._attach_review(report,data)
     review=report["data_quality"]["decision_review"]
-    out.append([report["executive_summary"]["evidence_review"],review["evidence"]["segments"],review["rank_review"],review["evidence"]["network_basis"],review["path_assurance"]])
+    out.append([aw.path_review_notes(review,data["scope"]["analysis_date"]),report["executive_summary"]["evidence_review"],review["evidence"]["segments"],review["rank_review"],review["evidence"]["network_basis"],review["path_assurance"]])
     out[-1].extend([review["evidence"]["path_basis"],[p["period_review"] for p in paths]])
     local = aw._review_basis(data, data)
     assert "segments" not in local[0]["evidence"]
@@ -374,7 +403,7 @@ for data,paths in json.load(sys.stdin):
     aw._attach_review(report,projected)
     masked = report["data_quality"]["decision_review"]
     assert "path_assurance" not in masked and "segments" not in masked["evidence"]
-    assert report["executive_summary"]["evidence_review"] == out[-1][0]
+    assert report["executive_summary"]["evidence_review"] == out[-1][1]
 print(json.dumps(out))
 `;
 const actual = JSON.parse(execFileSync('python3',['-c',python], {input:JSON.stringify(inputs), maxBuffer:8*1024*1024}));
