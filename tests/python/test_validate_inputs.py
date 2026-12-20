@@ -62,6 +62,29 @@ class ValidateInputsTest(unittest.TestCase):
         self.assertTrue(lines, f"輸出沒有 [{name}] 這一行：{out}")
         return lines[0]
 
+    def test_valid_leap_day_before_source_dates(self):
+        self.edit("scope.json", "2026-09-08", "2024-02-29")
+        code, out, err = self.run_script()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("日期無效", self.line(out, "vulnerabilities.csv"))
+
+    def test_future_input_stops_before_prompt(self):
+        for name, old in (("vulnerabilities.csv", "2026-08-20"), ("exposures.json", "2026-09-03"),
+                          ("controls.json", "2026-09-01"), ("threat-intel.json", "2026-09-05")):
+            self.edit(name, old, "2026-09-09")
+            code, out, err = self.run_script()
+            self.assertEqual(code, 1, out + err)
+            self.assertIn("日期無效", self.line(out, name))
+            self.edit(name, "2026-09-09", old)
+        self.edit("controls.json", "2026-09-01", "2026-02-30")
+        for platform in ("chatgpt", "claude", "gemini", "glm", "grok", "deepseek"):
+            run = subprocess.run([sys.executable, str(ROOT / "skills" / platform / "api-workflow.py"),
+                                  "--input-dir", str(self.dir), "--dry-run"], capture_output=True,
+                                 encoding="utf-8", cwd=self.tmp.name, env={**os.environ, "PYTHONUTF8": "1"})
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("日期無效", run.stderr)
+            self.assertNotIn("Northwind", run.stdout + run.stderr)
+
     def test_synthetic_data_output_lines(self):
         code, out, err = self.run_script()
         self.assertEqual(code, 0, out + err)

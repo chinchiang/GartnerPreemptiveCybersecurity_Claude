@@ -293,6 +293,7 @@ def load_inputs(input_dir: Path, exclude: frozenset, input_schema: dict) -> Inpu
 
 class PreflightKind:
     """預檢發現的種類（kind）：一種問題一個常數，渲染端依它分支、計數或取 detail，不比對訊息字串。"""
+    INVALID_DATE = "invalid_date"
     MISSING_REQUIRED_FILE = "missing_required_file"  # 缺少必要輸入（含無法解析而沒有載入的必要檔）
     EMPTY_REQUIRED_FILE = "empty_required_file"  # 必要檔案 0 筆資料
     MISSING_COLUMNS = "missing_columns"  # CSV 標頭缺必填欄位；detail＝欄位清單
@@ -339,6 +340,24 @@ def _file_severity(name: str) -> str:
     return PROBLEM if name in REQUIRED_FILES else WARNING
 
 
+def _date_problems(data, enabled=None):
+    day = (data.get("scope") or {}).get("analysis_date")
+
+    def invalid(row, field):
+        return (isinstance(row, dict) and field in row and
+                (not all(isinstance(v, str) and _is_full_date(v) for v in (day, row[field])) or row[field] > day))
+
+    problems = []
+    rows = data.get("vulnerabilities")
+    if isinstance(rows, list) and any(invalid(r, "first_seen") for r in rows):
+        problems.append(("vulnerabilities.csv", "first_seen"))
+    for name, key in (("exposures", "exposures"), ("controls", "controls"), ("threat-intel", "threatIntel")):
+        source = data.get("threat_intel") if key == "threatIntel" and "threat_intel" in data else data.get(key)
+        if (enabled is None or enabled.get(key, True)) and invalid(source, "as_of"):
+            problems.append((name + ".json", "as_of"))
+    return problems
+
+
 def script_preflight(inputs: Inputs, input_schema: dict) -> list:
     """腳本預檢（見 GLOSSARY.md）：回傳有順序的 [PreflightFinding]。順序＝提示詞「腳本預檢結果」的順序：
     必要檔案 → schema 必填欄位 → 評分欄位的形狀 → 資料完整性 → 排除清單格式；提示詞不列的「無法解析」「結構不是物件」排在最後。
@@ -347,7 +366,10 @@ def script_preflight(inputs: Inputs, input_schema: dict) -> list:
     嚴重度放在這裡、而不是交給各渲染端：哪一種問題該擋下分析是規則，不是呈現方式，只能有一份。
     正式模式與獨立驗證器共用必要問題。示範預覽仍可顯示原始腳本預檢結果。"""
     loaded = {f["name"]: f for f in inputs.files}
-    return (_required_file_findings(loaded) + _schema_field_findings(inputs.files, input_schema) + _shape_findings(loaded)
+    dates = _date_problems({f["category"]: f["data"] for f in inputs.files})
+    return ([PreflightFinding(name, PreflightKind.INVALID_DATE, PROBLEM,
+                              f"{field} 日期無效或晚於分析日，請修正後重新分析") for name, field in dates]
+            + _required_file_findings(loaded) + _schema_field_findings(inputs.files, input_schema) + _shape_findings(loaded)
             + _integrity_findings(inputs) + _file_status_findings(inputs, input_schema))
 
 
@@ -1521,10 +1543,18 @@ def quality_facts(bundle, details, assets):
     return files, missing
 
 
-def _unverified_action(v):
-    return isinstance(v, dict) and (v.get("verified", False) is not False or bool(
-        {"actual_savings_twd", "verified_reduction", "accepted_at", "actual_cost_twd", "paid_twd",
-         "verified_at", "roi"}.intersection(v)))
+def _unsupported_claims(block, schema):
+    fields = schema["properties"]["remediation"]["properties"]
+    action = fields["items"]["items"]["properties"]
+
+    def allowed(row, keys):
+        return all(k in keys or (k == "verified" and row[k] is False) for k in row)
+
+    return (not allowed(block, schema["$defs"]["block"]["properties"] | fields)
+            or any(not allowed(r, action) or not allowed(r.get("plan", {}), action["plan"]["properties"])
+                for r in block["items"])
+            or any(not allowed(c, fields["compensating_controls"]["items"]["properties"])
+                   for c in block.get("compensating_controls", [])))
 
 
 def source_problems(output, scores, bundle, inventory=100):
@@ -1653,8 +1683,6 @@ def source_problems(output, scores, bundle, inventory=100):
     planned = set()
     for r in output["remediation"]["items"]:
         finding = seen.get(r["finding_id"], {})
-        if any(map(_unverified_action, (r, r.get("plan")))):
-            reject("unverified_evidence")
         original = expected.get(r["finding_id"])
         if (original and not bundle.get("_projected") and isinstance(r.get("plan"), dict)
                 and r["plan"].get("kind") == "根本修正" and original.get("patch_available") is not True
@@ -2410,8 +2438,7 @@ def _decision_evidence(report, review, rows):
     for r, due in zip(actions, review["follow_up"]):
         if (due["finding_id"] != r["finding_id"] or not _matches(due["review_days"], 1 if r["priority"] == "P1" else 7)
                 or not isinstance(due["checkpoint"], str) or not due["checkpoint"].strip()
-                or not all(isinstance(r[k], str) and r[k].strip() for k in ("action","owner","effort","verify","approval_level"))
-                or any(map(_unverified_action, (r, r["plan"])))):
+                or not all(isinstance(r[k], str) and r[k].strip() for k in ("action","owner","effort","verify","approval_level"))):
             return False
         if report["meta"].get("briefing_version") == 1:
             plan = r["plan"]
@@ -2682,6 +2709,10 @@ def output_verdict(data, output_schema: dict, scores: dict | None = None, bundle
         return {"kind": "score_table_mismatch", "problems": problems}
     if _invalid_disposition(data):
         return {"kind": "output_inconsistent", "problems": ["unsafe_disposition"]}
+    if _unsupported_claims(data["remediation"], output_schema):
+        return {"kind": "output_inconsistent", "problems": ["unverified_evidence"]}
+    if bundle is not None and _date_problems(bundle):
+        return {"kind": "output_inconsistent", "problems": ["invalid_date"]}
     if bundle is not None:
         problems = source_problems(data, scores, bundle, inventory)
         if problems:
@@ -3785,7 +3816,11 @@ def _score_findings(data, inputs, rules, risk_appetite, inventory, effects, audi
     on = {"threatIntel": True, "identities": True, "controls": True, "misconfig": True, "epss": True, "topology": True, "exposures": True,
           **(inputs or {})}
     L, I, F, W = rules["likelihood"], rules["impact"], rules["feasibility"], rules["weights"]
-    th = rules["thresholds"].get(risk_appetite) or rules["thresholds"]["balanced"]
+    if not isinstance(risk_appetite, str) or risk_appetite not in rules["thresholds"]:
+        raise UnscorableInputs("風險胃納設定不符")
+    if _date_problems(data, on):
+        raise UnscorableInputs("資料日期無效或晚於分析日")
+    th = rules["thresholds"][risk_appetite]
     # JS 的 Math.max(lo, Math.min(hi, NaN)) 是 NaN；Python 的 min(hi, nan) 卻回傳 hi，所以 NaN 要另外放行（#229）
     clamp = lambda v, rng: v if math.isnan(v) else max(rng[0], min(rng[1], v))   # noqa: E731
 
@@ -4067,6 +4102,9 @@ def _execute(adapter, args, audit):
         output_schema_text = _read_shared("output-schema.json")
         system_prompt = build_system_prompt(_read_shared("core-prompt.md"), adapter.platform_note)
         inputs = load_inputs(args.input_dir, frozenset(args.exclude), input_schema)
+        for finding in inputs.findings:
+            if finding.kind == PreflightKind.INVALID_DATE:
+                raise Abort(f"[中止] {finding.file}：{finding.message}")
         try:
             enforce_authorization(inputs, input_schema, args.production)
         except Abort:

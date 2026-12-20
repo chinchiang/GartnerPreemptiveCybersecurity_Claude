@@ -24,6 +24,8 @@ version: 1.0.0
 
 ## 2. 輸入（Inputs）
 
+**分析日與資料日期**　以 `scope.analysis_date` 為基準。弱點的 `first_seen`、外部曝險、控制措施與威脅情資的 `as_of` 若有提供，必須是有效的 YYYY-MM-DD 且不晚於分析日。當日可用。明列空值、日期不存在或使用未來資料時，保留原始紀錄並暫停整批計分，修正來源後重跑。舊資料可省略選填欄位，省略不表示已核實時效。這項檢查不取代逐筆有效期間及控制成效查驗。風險胃納只接受 strict、balanced、tolerant，省略時沿用 balanced。
+
 ### 2.1 必要輸入
 
 | 編號 | 名稱 | 格式 | 必填欄位 | 缺少時 |
@@ -65,6 +67,8 @@ version: 1.0.0
 | S8 | 追蹤指標 Tracking | 計算指標與下次檢視時間 | 追蹤指標（O6） | 每週檢視 |
 
 ## 4. 輸出（Outputs）
+
+**改善與驗收**　改善區塊、逐項措施、措施計畫及補償措施只填 `output-schema.json` 列出的欄位。不要自行增加驗收狀態、實付金額、投資報酬率或證據物件。既有報告可保留明示未查驗的 `verified: false`。驗收方式只說明如何查驗，實績另由授權人員核對。分享前如發現分數、分級、拓樸、補證數或試算結果不符，請重新分析後再匯出。
 
 所有輸出必須包含：`confidence`（高／中／低）、`basis`（判斷依據）、`missing_inputs`（影響此輸出的缺漏）、`requires_human`（是否需人工核准）。完整 JSON schema 見 `output-schema.json`。格式之外，內容也必須自洽：每項 `priority` 與 `score` 及 `thresholds` 一致；`remediation` 只引用曝險優先序裡的 `finding_id`；攻擊路徑改標 `validated-*` 時必須附 `evidence`（授權參考、執行日期、結果）。API 工作流程以程式檢查這三條，不一致時以結束碼 4 結束。
 

@@ -24,6 +24,22 @@ TABLE = aw.precomputed_scores(INPUTS, aw.load_scoring_rules())
 
 
 class SourceChecks(unittest.TestCase):
+    def test_dates_and_appetite(self):
+        rules = aw.load_scoring_rules()
+        for appetite in ("typo", "", None, []):
+            with self.assertRaises(ValueError):
+                aw.score_findings(aw.scoring_bundle(INPUTS), risk_appetite=appetite)
+        for key in ("vulnerabilities", "controls", "exposures", "threat_intel"):
+            b = copy.deepcopy(BUNDLE)
+            row, field = (b[key][0], "first_seen") if key == "vulnerabilities" else (b[key], "as_of")
+            row[field] = b["scope"]["analysis_date"]
+            self.assertEqual(aw.score_table(b, rules)["findings"][0]["score"], 86)
+            for day in ("2026-09-09", "2026-02-30", None, "", 123):
+                row[field] = day
+                with self.assertRaisesRegex(ValueError, "日期"):
+                    aw.score_table(b, rules)
+                self.assertIsNotNone(aw.output_verdict(BASE, OUTPUT, TABLE, b))
+
     def test_scoped_prompt(self):
         from data_protection import project, protected_prompt
         inputs = copy.deepcopy(INPUTS)
