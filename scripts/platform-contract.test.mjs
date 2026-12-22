@@ -32,6 +32,12 @@ const WITH_PREFLIGHT = ['skills/claude/preemptive-exposure-analysis/SKILL.md', '
 
 // files 沒寫的條款，核心提示詞與 10 個平臺檔都要有。lineStart：要有一行以 text 開頭（建置替換的那一行；說明它的 HTML 註解也會提到同一段字，只比對「含有」會被註解騙過）
 const CLAUSES = [
+  { name: '合成資料不可推定授權範圍', text: '合成示範也必須先取得明示的 scope', files: [CORE_PROMPT, ...EMBEDDED] },
+  { name: '區分合成與正式模式的授權期限', text: '合成示範未提供 expires_on 時不以此拒絕', files: [CORE_PROMPT, ...EMBEDDED] },
+  { name: '資料品質沿用實際檔名', text: 'data_quality.files 的 name 逐字保留輸入檔名', files: [CORE_PROMPT, ...EMBEDDED] },
+  { name: 'Gemini 人工審查點使用陣列', text: 'human_review_points 必須直接輸出陣列', files: ['skills/gemini/preemptive-exposure-analysis/SKILL.md'] },
+  { name: '路徑跳數包含入口邊', text: '從 internet 到入口資產的邊算第一跳', files: ['skills/shared/task-spec.md', 'skills/shared/scoring-rules.md'] },
+  { name: '無獨立驗證時不得宣稱控制已阻斷', text: 'blocking_controls 固定填空陣列', files: [CORE_PROMPT, 'skills/shared/task-spec.md', 'skills/shared/scoring-rules.md'] },
   { name: '缺必要輸入不等待、直接降級', text: '不等待回覆，直接降級' },
   { name: 'JSON 內容須自洽', text: 'JSON 內容須自洽' },
   { name: '排除優先', text: '排除優先' },

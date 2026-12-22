@@ -163,7 +163,7 @@ summary: 把可驗證的概念轉為可執行流程。本章為本專案推論�
 
 ### 成果型指標（本專案推論）
 
-O6 的指標都是當期數值，只反映數量與輸入資料的品質。Gartner 建議以「reducing time-to-remediate critical exposures or decreasing the attack surface for high-value assets」對齊業務成果 [G-IR]；這類成果型指標需要跨期資料，單次分析算不出來，由導入的組織用上表的制度計算：
+O6 的指標都是當期數值，只反映數量與輸入資料的品質。Gartner 建議以「reducing time-to-remediate critical exposures or decreasing the attack surface for high-value assets」對齊業務成果 [G-IR]（第 14 頁）；這類成果型指標需要跨期資料，單次分析算不出來，由導入的組織用上表的制度計算：
 
 | 指標 | 定義 | 依賴的資料（上表） |
 |---|---|---|

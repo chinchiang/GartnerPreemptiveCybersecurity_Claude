@@ -44,6 +44,11 @@ class GeminiAdapterTest(unittest.TestCase):
         return code, stdout.getvalue(), stderr.getvalue()
 
 
+    def test_report_uses_plain_markdown(self):
+        code, out, err = self.run_main("--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("表格儲存格內禁止使用 HTML 換行標籤", out)
+
     def test_interactions_path_stops_when_the_interaction_is_incomplete(self):
         # Interaction 只有 status、沒有原因欄位：incomplete 只能當成「可能是輸出上限」，提示照樣寫出 --max-tokens
         assert_stops_on_incomplete(self, self.run_main, fake_google_genai, calls=lambda rec: len(rec["calls"]),

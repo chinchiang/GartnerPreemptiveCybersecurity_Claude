@@ -2,7 +2,7 @@
 
 研究 Gartner 的 Preemptive Cybersecurity 方法論，拆解其必要輸入、處理流程與可能輸出；據此建立可在 **ChatGPT、Claude、Grok、GLM、DeepSeek、Gemini** 上使用的 skills 或等效工作流程；並以合成資料示範。全部內容以正體中文撰寫，保留必要英文專有名詞，並以互動網站呈現。
 
-> **誠實聲明**：本專案明確區分「Gartner 明確陳述」「其他來源」「本專案推論」「待驗證」。凡標示為本專案推論的流程、分類、評分規則，**不是 Gartner 官方方法論**。研究環境無法直接開啟 gartner.com 與多數廠商網站，Gartner 網頁引文取自搜尋索引摘錄並交叉比對；唯一讀過全文的 Gartner 文件是使用者提供的《Emerging Tech Impact Radar: Preemptive Cybersecurity》授權轉載版。詳見網站「研究方法」章與「證據與來源」頁。
+> **誠實聲明**：本專案明確區分「Gartner 明確陳述」「其他來源」「本專案推論」「待驗證」。凡標示為本專案推論的流程、分類、評分規則，**不是 Gartner 官方方法論**。初次研究主要依搜尋索引摘錄交叉比對，後續公開頁面的核對進度見研究方法；唯一讀過全文的 Gartner 文件是使用者提供的《Emerging Tech Impact Radar: Preemptive Cybersecurity》授權轉載版。詳見網站「研究方法」章與「證據與來源」頁。
 
 ## 網站
 
@@ -74,7 +74,7 @@ downloads/                        建置產生的 ZIP 下載包
 | 平臺 | 最快路徑 |
 |---|---|
 | Claude | `python3 skills/claude/api-workflow.py --dry-run`，或把 `skills/claude/preemptive-exposure-analysis/` 放進 `.claude/skills/`，在 Claude Code 輸入 `/preemptive-exposure-analysis examples/synthetic-org` |
-| ChatGPT | Project 貼入 `skills/chatgpt/project-instructions.md`（建議；Custom GPT 預定 2026-12-11 退場，個人帳號已不能新建，`custom-gpt-instructions.md` 只給已經建好的 GPT）；或 Codex 使用 `skills/chatgpt/preemptive-exposure-analysis/` |
+| ChatGPT | Project 貼入 `skills/chatgpt/project-instructions.md`（建議；Custom GPT 僅供延期工作區，個人帳號已不能新建，`custom-gpt-instructions.md` 只給已經建好的 GPT）；或 Codex 使用 `skills/chatgpt/preemptive-exposure-analysis/` |
 | Grok | `skills/grok/system-prompt.md` 貼入對話，或 `python3 skills/grok/api-workflow.py --dry-run` |
 | GLM | Claude Code + GLM 後端使用 `skills/glm/preemptive-exposure-analysis/`；或 `python3 skills/glm/api-workflow.py --dry-run` |
 | DeepSeek | `python3 skills/deepseek/api-workflow.py --dry-run`（版本無關）；或 `skills/deepseek/preemptive-exposure-analysis/` |

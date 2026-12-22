@@ -53,9 +53,9 @@ Third-party counts ("32 adopters as of March 2026", "40+ by mid-2026") are UNVER
 
 ### Hosting apps and customization mechanisms
 
-- **Custom Instructions — PARTIALLY VERIFIED.** Official article `help.openai.com/en/articles/8096356-chatgpt-custom-instructions` exists (search-surfaced). Snippets: "custom instructions allow you to share anything you'd like ChatGPT to consider in its response"; fields "What would you like ChatGPT to know about you?" and "How would you like ChatGPT to respond?". Character limits reported as 1,500 (Free/Go) vs 5,000 (paid) — UNVERIFIED (third-party).
-- **Projects — UNVERIFIED for limits.** Third-party sources report per-project file caps (5 Free / 25 Go-Plus / 40 Pro-Business-Enterprise) and "no published character limit exists for project instructions". Official article could not be fetched.
-- **Custom GPTs — PARTIALLY VERIFIED.** Official articles `help.openai.com/en/articles/8554397-creating-and-editing-gpts` (URL updated 2026-11-05, #177; the article was renamed from "Creating a GPT") and `8555545-file-uploads-faq` exist. Search snippets attributed to the FAQ: "hard limit of 512MB per file", "capped at 2M tokens per file", "Up to 20 files per GPT". Not fetched.
+- **Custom Instructions** (2026-12-21). [OpenAI](https://help.openai.com/en/articles/8096356-chatgpt-custom-instructions) lists 1,500 characters for Free and Go, and 5,000 for Plus, Pro, Enterprise, Business and Education.
+- **Projects** (2026-12-21). [OpenAI](https://help.openai.com/en/articles/10169521-projects-in-chatgpt) lists 5 files on Free, 25 on Go and Plus, and 40 on Edu, Pro, Business and Enterprise. Upload at most 10 at once. Project instruction length remains unverified.
+- **Custom GPTs** (2026-12-21). [OpenAI](https://help.openai.com/en/articles/8554397-creating-and-editing-gpts) gives December 11, 2026 as the standard retirement date and February 28, 2027 for FedRAMP and approved Enterprise deferrals. The [upload FAQ](https://help.openai.com/en/articles/8555545-file-uploads-faq) confirms the 20-file limit.
 - **Workspace agents vs Custom GPTs — PARTIALLY VERIFIED.** Search snippet from official Enterprise/Business release notes: "Custom GPTs are lighter, builder-first helpers, while workspace agents are shared, persistent, and schedulable".
 - **Codex — VERIFIED (official GitHub `openai/codex`):** "We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan." Docs live at `developers.openai.com/codex`; the repo's `docs/skills.md` says only: "For information about skills, refer to this documentation (https://developers.openai.com/codex/skills)." PARTIALLY VERIFIED (help-center snippet): "Codex is included across ChatGPT plans, including Free and Go."
 
@@ -297,7 +297,7 @@ Method: pages were downloaded with `curl --ssl-no-revoke` (this machine's Schann
 
 - **Models — VERIFIED (`developers.openai.com/api/docs/models`):** "If you're not sure where to start, use GPT-6 Astra, our flagship model for complex reasoning and coding. Choose GPT-6.1 Sol to balance intelligence and cost, or GPT-6 Luna for cost-sensitive, high-volume workloads." Flagship model IDs: `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna`.
 - **Codex skills — VERIFIED:** `developers.openai.com/codex/skills` redirects (308) to `learn.chatgpt.com/docs/build-skills`. "Codex reads skills from repository, user, admin, and system locations." "Codex scans `.agents/skills` in every directory from your current working directory up to the repository root." Locations: `$REPO_ROOT/.agents/skills`, `$HOME/.agents/skills`, `/etc/codex/skills`, and skills bundled with Codex. "In Codex CLI or the IDE extension, run `/skills` or type `$` to mention a skill." The page does not mention `~/.codex/skills`.
-- **Custom GPT / Custom Instructions limits — still BLOCKED** (`help.openai.com`, 403).
+- **Custom GPT / Custom Instructions limits — blocked during the November review, superseded by the December 21 update above** (`help.openai.com`, 403).
 
 ### Claude — VERIFIED (`platform.claude.com/docs/en/about-claude/models/overview`)
 

@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake_sdk import CHAT_COMPLETIONS, as_modules, assert_stops_on_incomplete, ROOT, blocked, fake_anthropic, fake_openai, load_platform_script  # noqa: E402
@@ -43,6 +44,59 @@ class GlmAdapterTest(unittest.TestCase):
             code = self.module.analysis_workflow.main(adapter, ["--output-dir", str(self.out), *extra])
         return code, stdout.getvalue(), stderr.getvalue()
 
+
+    def test_reasoning_exhaustion_explains_empty_reply(self):
+        usage = SimpleNamespace(prompt_tokens=13672, completion_tokens=16000,
+                                completion_tokens_details=SimpleNamespace(reasoning_tokens=16000))
+        choice = SimpleNamespace(finish_reason="length", message=SimpleNamespace(content=""))
+        client = mock.Mock()
+        client.chat.completions.create.return_value = SimpleNamespace(choices=[choice], usage=usage)
+        sdk = SimpleNamespace(OpenAI=lambda **kwargs: client)
+        code, _, err = self.run_main("--local-report", "--timing", modules={"openai": sdk})
+        self.assertEqual(code, 1)
+        self.assertIn("推理 16000", err)
+        self.assertIn("推理預算", err)
+        self.assertNotIn("調高 --max-tokens", err)
+        self.assertFalse(self.out.exists())
+
+    def test_local_report_only_requests_validated_json(self):
+        partial = json.loads(VALID_OUTPUT)
+        for field in ("items", "thresholds"):
+            del partial["exposure_priorities"][field]
+        sdk, record = fake_openai([json.dumps(partial)])
+        code, _, err = self.run_main("--local-report", "--timing", modules={"openai": sdk})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(record["calls"]), 1)
+        call = record["calls"][0]
+        self.assertEqual(call["temperature"], 0)
+        text = call["messages"][1]["content"]
+        for required in ("腳本預先計算的曝險分數", "scope.json", "output-schema.json"):
+            self.assertIn(required, text)
+        self.assertNotIn("先不要輸出 JSON", text)
+        self.assertIn("耗時", err)
+        data = json.loads((self.out / "glm-output.json").read_text(encoding="utf-8"))
+        rows = data["exposure_priorities"]["items"]
+        self.assertEqual(len(rows), 14)
+        self.assertEqual((rows[0]["finding_id"], rows[0]["score"], rows[0]["priority"]), ("F001", 86, "P1"))
+        report = (self.out / "glm-report.md").read_text(encoding="utf-8")
+        self.assertIn("依 JSON 順序複核", report)
+        self.assertNotIn("模型技術草稿", report)
+
+    def test_local_report_rejects_missing_scope_truncation_and_changed_scores(self):
+        changed = json.loads(VALID_OUTPUT)
+        changed["exposure_priorities"]["items"][0]["score"] -= 1
+        for extra, reply, status, calls in [
+            (["--exclude", "scope"], VALID_OUTPUT, 1, 0),
+            ([], (VALID_OUTPUT, "length"), 1, 1),
+            ([], json.dumps(changed), 4, 1),
+        ]:
+            with self.subTest(extra=extra, status=status):
+                sdk, record = fake_openai([reply])
+                code, _, err = self.run_main("--local-report", *extra, modules={"openai": sdk})
+                self.assertEqual(code, status, err)
+                self.assertEqual(len(record["calls"]), calls)
+                self.assertFalse((self.out / "glm-output.json").exists())
+                self.assertFalse((self.out / "glm-report.md").exists())
 
     def test_anthropic_compatible_path_stops_when_the_reply_is_incomplete(self):
         assert_stops_on_incomplete(self, self.run_main, lambda r: as_modules("anthropic", fake_anthropic(r)),

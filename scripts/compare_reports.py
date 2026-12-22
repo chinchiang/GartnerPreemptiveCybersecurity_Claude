@@ -90,6 +90,34 @@ def snapshot(report):
     return scope, day, basis, rows
 
 
+def ranking_metrics(rows, hashes, labels):
+    """只評前期排序。按同分組的事件比例計算隨機打破平手的期望值。"""
+    if (not isinstance(labels, dict) or set(labels) != {"previous_sha256", "current_sha256", "k", "events"}
+            or (labels["previous_sha256"], labels["current_sha256"]) != hashes):
+        raise ValueError
+    k, events = labels["k"], labels["events"]
+    if (type(k) is not int or not 1 <= k <= len(rows) or not isinstance(events, dict)
+            or events.keys() != rows.keys() or any(type(v) is not bool for v in events.values())):
+        raise ValueError
+    counts, hits = Counter(), Counter()
+    for key, (_, _, _, score) in rows.items():
+        counts[score] += 1
+        hits[score] += events[key]
+    rates = []
+    for score in sorted(counts, reverse=True):
+        rates.extend([hits[score] / counts[score]] * min(counts[score], k - len(rates)))
+        if len(rates) == k:
+            break
+    total = sum(hits.values())
+    expected = math.fsum(rates)
+    discounts = [1 / math.log2(rank + 1) for rank in range(1, k + 1)]
+    ideal = math.fsum(discounts[:total])
+    gain = math.fsum(rate * discount for rate, discount in zip(rates, discounts, strict=True))
+    return dict(k=k, findings=len(rows), positives=total, precision_at_k=expected / k,
+                recall_at_k=expected / total if total else None, ndcg_at_k=gain / ideal if ideal else None,
+                note="依前期分數及人工標記計算，同分取期望值。未查驗事件真偽，不能推論發生機率或修正成效。")
+
+
 def path_sequences(report):
     """跨期只認有序資產代碼，H 編號及顯示名稱可能重新排序。"""
     quality = report["data_quality"]
@@ -360,12 +388,15 @@ if __name__ == "__main__":
     parser.add_argument("--reviews", type=Path, help="綁定兩份報告 SHA-256 的人工驗收紀錄")
     parser.add_argument("--devices", type=Path, help="各期報告摘要對應的穩定設備代號表")
     parser.add_argument("--history", type=Path, help="比前期更早的完整報告，用於核對再度出現")
+    parser.add_argument("--outcomes", type=Path, help="前期每筆發現於兩期之間是否發生事件的完整人工標記")
     args = parser.parse_args()
     try:
         previous, first = read_document(args.previous)
         current, second = read_document(args.current)
         result = (follow_up(previous, current, load(args.reviews), (first, second))
                   if args.reviews else compare(previous, current))
+        if args.outcomes:
+            result["排序驗證"] = ranking_metrics(snapshot(previous)[3], (first, second), load(args.outcomes))
         reports, hashes = [previous, current], [first, second]
         if args.history:
             earlier, digest = read_document(args.history)
@@ -389,4 +420,4 @@ if __name__ == "__main__":
                     "提醒": check["提醒"]})
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError):
-        sys.exit("無法比較。請核對完整報告、日期、組織、授權範圍、跨期識別碼及驗收紀錄的摘要與格式。")
+        sys.exit("無法比較。請核對完整報告、日期、組織、授權範圍、跨期識別碼及驗收紀錄或事件標記的摘要與格式。")

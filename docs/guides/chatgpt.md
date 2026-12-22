@@ -8,30 +8,30 @@ platform: chatgpt
 
 ## 1. 用途、適用情境及能力限制
 
-**用途**：在 OpenAI 的三種承載層上執行「先制型曝險分析」：ChatGPT 應用（Projects；Custom GPT 預定退場，見下方說明）、Codex（Agent Skills 開放標準）、OpenAI API（Responses API）。
+**用途**：在 OpenAI 的三種承載層上執行「先制型曝險分析」：ChatGPT 應用（Projects；Custom GPT 一般帳號已退場，見下方說明）、Codex（Agent Skills 開放標準）、OpenAI API（Responses API）。
 
 **模型與承載應用**（查證日期 2026-09-09，來源見 `docs/evidence/ai-platform-skills-evidence.md`；模型 2026-10-21 更新，來源見 `docs/evidence/openai-gpt-6-models-evidence.md`）：
 
 | 項目 | 狀態 |
 |---|---|
 | 模型：GPT-6 家族（官方模型頁建議不確定時從 `gpt-6-astra` 開始；兼顧能力與成本選 `gpt-6.1-sol`，成本敏感選 `gpt-6-luna`；旗艦另有 `gpt-6.1-terra`） | 已查證（developers.openai.com，2026-11-11）；ChatGPT 選單顯示名稱待驗證 |
-| ChatGPT Custom Instructions／Projects／Custom GPTs 存在 | 部分查證（官方說明頁存在，沙箱內無法開啟） |
-| Custom GPT Knowledge：每個 GPT 20 個檔案、單檔 512 MB／2M tokens | 部分查證（搜尋摘要） |
-| Custom GPT 預定 2026-12-11 退場（FedRAMP 與核准延後的企業版工作區 2027-02-11）；個人帳號（Free、Go、Plus、Pro）已不能新建 GPT | 已查證（OpenAI 說明中心 20001519 與 8554397 的 Internet Archive 快照，約 2026-10-29 與 2026-09-29 更新；help.openai.com 直接連線回 403）；實際日期以帳號或工作區收到的通知為準 |
-| Projects 檔案數與指令字數上限 | 待驗證 |
+| [Custom Instructions](https://help.openai.com/en/articles/8096356-chatgpt-custom-instructions) 的上限為 Free、Go 1,500 字元，Plus、Pro、Enterprise、Business 與 Education 5,000 字元。 | 2026-12-21 已查證 |
+| Custom GPT 每個最多 20 檔，每檔最多 512 MB，文字與文件另限 200 萬 tokens，試算表不適用詞元限制 | [檔案說明](https://help.openai.com/en/articles/8555545-file-uploads-faq) |
+| Custom GPT 一般帳號已退場 | 延期資格見下方說明 |
+| [Projects](https://help.openai.com/en/articles/10169521-projects-in-chatgpt) 每專案 Free 5 檔、Go 與 Plus 25 檔、Edu、Pro、Business 與 Enterprise 40 檔，每次至多 10 檔。 | 已查證，專案指令字數仍待驗證 |
 | Codex 支援 Agent Skills（repo 內各層的 `.agents/skills`、`$HOME/.agents/skills`、`/etc/codex/skills`） | 已查證（路徑 2026-11-11，learn.chatgpt.com/docs/build-skills；頁面沒有 `~/.codex/skills`） |
 | Responses API `client.responses.create` | 已查證（SDK README） |
 
 **能力限制**：ChatGPT 聊天應用沒有證據能直接載入 SKILL.md，因此以「貼入指令 + 附加檔案」承載（Project 是 Project 檔案，已經有的 Custom GPT 是 Knowledge）；Custom GPT 的 Actions 預設不啟用；模型不能驗證實際曝險、不執行掃描、不保證防止攻擊。
 
-> **Custom GPT 預定退場**：OpenAI 說明中心寫 Custom GPT 預定在 **2026-12-11** 退場，FedRAMP 與核准延後的企業版工作區是 **2027-02-11**；實際日期以你的帳號或工作區收到的通知為準。個人帳號（Free、Go、Plus、Pro）已經不能新建或發布 GPT；已經建好的 GPT 在退場前仍可使用。**建議改用 Project**（第 7 節 A1）。來源：[Custom GPT retirement and migration FAQ](https://help.openai.com/en/articles/20001519-custom-gpt-retirement-and-migration-faq)（[快照](https://web.archive.org/web/20261030064901/https://help.openai.com/en/articles/20001519-custom-gpt-retirement-and-migration-faq)）、[Creating and editing GPTs](https://help.openai.com/en/articles/8554397-creating-and-editing-gpts)（[快照](https://web.archive.org/web/20260930022450/https://help.openai.com/en/articles/8554397-creating-and-editing-gpts)）。
+> Custom GPT 一般帳號已於 2026-12-11 退場。FedRAMP 與獲准延期的 Enterprise 工作區可用至 2027-02-28，仍以工作區通知與編輯權限為準。已遷移的 GPT 僅能讀取。新設定請使用 Projects。見 [OpenAI 說明](https://help.openai.com/en/articles/8554397-creating-and-editing-gpts)。
 
 ## 2. 完整檔案清單與取得方式
 
 | 檔案 | 用途 |
 |---|---|
 | `skills/chatgpt/README.md` | 平臺說明與查證狀態 |
-| `skills/chatgpt/custom-gpt-instructions.md` | Custom GPT 的 Instructions 全文、名稱、描述、開場提示、Knowledge 清單（Custom GPT 預定 2026-12-11 退場，見第 1 節；退場後拿掉） |
+| `skills/chatgpt/custom-gpt-instructions.md` | Custom GPT 的 Instructions 全文、名稱、描述、開場提示、Knowledge 清單（Custom GPT 僅供延期工作區，見第 1 節；退場後拿掉） |
 | `skills/chatgpt/project-instructions.md` | ChatGPT Projects 的短版指令與附檔方式（建議做法） |
 | `skills/chatgpt/preemptive-exposure-analysis/SKILL.md` | Agent Skills 標準格式的 Codex skill |
 | `skills/chatgpt/api-workflow.py`、`requirements.txt` | Responses API 腳本（含 `--dry-run`）；流程由 `skills/shared/analysis_workflow.py`（分析工作流程核心）負責，本檔只是 ChatGPT 的模型 adapter |
@@ -94,14 +94,14 @@ V1：授權下外部版本確認 + 內部 BAS；**尚未授權主動測試**。
 **A1. Project（建議）**
 
 1. 新增 Project → 指令欄貼入 `project-instructions.md` 的指令。
-2. 把 9 個資料檔加入 Project 檔案。
+2. 依 `project-instructions.md` 的附檔順序加入核准合成資料。Free 方案限 5 檔，未能提供的資料須註明缺漏。
 3. 在 Project 內新對話：「請對已附加的檔案進行先制型曝險分析，逐步輸出 S1–S8。」
 
-**A2. Custom GPT（預定 2026-12-11 退場）**
+**A2. Custom GPT（限仍有權限的延期工作區）**
 
-> 只適用於已經建好的 GPT，或仍然可以建立 GPT 的工作區。個人帳號（Free、Go、Plus、Pro）已經不能新建；退場日與來源見第 1 節。新的設定請用 A1 Project。
+> 僅供仍可編輯的既有 GPT。請先核對第 1 節的期限。
 
-1. ChatGPT → 探索 GPT → 建立（介面名稱以官方為準）。
+1. 開啟既有 GPT，確認仍可編輯且尚未遷移。
 2. 在「Instructions」貼入 `custom-gpt-instructions.md` 的指令區塊；名稱、描述、開場提示依同檔建議。
 3. 在「Knowledge」上傳：`skills/shared/task-spec.md`、`input-schema.json`、`output-schema.json`，以及（示範用）`examples/synthetic-org/` 9 檔。
 4. 「Capabilities」：關閉瀏覽與程式碼執行以外的功能；**不要**新增 Actions。
@@ -149,7 +149,7 @@ python3 skills/chatgpt/api-workflow.py
 3. *Codex 找不到 skill？* 確認目錄為 `.agents/skills/<name>/SKILL.md` 且 `name` 為 `preemptive-exposure-analysis`；重啟 Codex。
 4. *可以讓 GPT 上網查 CVE 嗎？* 本 skill 明確禁止補造與上網查證；所有外部知識需標示「模型知識，需查證」。
 5. *數值與網站示範不同？* 示範頁為確定性規則；模型推理可能有小差異，但分級與主要依據應一致。
-6. *Custom GPT 可分享給全公司嗎？* 已經建好的 GPT 在退場前（預定 2026-12-11）仍依原本的設定分享；新的設定請用 Project。不論哪一種，Knowledge 或 Project 檔案內若含真實資料，分享範圍等於資料分享範圍；示範請只放合成資料。
+6. *可以分享給全公司嗎？* 新設定請用 Project，僅分享合成資料，並先核對成員的檔案存取權限。
 
 ## 9. 簡單、可重現的驗收方式
 

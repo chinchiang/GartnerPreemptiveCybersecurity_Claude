@@ -8,7 +8,7 @@
 這支腳本只負責渲染：授權範圍守門、輸入載入、腳本預檢與預檢發現的嚴重度都由分析工作流程核心提供
 （與六支 api-workflow.py 同一套規則；scope 有問題時印出核心的中止訊息）。每個檔案那一行由核心的預檢發現
 依 kind 渲染、依嚴重度計數，不比對訊息字串（見 GLOSSARY.md「腳本預檢」「預檢發現」）。
-本檔是母本：建置把它和 analysis_workflow.py 一起複製到 Claude 與 Gemini 技能的 scripts/，讓技能資料夾
+本檔是母本：建置把它和 analysis_workflow.py、scope_gate.py 一起複製到 Claude 與 Gemini 技能的 scripts/，讓技能資料夾
 單獨安裝或上傳時仍可執行（見 docs/adr/0003、0006）。執行的是複本：核心是同目錄的 analysis_workflow.py，
 規則來源是技能內的 references/input-schema.json；skills/shared/ 底下沒有 references/，母本本身不直接執行。
 """

@@ -86,3 +86,30 @@ test('演練拒絕任意參照、無版本切換及錯版套件', () => {
     ? Buffer.concat([read(path), Buffer.from('\n# drill\n')]) : Buffer.from('bad');
   assert.throws(() => drill(commit, wrong, read), /內容不符/);
 });
+
+test('可匯入的 main 規則與正式稽核一致', () => {
+  const policy = JSON.parse(readFileSync(new URL('../.github/rulesets/main.json', import.meta.url)));
+  assert.equal(policy.enforcement, 'active');
+  assert.deepEqual(policy.conditions.ref_name, {include:['~DEFAULT_BRANCH'], exclude:[]});
+  assert.deepEqual(policy.bypass_actors, []);
+  assert.deepEqual(policyGaps(policy.rules), []);
+});
+
+test('Pages 建置前須重新通過相依稽核', () => {
+  const pages = readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  assert.match(pages, /  supply-chain:\s+uses: \.\/\.github\/workflows\/dependency-audit.yml\s+build:\s+needs: supply-chain/);
+  assert.match(pages, /if: github.ref == 'refs\/heads\/main' && needs\.supply-chain\.result == 'success'/);
+});
+
+test('六平臺安裝指示須指向各自含雜湊的鎖定檔', () => {
+  for (const platform of ['chatgpt','claude','deepseek','gemini','glm','grok']) {
+    for (const path of ['skills/' + platform + '/api-workflow.py', 'skills/' + platform + '/README.md',
+      'docs/guides/' + platform + '.md']) {
+      const body = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+      assert.doesNotMatch(body, /requirements\.txt[^\n]*>=/, path);
+      const command = 'pip install --require-hashes --only-binary=:all: -r skills/' + platform + '/requirements.txt';
+      if (path.endsWith('.py')) assert.ok(body.includes(command), path);
+      assert.doesNotMatch(body.replaceAll(command, ''), /\bpip3?\s+install\b/, path);
+    }
+  }
+});

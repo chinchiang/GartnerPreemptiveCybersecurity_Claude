@@ -9,7 +9,7 @@ import { outputVerdict } from './output-verdict.mjs';
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const FIXTURE = read('../tests/fixtures/verdict-cases.json');
 const SCHEMA = read('../skills/shared/output-schema.json');
-const BASE = read('../examples/acceptance-fixture.json');
+const BASE = read('../tests/fixtures/verdict-base.json');
 
 function applyChanges(changes) {
   const output = structuredClone(BASE);

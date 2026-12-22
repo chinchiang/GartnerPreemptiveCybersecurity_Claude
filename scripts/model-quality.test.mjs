@@ -198,12 +198,12 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   fewer.metrics.items.find(m => m.name.includes('攻擊路徑假設數')).value = 8;
   writeFileSync(bad, JSON.stringify(fewer));
   // 只移除路徑必須拒收。連同複核表及版本一起移除也不得進入新驗收。
-  assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /output_inconsistent/);
+  assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /機器驗收失敗 baseline/);
   for (const asset of fewer.data_quality.traceability.assets)
     asset.paths = asset.paths.filter(id => id !== removed.id);
   delete fewer.executive_summary.decision;
   writeFileSync(bad, JSON.stringify(fewer));
-  assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /output_inconsistent/);
+  assert.throws(() => reviewTemplate(join(dir, 'claude'), 'claude', models.claude, expected.commit), /機器驗收失敗 baseline/);
   delete fewer.meta.decision_version;
   delete fewer.meta.briefing_version;
   delete fewer.meta.path_version;
@@ -212,6 +212,16 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   delete fewer.data_quality.decision_review;  // 模型草稿沒有本機逐段複核表
   writeFileSync(bad, JSON.stringify(fewer));
   writeFileSync(join(dir,'claude','baseline','claude-report.md'), markdownFor(fewer));
+  assert.throws(()=>reviewTemplate(join(dir,'claude'),'claude',models.claude,expected.commit),/機器驗收失敗 baseline/);
+  assert.throws(()=>comparePlatforms(dir,expected.commit),/機器驗收失敗 baseline/);
+  // 路徑完整但缺少本機複核時，仍須由後續來源驗證拒收。
+  const noReview = JSON.parse(saved);
+  for (const key of ['decision_version', 'briefing_version', 'path_version', 'score_version']) delete noReview.meta[key];
+  delete noReview.executive_summary.decision;
+  delete noReview.data_quality.traceability;
+  delete noReview.data_quality.decision_review;
+  writeFileSync(bad, JSON.stringify(noReview));
+  writeFileSync(join(dir,'claude','baseline','claude-report.md'), markdownFor(noReview));
   assert.throws(()=>reviewTemplate(join(dir,'claude'),'claude',models.claude,expected.commit),/缺少本機複核/);
   assert.throws(()=>comparePlatforms(dir,expected.commit),/缺少本機複核/);
   const baseline=JSON.parse(saved);
@@ -270,4 +280,11 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   assert.throws(() => grade(review, template()), /檔案/);
   writeFileSync(join(dir, 'baseline/claude-output.json'), '{}');
   assert.throws(template, /機器驗收/);
+});
+
+test('季度查證涵蓋全部驗收平臺且不自動呼叫付費工作', () => {
+  const yaml = readFileSync(new URL('../.github/workflows/quarterly-review.yml', import.meta.url), 'utf8');
+  assert.match(yaml, /for platform in chatgpt claude deepseek gemini glm grok; do/);
+  assert.match(yaml, /model-quality\.mjs compare/);
+  assert.doesNotMatch(yaml, /gh workflow run|api-workflow\.py/);
 });

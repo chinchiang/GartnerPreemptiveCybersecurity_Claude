@@ -75,6 +75,22 @@ function under(files, dir, rewritten = []) {
 }
 const toEntry = (f) => ({ name: f.path, data: Buffer.from(f.content, 'utf8') });
 
+export function syntheticCase(required) {
+  const exampleText = (name) => required(`examples/synthetic-org/${name}`);
+  const schema = JSON.parse(required('skills/shared/input-schema.json')).properties;
+  return {
+    assets: parseCSV(exampleText('assets.csv'), schema, 'assets'),
+    vulnerabilities: parseCSV(exampleText('vulnerabilities.csv'), schema, 'vulnerabilities'),
+    identities: parseCSV(exampleText('identities.csv'), schema, 'identities'),
+    misconfigurations: parseCSV(exampleText('misconfigurations.csv'), schema, 'misconfigurations'),
+    controls: JSON.parse(exampleText('controls.json')),
+    threatIntel: JSON.parse(exampleText('threat-intel.json')),
+    topology: JSON.parse(exampleText('topology.json')),
+    exposures: JSON.parse(exampleText('exposures.json')),
+    scope: JSON.parse(exampleText('scope.json'))
+  };
+}
+
 // root：repo 根目錄。讀出 buildOutputs 要的 files：[{ path, content }]，path 相對於 root、用 /，換行正規化成 LF。
 // 這是 build-outputs.mjs 唯一讀磁碟的地方，建置與整合檢查共用，兩邊的輸入才會相同
 export function inputFilesFrom(root) {
@@ -138,20 +154,7 @@ export function buildOutputs(files) {
     return { path: f.path, platform: f.path.split('/')[1], name, ext: posix.extname(name).slice(1), title: meta.title || '', role: meta.role || '',
              content: f.content, ...(fm && { bodyStart: fm.bodyStart }) };
   });
-  const exampleText = (name) => required(`examples/synthetic-org/${name}`);
-  const schema = JSON.parse(required('skills/shared/input-schema.json')).properties;
-  const caseData = {
-    assets: parseCSV(exampleText('assets.csv'), schema, 'assets'),
-    vulnerabilities: parseCSV(exampleText('vulnerabilities.csv'), schema, 'vulnerabilities'),
-    identities: parseCSV(exampleText('identities.csv'), schema, 'identities'),
-    misconfigurations: parseCSV(exampleText('misconfigurations.csv'), schema, 'misconfigurations'),
-    controls: JSON.parse(exampleText('controls.json')),
-    threatIntel: JSON.parse(exampleText('threat-intel.json')),
-    topology: JSON.parse(exampleText('topology.json')),
-    exposures: JSON.parse(exampleText('exposures.json')),
-    scope: JSON.parse(exampleText('scope.json')),
-    expectedOutput: required('examples/expected-output.md')
-  };
+  const caseData = { ...syntheticCase(required), expectedOutput: required('examples/expected-output.md') };
 
   // 其他站上需要的文件（證據檔、README、驗證報告、連結檢查）
   const evidence = under(files, 'docs/evidence').filter(f => f.path.endsWith('.md')).map(f => {

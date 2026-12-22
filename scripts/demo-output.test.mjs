@@ -62,3 +62,21 @@ test('稽核 5（#150）：修補狀態三態——有修補、確認無修補�
     assert.match(r.verify, /^確認修補狀態後再決定修補或緩解/, String(unknown));
   }
 });
+
+test('真實模型驗收範本的三筆示範分級與分數符合已提交的黃金快照', () => {
+  const template = readFileSync(new URL('../docs/evidence/model-acceptance-template.md', import.meta.url), 'utf8');
+  const snapshot = readFileSync(SNAPSHOT, 'utf8');
+  for (const [asset, vuln] of [['vpn-gw-01', 'SYN-2026-0101'], ['mes-srv-01', 'SYN-2023-0044'],
+    ['web-portal-01', 'SYN-2026-0210']]) {
+    const row = snapshot.split('\n').find(line => line.includes(` | ${asset} | ${vuln} | score `));
+    assert.ok(row, vuln);
+    const [level, , , score] = row.split(' | ');
+    const expected = `| ${asset} / ${vuln} | ${level}，${Number(score.slice(6)).toFixed(1)} |`;
+    assert.ok(template.includes(expected), expected);
+  }
+});
+
+test('JSON 模式拒絕缺少授權的分析時保留拒絕結果並回傳非零狀態', () => {
+  assert.throws(() => execFileSync(process.execPath, [RUN_DEMO, '--no-scope', '--json']), error =>
+    error.status === 2 && JSON.parse(error.stdout).refused === true);
+});

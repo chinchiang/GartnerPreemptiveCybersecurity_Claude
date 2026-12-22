@@ -25,8 +25,8 @@ GLM（Zhipu AI / Z.ai）API 工作流程：先制型曝險分析（Preemptive Ex
 
 用法
   python3 skills/glm/api-workflow.py --dry-run                 # 只跑流程、印出提示詞，不呼叫 API、不需 SDK
-  python3 skills/glm/api-workflow.py                           # OpenAI 相容端點（需 pip install openai）
-  python3 skills/glm/api-workflow.py --anthropic-compatible    # Anthropic 相容端點（需 pip install anthropic；本腳本沒有實測）
+  python3 skills/glm/api-workflow.py                           # OpenAI 相容端點（需 python3 -m pip install --require-hashes --only-binary=:all: -r skills/glm/requirements.txt）
+  python3 skills/glm/api-workflow.py --anthropic-compatible    # Anthropic 相容端點（需 python3 -m pip install --require-hashes --only-binary=:all: -r skills/glm/requirements.txt；本腳本沒有實測）
   python3 skills/glm/api-workflow.py --input-dir /path/to/dir  # 以自己的資料夾取代合成資料
   python3 skills/glm/api-workflow.py --dry-run --exclude threat_intel   # 模擬缺漏（驗收第 6 項）
   python3 skills/glm/api-workflow.py --dry-run --exclude scope          # 模擬缺 scope（驗收第 7 項，應中止）
@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 # 分析工作流程核心在 skills/shared/（ZIP 維持 repo 目錄結構，解壓後同樣找得到）
@@ -55,6 +56,25 @@ import analysis_workflow  # noqa: E402
 DEFAULT_BASE_URL = "https://api.z.ai/api/paas/v4"           # docs.z.ai GLM-5 頁（2026-11-11 查證）
 ALT_BASE_URL_CN = "https://open.bigmodel.cn/api/paas/v4"    # BigModel（中國大陸）替代端點；官方文件沒寫，請以官方為準
 DEFAULT_ANTHROPIC_BASE_URL = "https://api.z.ai/api/anthropic"  # docs.z.ai/devpack/tool/claude（2026-11-11 查證）
+
+
+def _usage(args, stage, reply):
+    analysis_workflow.record_usage(args, stage, reply)
+    from usage_ledger import measured_tokens
+    tokens = measured_tokens(reply)
+    if not tokens:
+        return
+    details = getattr(reply.usage, "completion_tokens_details", None)
+    reasoning = getattr(details, "reasoning_tokens", None)
+    if type(reasoning) is not int or not 0 <= reasoning <= tokens["output"]:
+        reasoning = "未知"
+    if getattr(args, "timing", False):
+        print(f"[用量] {stage} 輸入 {tokens['input']}，輸出 {tokens['output']}，其中推理 {reasoning}", file=sys.stderr)
+    if (reasoning == tokens["output"] and getattr(reply, "choices", None)
+            and reply.choices[0].finish_reason == "length" and not reply.choices[0].message.content):
+        raise analysis_workflow.Abort(
+            f"[中止] {stage} 回覆截斷（length），全部 {reasoning} 個輸出 token 都用於推理。"
+            "請先核對部署端的推理預算並保留回覆空間。這次不存任何輸出檔。")
 
 
 class GlmAdapter:
@@ -74,6 +94,8 @@ class GlmAdapter:
 
     def add_arguments(self, parser):
         parser.add_argument("--max-tokens", type=int, default=16000, help="每段回應的最大輸出 token")
+        parser.add_argument("--local-report", action="store_true", help="單次請求 JSON，合成示範在本機組裝 Markdown，正式模式仍只保存合格 JSON")
+        parser.add_argument("--timing", action="store_true", help="列出每次呼叫耗時及可取得的 token 數，不記錄提示詞與回覆")
         parser.add_argument("--anthropic-compatible", action="store_true",
                             help="改用 Anthropic 相容端點（https://api.z.ai/api/anthropic；本腳本沒有實測）")
 
@@ -92,18 +114,26 @@ class GlmAdapter:
         return False   # GLM 的 JSON 模式未經查證，一律以提示詞要求純 JSON
 
     def send(self, messages, stage, args, json_mode):
+        started = time.monotonic()
+        try:
+            return self._send(messages, stage, args)
+        finally:
+            if getattr(args, "timing", False):
+                print(f"[計時] {stage} 耗時 {time.monotonic() - started:.2f} 秒，上限 {args.max_tokens}", file=sys.stderr)
+
+    def _send(self, messages, stage, args):
         temperature = 0.2 if stage == "report" else 0.0
         if args.anthropic_compatible:
             # Anthropic Messages API 的 system 是獨立參數，不放在 messages 裡
             system, conversation = messages[0]["content"], messages[1:]
             reply = analysis_workflow.single_attempt(self._anthropic_client(), args).messages.create(model=args.model, system=system, max_tokens=args.max_tokens,
                                                              temperature=temperature, messages=conversation)
-            analysis_workflow.record_usage(args, stage, reply)
+            _usage(args, stage, reply)
             analysis_workflow.require_complete("anthropic", getattr(reply, "stop_reason", None), stage, args)
             return "".join(getattr(block, "text", "") for block in reply.content)
         reply = analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create(model=args.model, messages=messages,
                                                               temperature=temperature, max_tokens=args.max_tokens)
-        analysis_workflow.record_usage(args, stage, reply)
+        _usage(args, stage, reply)
         analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
         return reply.choices[0].message.content or ""
 

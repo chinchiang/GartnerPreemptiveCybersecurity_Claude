@@ -120,6 +120,461 @@
           "crown jewel"
         ],
         "confidence": "高"
+      },
+      {
+        "finding_id": "F003",
+        "asset_id": "A02",
+        "asset_name": "web-portal-01",
+        "vuln_id": "SYN-2026-0210",
+        "title": "SynthCMS file upload leads to RCE (synthetic)",
+        "priority": "P1",
+        "score": 74.9,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 57,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 84.1,
+            "priority": "P1"
+          },
+          "raw_likelihood": 7.8,
+          "raw_impact": 9.6,
+          "signal_sum": 3.9,
+          "control_credit": 1
+        },
+        "likelihood": 7.8,
+        "impact": 9.6,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：outdated-cms、http-redirect-missing",
+          "公開利用程式",
+          "模擬 EPSS 0.62",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "既有控制：EDR、Patch SLA",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F012",
+        "asset_id": "A10",
+        "asset_name": "s3-backup-bucket",
+        "vuln_id": "SYN-2026-0402",
+        "title": "Object storage bucket policy allows anonymous list (synthetic)",
+        "priority": "P1",
+        "score": 64.4,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 64.4,
+            "priority": "P1"
+          },
+          "without_credit": {
+            "score": 64.4,
+            "priority": "P1"
+          },
+          "raw_likelihood": 6.4,
+          "raw_impact": 10.6,
+          "signal_sum": 0.9,
+          "control_credit": 0
+        },
+        "likelihood": 6.4,
+        "impact": 10,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：anonymous-list",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "控制缺口：Immutable backups、Central logging / SIEM",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F005",
+        "asset_id": "A03",
+        "asset_name": "mail-gw-01",
+        "vuln_id": "SYN-2026-0150",
+        "title": "Mail gateway auth bypass (synthetic)",
+        "priority": "P1",
+        "score": 63.4,
+        "weight_changes": [
+          {
+            "key": "impact",
+            "weight": 0.9,
+            "priority": "P2"
+          }
+        ],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 46.5,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 63.4,
+            "priority": "P1"
+          },
+          "raw_likelihood": 8.8,
+          "raw_impact": 7.2,
+          "signal_sum": 4.4,
+          "control_credit": 0
+        },
+        "likelihood": 8.8,
+        "impact": 7.2,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：auth-bypass-advisory",
+          "公開利用程式",
+          "控制缺口：EDR、Central logging / SIEM、Patch SLA",
+          "威脅情資命中：SYNTHETIC-GROUP-BETA（low）",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F006",
+        "asset_id": "A04",
+        "asset_name": "ad-dc-01",
+        "vuln_id": "SYN-2025-0500",
+        "title": "Kerberos ticket handling weakness (synthetic)",
+        "priority": "P2",
+        "score": 59.6,
+        "weight_changes": [
+          {
+            "key": "exploit",
+            "weight": 1.1,
+            "priority": "P1"
+          },
+          {
+            "key": "identity",
+            "weight": 0.9,
+            "priority": "P1"
+          },
+          {
+            "key": "intel",
+            "weight": 1.1,
+            "priority": "P1"
+          }
+        ],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 35.6,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 69.2,
+            "priority": "P1"
+          },
+          "raw_likelihood": 6,
+          "raw_impact": 10,
+          "signal_sum": 4.4,
+          "control_credit": 1
+        },
+        "likelihood": 6,
+        "impact": 10,
+        "factors": [
+          "公開利用程式",
+          "身分弱點 ×2",
+          "設定偏差 ×1",
+          "既有控制：EDR、Patch SLA",
+          "控制缺口：Deception (honey accounts/tokens)",
+          "威脅情資命中：SYNTHETIC-GROUP-ALPHA（medium）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F008",
+        "asset_id": "A06",
+        "asset_name": "erp-db-01",
+        "vuln_id": "SYN-2024-0810",
+        "title": "PostgreSQL privilege escalation (synthetic)",
+        "priority": "P2",
+        "score": 52.8,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 46.8,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 57.6,
+            "priority": "P2"
+          },
+          "raw_likelihood": 5.3,
+          "raw_impact": 12,
+          "signal_sum": 2.6,
+          "control_credit": 0.5
+        },
+        "likelihood": 5.3,
+        "impact": 10,
+        "factors": [
+          "公開利用程式",
+          "身分弱點 ×2",
+          "設定偏差 ×1",
+          "既有控制：Network segmentation",
+          "控制缺口：EDR、Central logging / SIEM、Deception (honey accounts/tokens)",
+          "crown jewel"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F002",
+        "asset_id": "A01",
+        "asset_name": "vpn-gw-01",
+        "vuln_id": "SYN-2025-0342",
+        "title": "VPN admin panel weak session handling (synthetic)",
+        "priority": "P2",
+        "score": 52.5,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 52.5,
+            "priority": "P2"
+          },
+          "without_credit": {
+            "score": 52.5,
+            "priority": "P2"
+          },
+          "raw_likelihood": 6.1,
+          "raw_impact": 8.6,
+          "signal_sum": 0.2,
+          "control_credit": 0
+        },
+        "likelihood": 6.1,
+        "impact": 8.6,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：outdated-firmware、legacy-tls",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "控制缺口：EDR、MFA、Patch SLA",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F004",
+        "asset_id": "A02",
+        "asset_name": "web-portal-01",
+        "vuln_id": "SYN-2025-0977",
+        "title": "Nginx outdated version (synthetic)",
+        "priority": "P3",
+        "score": 38.7,
+        "weight_changes": [
+          {
+            "key": "exposure",
+            "weight": 1.1,
+            "priority": "P2"
+          },
+          {
+            "key": "impact",
+            "weight": 1.1,
+            "priority": "P2"
+          }
+        ],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 38.7,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 47.9,
+            "priority": "P2"
+          },
+          "raw_likelihood": 4,
+          "raw_impact": 9.6,
+          "signal_sum": 0.1,
+          "control_credit": 1
+        },
+        "likelihood": 4,
+        "impact": 9.6,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：outdated-cms、http-redirect-missing",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "既有控制：EDR、Patch SLA",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F013",
+        "asset_id": "A11",
+        "asset_name": "ci-runner-01",
+        "vuln_id": "SYN-2026-0388",
+        "title": "CI runner exposes token in build logs (synthetic)",
+        "priority": "P3",
+        "score": 36.1,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 36.1,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 39.5,
+            "priority": "P3"
+          },
+          "raw_likelihood": 5,
+          "raw_impact": 7.2,
+          "signal_sum": 0.5,
+          "control_credit": 0.5
+        },
+        "likelihood": 5,
+        "impact": 7.2,
+        "factors": [
+          "對外曝露",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "既有控制：Patch SLA",
+          "控制缺口：EDR、Central logging / SIEM",
+          "可達 crown jewel 之入口（blast radius）"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F014",
+        "asset_id": "A12",
+        "asset_name": "hr-saas-sso",
+        "vuln_id": "SYN-2026-0290",
+        "title": "SSO app lacks MFA enforcement for admins (synthetic)",
+        "priority": "P3",
+        "score": 28.5,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 28.5,
+            "priority": "P3"
+          },
+          "without_credit": {
+            "score": 31.5,
+            "priority": "P3"
+          },
+          "raw_likelihood": 4.6,
+          "raw_impact": 6.2,
+          "signal_sum": 0.2,
+          "control_credit": 0.5
+        },
+        "likelihood": 4.6,
+        "impact": 6.2,
+        "factors": [
+          "對外曝露",
+          "EASM 議題：admin-mfa-not-enforced",
+          "身分弱點 ×1",
+          "設定偏差 ×1",
+          "既有控制：MFA"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F010",
+        "asset_id": "A08",
+        "asset_name": "file-srv-01",
+        "vuln_id": "SYN-2025-0620",
+        "title": "SMB signing not enforced (synthetic)",
+        "priority": "P4",
+        "score": 15.3,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 13.4,
+            "priority": "P4"
+          },
+          "without_credit": {
+            "score": 21.2,
+            "priority": "P3"
+          },
+          "raw_likelihood": 2.5,
+          "raw_impact": 6.2,
+          "signal_sum": 2.3,
+          "control_credit": 1
+        },
+        "likelihood": 2.5,
+        "impact": 6.2,
+        "factors": [
+          "公開利用程式",
+          "身分弱點 ×1",
+          "既有控制：EDR、Patch SLA",
+          "控制缺口：Deception (honey accounts/tokens)"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F007",
+        "asset_id": "A05",
+        "asset_name": "erp-app-01",
+        "vuln_id": "SYN-2026-0333",
+        "title": "SynthERP deserialization RCE (synthetic)",
+        "priority": "P4",
+        "score": 2,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 2,
+            "priority": "P4"
+          },
+          "without_credit": {
+            "score": 11.6,
+            "priority": "P4"
+          },
+          "raw_likelihood": 0.2,
+          "raw_impact": 10,
+          "signal_sum": 0.4,
+          "control_credit": 1
+        },
+        "likelihood": 0.2,
+        "impact": 10,
+        "factors": [
+          "身分弱點 ×1",
+          "既有控制：EDR、Patch SLA"
+        ],
+        "missing": [],
+        "confidence": "高"
+      },
+      {
+        "finding_id": "F011",
+        "asset_id": "A09",
+        "asset_name": "jump-host-01",
+        "vuln_id": "SYN-2026-0015",
+        "title": "RDP exposed to user VLAN without MFA (synthetic)",
+        "priority": "P4",
+        "score": 0,
+        "weight_changes": [],
+        "sensitivity": {
+          "strongest_only": {
+            "score": 0,
+            "priority": "P4"
+          },
+          "without_credit": {
+            "score": 1,
+            "priority": "P4"
+          },
+          "raw_likelihood": -1.3,
+          "raw_impact": 6.6,
+          "signal_sum": 0.2,
+          "control_credit": 1.4
+        },
+        "likelihood": 0,
+        "impact": 6.6,
+        "factors": [
+          "既有控制：EDR、MFA、Patch SLA"
+        ],
+        "missing": [],
+        "confidence": "高"
       }
     ]
   },
@@ -130,31 +585,50 @@
     "requires_human": true,
     "items": [
       {
+        "period_review": "期間不全，待補證",
         "id": "H-1",
-        "entry": "internet",
+        "entry": "vpn-gw-01",
         "target": "erp-db-01",
+        "entry_id": "A01",
+        "target_id": "A06",
         "nodes": [
           "internet",
           "vpn-gw-01",
           "ad-dc-01",
           "erp-db-01"
         ],
+        "node_ids": [
+          "A01",
+          "A04",
+          "A06"
+        ],
         "edges": [
-          "E-01",
-          "E-07",
-          "E-12"
+          "internet → vpn-gw-01（VPN 443/tcp；exposed）",
+          "vpn-gw-01 → ad-dc-01（VPN 使用者網段可達 DC (LDAP/Kerberos/SMB)；network）",
+          "ad-dc-01 → erp-db-01（svc-erp-sync 憑證；identity）"
         ],
         "feasibility": 6.4,
-        "status": "hypothesis",
-        "blocking_controls": [
-          "網段隔離（VPN 使用者網段到 DC）",
-          "MFA／特權管理（svc-erp-sync）"
-        ]
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A04）VPN/郵件閘道與 OT 主機無 EDR",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A01、A04）成效待查",
+          "Patch SLA（A04）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A04（network）：核對路由、防火牆規則與目的服務",
+          "A04 → A06（identity）：核對帳號有效性、權限範圍與 MFA"
+        ],
+        "status": "hypothesis"
       },
       {
+        "period_review": "期間不全，待補證",
         "id": "H-2",
-        "entry": "internet",
+        "entry": "vpn-gw-01",
         "target": "erp-db-01",
+        "entry_id": "A01",
+        "target_id": "A06",
         "nodes": [
           "internet",
           "vpn-gw-01",
@@ -162,18 +636,300 @@
           "erp-app-01",
           "erp-db-01"
         ],
-        "edges": [
-          "E-01",
-          "E-07",
-          "E-10",
-          "E-12"
+        "node_ids": [
+          "A01",
+          "A04",
+          "A05",
+          "A06"
         ],
-        "feasibility": 6.1,
-        "status": "hypothesis",
-        "blocking_controls": [
-          "網段隔離（VPN 使用者網段到 DC）",
-          "MFA／特權管理（svc-erp-sync）"
-        ]
+        "edges": [
+          "internet → vpn-gw-01（VPN 443/tcp；exposed）",
+          "vpn-gw-01 → ad-dc-01（VPN 使用者網段可達 DC (LDAP/Kerberos/SMB)；network）",
+          "ad-dc-01 → erp-app-01（網域信任 / svc-erp-sync 網域管理員；identity）",
+          "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
+        ],
+        "feasibility": 5.3,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A04、A05）VPN/郵件閘道與 OT 主機無 EDR",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A01、A04、A05）成效待查",
+          "Patch SLA（A04、A05）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A04（network）：核對路由、防火牆規則與目的服務",
+          "A04 → A05（identity）：核對帳號有效性、權限範圍與 MFA",
+          "A05 → A06（misconfig）：核對設定偏差是否仍存在且適用"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "period_review": "期間不全，待補證",
+        "id": "H-3",
+        "entry": "vpn-gw-01",
+        "target": "mes-srv-01",
+        "entry_id": "A01",
+        "target_id": "A07",
+        "nodes": [
+          "internet",
+          "vpn-gw-01",
+          "ad-dc-01",
+          "file-srv-01",
+          "mes-srv-01"
+        ],
+        "node_ids": [
+          "A01",
+          "A04",
+          "A08",
+          "A07"
+        ],
+        "edges": [
+          "internet → vpn-gw-01（VPN 443/tcp；exposed）",
+          "vpn-gw-01 → ad-dc-01（VPN 使用者網段可達 DC (LDAP/Kerberos/SMB)；network）",
+          "ad-dc-01 → file-srv-01（網域管理員；identity）",
+          "file-srv-01 → mes-srv-01（OT-DMZ 未隔離 / SMB；network）"
+        ],
+        "feasibility": 4.9,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A04、A08）VPN/郵件閘道與 OT 主機無 EDR",
+          "Central logging / SIEM（A01、A04）成效待查",
+          "Patch SLA（A04、A08）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A04（network）：核對路由、防火牆規則與目的服務",
+          "A04 → A08（identity）：缺相符身分關聯，權限未知",
+          "A08 → A07（network）：核對路由、防火牆規則與目的服務"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "period_review": "期間不全，待補證",
+        "id": "H-4",
+        "entry": "s3-backup-bucket",
+        "target": "erp-db-01",
+        "entry_id": "A10",
+        "target_id": "A06",
+        "nodes": [
+          "internet",
+          "s3-backup-bucket",
+          "erp-db-01"
+        ],
+        "node_ids": [
+          "A10",
+          "A06"
+        ],
+        "edges": [
+          "internet → s3-backup-bucket（Object storage API；exposed）",
+          "s3-backup-bucket → erp-db-01（備份內含 DB dump（資料外洩路徑）；data）"
+        ],
+        "feasibility": 4.2,
+        "blocking_controls": [],
+        "control_coverage": [
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離"
+        ],
+        "prerequisites": [
+          "internet → A10（exposed）：確認服務確實對外且版本受影響",
+          "A10 → A06（data）：僅代表資料可能外洩，須核對複本內容與讀取權限，不能推定主機可達"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "period_review": "期間不全，待補證",
+        "id": "H-5",
+        "entry": "mail-gw-01",
+        "target": "mes-srv-01",
+        "entry_id": "A03",
+        "target_id": "A07",
+        "nodes": [
+          "internet",
+          "mail-gw-01",
+          "file-srv-01",
+          "mes-srv-01"
+        ],
+        "node_ids": [
+          "A03",
+          "A08",
+          "A07"
+        ],
+        "edges": [
+          "internet → mail-gw-01（SMTP/IMAP；exposed）",
+          "mail-gw-01 → file-srv-01（釣魚後使用者工作站 → SMB；user-pivot）",
+          "file-srv-01 → mes-srv-01（OT-DMZ 未隔離 / SMB；network）"
+        ],
+        "feasibility": 3.9,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A08）VPN/郵件閘道與 OT 主機無 EDR",
+          "Patch SLA（A08）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A03（exposed）：確認服務確實對外且版本受影響",
+          "A03 → A08（user-pivot）：須另有使用者互動證據",
+          "A08 → A07（network）：核對路由、防火牆規則與目的服務"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "period_review": "期間不全，待補證",
+        "id": "H-6",
+        "entry": "vpn-gw-01",
+        "target": "erp-db-01",
+        "entry_id": "A01",
+        "target_id": "A06",
+        "nodes": [
+          "internet",
+          "vpn-gw-01",
+          "jump-host-01",
+          "erp-db-01"
+        ],
+        "node_ids": [
+          "A01",
+          "A09",
+          "A06"
+        ],
+        "edges": [
+          "internet → vpn-gw-01（VPN 443/tcp；exposed）",
+          "vpn-gw-01 → jump-host-01（RDP 3389 無 MFA；network）",
+          "jump-host-01 → erp-db-01（DBA 由跳板機管理；network）"
+        ],
+        "feasibility": 3.8,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A09）VPN/郵件閘道與 OT 主機無 EDR",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "MFA（A09）VPN 群組 12% 未啟用；OT 共用帳號無 MFA",
+          "Central logging / SIEM（A01、A09）成效待查",
+          "Patch SLA（A09）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A09（network）：核對路由、防火牆規則與目的服務",
+          "A09 → A06（network）：核對路由、防火牆規則與目的服務"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "period_review": "期間不全，待補證",
+        "id": "H-7",
+        "entry": "vpn-gw-01",
+        "target": "mes-srv-01",
+        "entry_id": "A01",
+        "target_id": "A07",
+        "nodes": [
+          "internet",
+          "vpn-gw-01",
+          "jump-host-01",
+          "mes-srv-01"
+        ],
+        "node_ids": [
+          "A01",
+          "A09",
+          "A07"
+        ],
+        "edges": [
+          "internet → vpn-gw-01（VPN 443/tcp；exposed）",
+          "vpn-gw-01 → jump-host-01（RDP 3389 無 MFA；network）",
+          "jump-host-01 → mes-srv-01（跳板機可達 OT-DMZ；network）"
+        ],
+        "feasibility": 3.8,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A09）VPN/郵件閘道與 OT 主機無 EDR",
+          "MFA（A09）VPN 群組 12% 未啟用；OT 共用帳號無 MFA",
+          "Central logging / SIEM（A01、A09）成效待查",
+          "Patch SLA（A09）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A01（exposed）：確認服務確實對外且版本受影響",
+          "A01 → A09（network）：核對路由、防火牆規則與目的服務",
+          "A09 → A07（network）：核對路由、防火牆規則與目的服務"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "period_review": "期間不全，待補證",
+        "id": "H-8",
+        "entry": "web-portal-01",
+        "target": "erp-db-01",
+        "entry_id": "A02",
+        "target_id": "A06",
+        "nodes": [
+          "internet",
+          "web-portal-01",
+          "erp-app-01",
+          "erp-db-01"
+        ],
+        "node_ids": [
+          "A02",
+          "A05",
+          "A06"
+        ],
+        "edges": [
+          "internet → web-portal-01（HTTPS 443/tcp；exposed）",
+          "web-portal-01 → erp-app-01（應用 API 8443；app-trust）",
+          "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
+        ],
+        "feasibility": 3.8,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A02、A05）VPN/郵件閘道與 OT 主機無 EDR",
+          "WAF（A02）僅偵測模式，未啟用阻擋",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A02、A05）成效待查",
+          "Patch SLA（A02、A05）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A02（exposed）：確認服務確實對外且版本受影響",
+          "A02 → A05（app-trust）：核對應用程式信任方向與授權範圍",
+          "A05 → A06（misconfig）：核對設定偏差是否仍存在且適用"
+        ],
+        "status": "hypothesis"
+      },
+      {
+        "period_review": "期間不全，待補證",
+        "id": "H-9",
+        "entry": "ci-runner-01",
+        "target": "erp-db-01",
+        "entry_id": "A11",
+        "target_id": "A06",
+        "nodes": [
+          "internet",
+          "ci-runner-01",
+          "web-portal-01",
+          "erp-app-01",
+          "erp-db-01"
+        ],
+        "node_ids": [
+          "A11",
+          "A02",
+          "A05",
+          "A06"
+        ],
+        "edges": [
+          "internet → ci-runner-01（CI webhook；exposed）",
+          "ci-runner-01 → web-portal-01（ci-deploy-bot 部署金鑰；identity）",
+          "web-portal-01 → erp-app-01（應用 API 8443；app-trust）",
+          "erp-app-01 → erp-db-01（pg_hba trust 認證；misconfig）"
+        ],
+        "feasibility": 2.8,
+        "blocking_controls": [],
+        "control_coverage": [
+          "EDR（A02、A05）VPN/郵件閘道與 OT 主機無 EDR",
+          "WAF（A02）僅偵測模式，未啟用阻擋",
+          "Network segmentation（A06）ERP DB 已隔離；OT-DMZ 與產線網段未隔離",
+          "Central logging / SIEM（A02、A05）成效待查",
+          "Patch SLA（A11、A02、A05）網路設備與 OT 由不同團隊負責，無 SLA"
+        ],
+        "prerequisites": [
+          "internet → A11（exposed）：確認服務確實對外且版本受影響",
+          "A11 → A02（identity）：核對帳號有效性、權限範圍與 MFA",
+          "A02 → A05（app-trust）：核對應用程式信任方向與授權範圍",
+          "A05 → A06（misconfig）：核對設定偏差是否仍存在且適用"
+        ],
+        "status": "hypothesis"
       }
     ]
   },

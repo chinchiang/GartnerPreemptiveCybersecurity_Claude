@@ -62,9 +62,18 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual([json.loads(s)["event"] for s, in entries], ["policy_change"] * 2)
         self.assertNotIn("PRIVATE", str(entries))
 
+    @unittest.skipUnless(os.name == "posix", "需要 POSIX 權限")
+    def test_reject_group_writable_reports_even_in_preview(self):
+        root = Path(self.path).parent / "reports"
+        root.mkdir(mode=0o700)
+        root.chmod(0o770)
+        with patch.dict(os.environ, MANAGED_REPORT_DIR=str(root)):
+            with self.assertRaisesRegex(ValueError, "只允許服務帳號"):
+                ledger.maintain(preview=True)
+
     def test_retention(self):
         root = Path(self.path).parent / "reports"
-        root.mkdir()
+        root.mkdir(mode=0o700)
         os.environ["MANAGED_REPORT_DIR"] = str(root)
         self.assertRaises(ValueError, ledger.maintain, root.parent)
         ledger.maintain()
@@ -125,6 +134,16 @@ except sqlite3.IntegrityError:
         outputs = [child.communicate(timeout=20)[0].strip() for child in children]
         self.assertEqual(outputs.count(b"accepted"), 1)
         self.assertEqual(outputs.count(b"denied"), 4)
+
+    def test_local_report_reserves_and_settles_only_json(self):
+        self.args.local_report = True
+        plan = ledger.load_policy("fake", self.args)
+        plan["policy"]["day_budget"] = 124000
+        with ledger.reserve(self.args, plan, "hash"):
+            ledger.record_usage(self.args, "json", SimpleNamespace(usage=SimpleNamespace(input_tokens=7, output_tokens=2)))
+        db = sqlite3.connect(self.path)
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute("SELECT cost, lease FROM jobs").fetchone(), (13, 0))
 
     def test_cost_and_lease(self):
         self.plan["policy"].update(concurrent=1, day_budget=300000)

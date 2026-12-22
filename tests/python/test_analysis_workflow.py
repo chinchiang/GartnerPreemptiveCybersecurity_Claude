@@ -591,7 +591,7 @@ class IncompleteReplyTableTest(unittest.TestCase):
         })
 
     def test_message_tells_a_definite_output_limit_from_a_possible_one(self):
-        args = mock.Mock(max_tokens=16000)
+        args = mock.Mock(max_tokens=16000, local_report=False)
         with self.assertRaises(aw.Abort) as definite:
             aw.require_complete("chat_completions", "length", "report", args)
         with self.assertRaises(aw.Abort) as possible:
@@ -621,7 +621,7 @@ class SharedIncompleteCasesTest(unittest.TestCase):
                 self.assertEqual(set(aw.INCOMPLETE[api]), set(self.CASES[api]["incomplete"]))
 
     def test_require_complete_aborts_on_incomplete_and_lets_pass_values_through(self):
-        args = mock.Mock(max_tokens=16000)
+        args = mock.Mock(max_tokens=16000, local_report=False)
         for api in ("chat_completions", "anthropic"):
             for finish in self.CASES[api]["incomplete"]:
                 with self.subTest(api=api, finish=finish), self.assertRaises(aw.Abort):
@@ -874,7 +874,7 @@ class WorkflowRunTest(unittest.TestCase):
         root = Path(self.tmp.name)
         db = root / "jobs.db"
         reports = root / "reports"
-        reports.mkdir()
+        reports.mkdir(mode=0o700)
         folder = root / "inputs"
         shutil.copytree(ROOT / "examples/synthetic-org", folder)
         scope = folder / "scope.json"
@@ -946,7 +946,10 @@ class WorkflowRunTest(unittest.TestCase):
         shutil.copytree(ROOT / "examples/synthetic-org", folder)
         path = folder / "scope.json"
         scope = json.loads(path.read_text(encoding="utf-8"))
-        scope["authorized_scope"]["expires_on"] = "9999-12-31"
+        from datetime import datetime, timezone, timedelta
+        today = datetime.now(timezone.utc)
+        expiry = max(today.date(), datetime.fromisoformat(scope["analysis_date"]).date())
+        scope["authorized_scope"]["expires_on"] = expiry.isoformat()
         scope["organization"] = "PRIVATE-MARKER"
         path.write_text(json.dumps(scope), encoding="utf-8")
         flags = ["--input-dir", str(folder)]
@@ -983,6 +986,18 @@ class WorkflowRunTest(unittest.TestCase):
 
         self.assertEqual(self.run_main(adapter, *flags)[0], 1)
         self.assertFalse(adapter.calls)
+        # 第一段完成時跨 UTC 日界，第二次外傳須重新檢查授權期限。
+        class OvernightAdapter(FakeAdapter):
+            def send(self, *args):
+                clock.now.return_value = today + timedelta(days=(expiry - today.date()).days + 1)
+                return super().send(*args)
+
+        overnight = OvernightAdapter(["草稿", "{}"])
+        with mock.patch.object(aw, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = today
+            self.assertEqual(approved_run(overnight)[0], 1)
+            self.assertEqual(len(overnight.calls), 1)
+
         for bad in ["x" * 1048577, '{"password":"PRIVATE-MARKER"}', "api_key=PRIVATE-MARKER", "user@example.org", "A123456789"]:
             adapter = FakeAdapter([bad])
             code, out, err = approved_run(adapter)
@@ -1034,6 +1049,10 @@ class WorkflowRunTest(unittest.TestCase):
         self.assertNotEqual(approved_run(FakeAdapter(["# 合成", json.dumps(result)]))[0], 0)
         self.assertFalse(self.out.exists())
         result["exposure_priorities"]["confidence"] = "低"
+        # 正式流程不外傳控制清單。不得採用從合成範例帶入的主機缺口清單。
+        self.assertEqual(approved_run(FakeAdapter(["# 合成", json.dumps(result)]))[0], 4)
+        self.assertFalse(self.out.exists())
+        result["remediation"].pop("compensating_controls")
         bad = copy.deepcopy(result)
         bad["remediation"]["items"][0]["owner"] = "另一單位"
         self.assertNotEqual(approved_run(FakeAdapter(["# 合成", json.dumps(bad)]))[0], 0)
@@ -1051,6 +1070,32 @@ class WorkflowRunTest(unittest.TestCase):
         saved = self.out / "fake-output.json"
         totals = json.loads(saved.read_bytes())["executive_summary"]["verified_counts"]
         self.assertEqual((totals["P1"], totals["paths"], totals["findings"]), (5, 0, 14))
+        # 單次 JSON 必須重新取得核准，且只可用投影後的資料重建分數。
+        class LocalReportAdapter(FakeAdapter):
+            def add_arguments(self, parser):
+                parser.add_argument("--local-report", action="store_true")
+
+        compact = copy.deepcopy(result)
+        del compact["exposure_priorities"]["items"]
+        del compact["exposure_priorities"]["thresholds"]
+        single = LocalReportAdapter([json.dumps(compact)])
+        self.assertEqual(self.run_main(single, *flags, "--local-report")[0], 1)
+        self.assertEqual(single.calls, [])
+        original_flags = flags.copy()
+        flags[-2:] = ["--local-report"]
+        code, preview, err = self.run_main(single, *flags, "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("PRIVATE-MARKER", preview)
+        self.assertNotIn("vpn-gw-01", preview)
+        flags.extend(["--confirm-transfer", err.split("SHA-256=")[1].split()[0]])
+        code, _, err = approved_run(single)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([stage for stage, _ in single.calls], ["json"])
+        self.assertNotIn("vpn-gw-01", saved.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(saved.read_bytes())["executive_summary"]["verified_counts"], totals)
+        flags[:] = original_flags
+        # 兩種流程的計分及摘要相同，原始草稿可另外附有選填證據。
+        self.assertEqual(approved_run(FakeAdapter(["# 合成", json.dumps(result)]))[0], 0)
         result["data_quality"]["inventory_basis"] = {"mode": "unknown", "authorized_assets": 12, "analyzed_assets": 12}
         summary = json.loads(saved.read_bytes())["executive_summary"]
         self.assertEqual(summary["audience"], ["Reviewer"])
@@ -1092,6 +1137,19 @@ class WorkflowRunTest(unittest.TestCase):
                 self.assertEqual(code, 0, err)
                 self.assertEqual(adapter.json_modes, expected)
 
+    def test_unsafe_reply_is_not_an_api_failure(self):
+        for stage, replies in (("第 1 段", ["未公開內容<br>"]), ("第 2 段", ["# 報告", '{"x":"未公開內容<br>"}'])):
+            with self.subTest(stage=stage):
+                adapter = FakeAdapter(replies)
+                code, out, err = self.run_main(adapter)
+                self.assertEqual(code, 1)
+                self.assertEqual(len(adapter.calls), len(replies))
+                self.assertIn(stage, err)
+                self.assertIn("回覆未通過安全檢查", err)
+                self.assertNotIn("未公開內容", out + err)
+                self.assertNotIn("API 失敗", err)
+                self.assertFalse(self.out.exists())
+
     def test_outputs_are_written_and_paths_printed_to_stdout(self):
         code, out, err = self.run_main(FakeAdapter(["# 報告", "```json\n" + json.dumps(VALID_OUTPUT) + "\n```"]))
         self.assertEqual(code, 0, err)
@@ -1122,6 +1180,15 @@ class WorkflowRunTest(unittest.TestCase):
         code, out, err = self.run_main(FakeAdapter(["# 報告", json.dumps(partial)]))
         self.assertEqual(code, 4)
         self.assertIn("metrics", err)
+
+    def test_no_model_request_without_deterministic_scores(self):
+        for error in (None, TypeError("calculation failed")):
+            adapter = FakeAdapter(["draft", "{}"])
+            with self.subTest(error=error), mock.patch.object(aw, "score_table", return_value=None, side_effect=error):
+                code, _, err = self.run_main(adapter)
+                self.assertEqual(adapter.calls, [])
+                self.assertEqual(code, 1)
+                self.assertIn("無法核對分數", err)
 
     def test_scope_problem_exits_1_before_calling_the_model(self):
         adapter = FakeAdapter([])
@@ -1181,7 +1248,7 @@ class WorkflowRunTest(unittest.TestCase):
 
     def test_no_score_table_when_scores_cannot_be_computed(self):
         # 腳本預檢只警告、不擋的輸入（非數值欄位、finding_id 重複）算不出可信的分數，評分本身也可能出錯：
-        # 不附分數表、不比對，印出警告後照常交給模型；不能灌成上限值（示範引擎在這裡是 NaN／P4），也不能印 traceback。
+        # 本機示範預覽印出警告，不附分數表。實際請求必須中止，另見 test_no_model_request_without_deterministic_scores。
         # 評分出錯用 mock 模擬（#237）：真的會讓評分出錯的輸入修掉一種就少一種，不能拿來守這層保險
         def edit_csv(name, fn):
             def apply(d):

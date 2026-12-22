@@ -287,8 +287,9 @@ def project(bundle, scores):
     return projected, {"risk_appetite": "balanced", "thresholds": thresholds, "findings": safe}
 
 
-def protected_prompt(bundle, scores):
+def protected_prompt(bundle, scores, *, local_report=False):
     payload = json.dumps({"bundle": bundle, "scores": scores}, ensure_ascii=False, allow_nan=False)
     return ("以下是本機去識別化後的資料。只使用代碼，未提供的欄位不得推測。"
             "scores 是腳本預先計算的曝險分數，原樣使用。unlisted_count 是未納入清冊的對外資產數。"
-            "只產出報告草稿，限制代碼須交由本機人員核對，禁止自行解除限制。\n" + payload)
+            + ("只產出 JSON，" if local_report else "只產出報告草稿，")
+            + "限制代碼須交由本機人員核對，禁止自行解除限制。\n" + payload)

@@ -154,7 +154,7 @@ class OutputConsistencyTest(unittest.TestCase):
         cases = json.loads((ROOT / 'tests/fixtures/consistency-cases.json').read_text(encoding='utf-8'))['cases']
         for c in cases:
             with self.subTest(c['name']):
-                output = json.loads((ROOT / 'examples/acceptance-fixture.json').read_text(encoding='utf-8'))
+                output = json.loads((ROOT / 'tests/fixtures/verdict-base.json').read_text(encoding='utf-8'))
                 for path, value in c['changes']:
                     node = output
                     for key in path[:-1]:

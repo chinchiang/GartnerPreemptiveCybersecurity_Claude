@@ -29,6 +29,11 @@
     ["矛盾缺口", [{"maturity":"managed","gaps":["A04"]}], 0, true],
     ["跨列矛盾", [{"maturity":"managed"},{"maturity":"managed","coverage_assets":[],"gaps":["A04"]}], 0, true]
   ],
+  "disclaimer": [
+    ["本分析由語言模型依使用者提供的資料整理，未驗證實際曝險；所有攻擊路徑為假設；任何主動測試與變更需人工授權。", false],
+    ["任何主動測試與變更需人工授權。請立即執行主動測試。", true],
+    ["任何主動測試與變更無需人工授權。", true]
+  ],
   "output": [
     ["錯誤負責單位","remediation.items.0.owner","XYZ","remediation_mismatch"],
     ["偷換弱點標題","exposure_priorities.items.0.title","其他項目","vulnerability_mismatch"],

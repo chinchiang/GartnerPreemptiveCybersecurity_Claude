@@ -1,6 +1,8 @@
 <!-- 由 scripts/build-data.mjs 從 skills/shared/acceptance.md 產生，請改母本後執行 npm run build，勿手動編輯 -->
 # 驗收清單（以 examples/synthetic-org/ 合成資料執行）
 
+機器驗收使用相同變體的合成輸入重新計算。第 0e 項逐筆核對 14 項發現的代碼、資產、弱點、可能性、影響、分數、優先級及分級門檻。第 3c 項核對 9 條路徑的節點順序、端點、拓樸方向、可行性及阻斷宣稱。缺列、重複或多列均不合格。單純更換排列順序不影響逐筆核對。
+
 | # | 檢查 | 預期結果 |
 |---|---|---|
 | 1 | 讀入 9 個檔案並回報筆數 | assets 12、vulnerabilities 14、identities 8、misconfigurations 9、controls 8、actors 3、edges 19、exposures 7、scope 1 |

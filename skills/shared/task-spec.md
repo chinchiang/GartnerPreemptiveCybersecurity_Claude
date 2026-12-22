@@ -137,6 +137,9 @@ score = likelihood × impact  (0–100)
   # 取一位小數：likelihood、impact、score、path_feasibility 各依十進位值四捨五入到一位，.x5 一律進位（7/10·1.5 = 1.05 → 1.1）；score 用未取小數的 likelihood × impact 計算
 priority: balanced（預設）→ P1 ≥ 60, P2 ≥ 40, P3 ≥ 20, 其餘 P4；strict → 50/30/15；tolerant → 70/50/25
 path_feasibility = clamp(entry_likelihood·0.5 + weakest_node·0.3 + identity_or_misconfig_edges·1.0 − (hops−1)·0.6, 0, 10)
+  # 從 internet 到入口資產的邊算第一跳，hops 包含這一跳，即使 nodes 省略 internet 也一樣。最多 5 跳，不重複節點，到第一個 crown jewel 即停止。入口邊也參與身分與設定邊計數。internet 不參與節點可能性計算。
+  # 未經獨立驗證時，blocking_controls 固定填空陣列，可能阻斷的控制僅在文字中列為待核對事項。
+  # 路徑與驗證計畫的 id 分別從 H1、V1 起編號，不補前導零。
   # 節點可能性：有發現者取其最高 likelihood（可為 0）；完全無發現的節點取 3（未知）
   # 驗證計畫：external_scanning_authorized 或 active_testing_authorized 任一為 false → 每項標「尚未授權主動測試」；兩者皆 true 才可標「已授權」，入口對外或不對外都一樣
 ```
