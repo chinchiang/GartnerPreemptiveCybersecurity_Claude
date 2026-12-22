@@ -15,6 +15,10 @@ import { reviewAnnotations } from '../tests/visual-annotations.mjs';
 test('截圖註記須來自同一提交的兩種事件，拒絕缺圖、混搭、改圖、錯版及失敗工作', () => {
   const commit = 'b'.repeat(40);
   const ref = JSON.parse(readFileSync(new URL('../tests/fixtures/visual-reference.json', import.meta.url)));
+  // 用獨立的成對樣本測試歷史格式，正式基準不必保留過期畫面。
+  delete ref.pairedVariant;
+  const pairedVariant = { commit: 'a'.repeat(40), files: Object.fromEntries(
+    ['deploy.png', 'sources.png'].map(name => [name, ['f'.repeat(64), 'f'.repeat(64)]])) };
   const notes = {};
   for (const id of ['1', '2']) {
     const path = 'actions/runs/' + id;
@@ -23,15 +27,19 @@ test('截圖註記須來自同一提交的兩種事件，拒絕缺圖、混搭�
     notes[path + '/jobs?per_page=100'] = {jobs:[{id, name:'browser', head_sha:commit, conclusion:'success',
       steps:[{name:'Require approved screenshot hashes', conclusion:'success'}]}]};
     notes['check-runs/' + id + '/annotations?per_page=100'] = Object.keys(ref.files).map(name => {
-      const base = id === '2' && ref.pairedVariant.files[name] ? ref.pairedVariant : ref;
+      const base = id === '2' && pairedVariant.files[name] ? pairedVariant : ref;
       return {annotation_level:'notice', message:'screenshots ' + JSON.stringify([{name, width:1280, height:900,
         reference:base.commit, status:'兩次皆相同', current:base.files[name][0]}])};
     });
   }
-  const check = (source = notes) => reviewAnnotations(commit, ['1','2'], key => source[key]);
+  const check = (source = notes) => reviewAnnotations(commit, ['1','2'], key => source[key], { ...ref, pairedVariant });
   assert.deepEqual(check().map(r => r.paired), [false,true]);
   const key = 'check-runs/2/annotations?per_page=100';
   const other = 'check-runs/1/annotations?per_page=100';
+  const single = structuredClone(notes);
+  single[key] = single[other];
+  assert.deepEqual(reviewAnnotations(commit, ['1','2'], k => single[k], ref).map(r => r.paired), [false,false]);
+  assert.throws(() => reviewAnnotations(commit, ['1','2'], k => notes[k], ref));
   const index = Object.keys(ref.files).indexOf('deploy.png');
   for (const change of [
     d => d[key].pop(),

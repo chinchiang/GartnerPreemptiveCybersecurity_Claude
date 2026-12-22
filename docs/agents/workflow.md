@@ -60,7 +60,7 @@ curl -fsSLO "https://nodejs.org/dist/latest-v22.x/$f" && grep " $f\$" SHASUMS256
 
 若無法下載產物，在儲存庫根目錄以 `node tests/visual-annotations.mjs <PR head 完整 SHA> <推送 run ID> <PR run ID>` 讀取兩組 GitHub 工作註記。工具要求同一提交且兩種事件皆成功，並複核檔名、尺寸一致性、基準提交與完整雜湊。若要納入新畫面，仍須另行複核原圖或依下列程序檢查差異。工具不改寫基準。
 
-PR #365 的推送及 PR 工作均重現 PR #360 已記錄的來源與部署畫面組合（各 1280 × 900）。兩頁程式未變，本機與 PR #364 逐圖相同。僅允許兩張同時符合這組經兩次核對的完整雜湊，單張混搭或未知版本仍須擋下。每張 screenshots 註記的 reference 表示實際採用的基準提交。
+PR #365 曾採用 PR #360 記錄的來源與部署畫面組合。兩頁有實質變更後，更新正式基準時應移除舊版 `pairedVariant`。若有另外經兩次複核的成對版本，僅允許兩張同時符合該組完整雜湊，單張混搭或未知版本仍須擋下。每張 screenshots 註記的 reference 表示實際採用的基準提交。
 
 CI 的 browser 工作先以 `scripts/screenshot-diff.mjs --annotate` 保留與已提交 PNG 的像素差異、尺寸、摘要與工作註記，避免重複警告。接著由 `tests/visual-review.mjs` 核對 13 張實際 PNG、visual-results.json 和 tests/fixtures/visual-reference.json。每張圖的 SHA-256 都須與基準兩次紀錄相符，增減、換圖或紀錄不符都會失敗。失敗仍會上傳本次產物。
 

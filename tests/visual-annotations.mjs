@@ -31,7 +31,7 @@ export function reviewAnnotations(commit, runs, api, reference = baseline) {
     assert.equal(names.length, 13);
     assert.deepEqual(images.map(i => i.name).sort(), names);
     const variant = reference.pairedVariant;
-    const paired = images.some(i => i.reference === variant.commit);
+    const paired = !!variant && images.some(i => i.reference === variant.commit);
     for (const image of images) {
       const source = paired && Object.hasOwn(variant.files, image.name) ? variant : reference;
       assert.equal(image.reference, source.commit);

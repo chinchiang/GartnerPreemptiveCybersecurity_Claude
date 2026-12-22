@@ -230,7 +230,7 @@ code, kbd, samp { font-family: var(--mono); font-feature-settings: normal; }
 }
 .sidebar nav a::before {
   content: attr(data-icon); flex: 0 0 30px; height: 30px; display: inline-grid; place-items: center;
-  background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; font-size: 13px; font-weight: 800; color: var(--ink-2);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; font-weight: 800; color: var(--ink-2);
 }
 .sidebar nav a:hover { background: var(--surface-2); color: var(--text); }
 .sidebar nav a[aria-current="page"] { background-color: #2b63e8; background-image: var(--grad-active); color: #fff; font-weight: 700; box-shadow: var(--glow-accent); }
