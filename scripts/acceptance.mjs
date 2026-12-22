@@ -8,7 +8,7 @@
  * - 第 9 項（injection 變體，#159）在這裡判定；注入的文字與標記只定義在 injection-variant.mjs 的 INJECTION。
  * 純 Node 內建模組；所有輸入只認 LF。
  */
-import { matchesPathEdge, outputProblems, outputConsistencyProblems } from './output-verdict.mjs';
+import { validPathId, matchesPathEndpoints, matchesPathEdge, outputProblems, outputConsistencyProblems } from './output-verdict.mjs';
 import demo from '../assets/demo.js';
 import { syntheticCase } from './build-outputs.mjs';
 import { INJECTION } from './injection-variant.mjs';
@@ -184,13 +184,13 @@ export function acceptanceResults(output, { variant = 'baseline', outputSchema, 
   const endpoints = new Map([['internet', 'internet'], ...Object.entries(assetIdOf)]);
   for (const id of Object.values(assetIdOf)) endpoints.set(id, id);
   const brokenHops = [];
+  const seenIds = new Set();
   for (const path of paths) {
     const seq = path.nodes.map(assetOfNode);
     const ids = seq[0] === 'internet' ? seq.slice(1) : seq;
-    if (!ids.length || ids.includes(undefined) || assetOfNode(path.entry) !== ids[0] ||
-        assetOfNode(path.target) !== ids.at(-1) || (path.entry_id !== undefined && path.entry_id !== ids[0]) ||
-        (path.target_id !== undefined && path.target_id !== ids.at(-1)) ||
-        (path.node_ids !== undefined && JSON.stringify(path.node_ids) !== JSON.stringify(ids))) {
+    if (!validPathId(path.id, seenIds)) brokenHops.push(`${path.id} 路徑代碼錯誤或重複`);
+    seenIds.add(path.id);
+    if (!matchesPathEndpoints(path, ids, endpoints)) {
       brokenHops.push(`${path.id} 節點或端點不符`);
     }
     if (path.blocking_controls.length || path.evidence != null) brokenHops.push(`${path.id} 缺少獨立驗證紀錄`);
@@ -204,7 +204,6 @@ export function acceptanceResults(output, { variant = 'baseline', outputSchema, 
   }
   const trail = path => path.nodes.map(assetOfNode).join('→').replace(/^internet→/, '');
   brokenHops.push(...differences(paths, reference.attack_path_hypotheses.items, trail, ['feasibility']));
-  if (new Set(paths.map(path => path.id)).size !== paths.length) brokenHops.push('路徑代碼重複');
   addResult('3c', '所有攻擊路徑的相鄰節點都對得上拓樸的邊', brokenHops.length === 0,
     brokenHops.length ? `拓樸或路徑差異：${brokenHops.join('；')}` : `${paths.length} 條`);
 

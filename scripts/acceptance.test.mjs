@@ -337,6 +337,7 @@ test('核對所有發現與路徑，拒絕同級改分、缺列及重複', () =>
 
 test('路徑節點、端點、識別碼、邊與已阻斷宣稱都須有輸入依據', () => {
   for (const change of [
+    p => { p.entry += ' BAD'; }, p => { p.target += ' BAD'; }, p => { p.id = 'H-2'; },
     p => { p.entry = 'A10'; }, p => { p.target_id = 'A02'; },
     p => { p.node_ids = ['A01', 'A06']; }, p => { p.nodes[1] = 'A01 (A02)'; },
     p => { p.edges[0] = 'internet → A01 BAD'; }, p => { p.edges[0] = 'A01 → internet'; }, p => { p.blocking_controls.push('C01'); }

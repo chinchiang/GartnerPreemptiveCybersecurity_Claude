@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "2eb556051aa4",
+ "contentHash": "be63142ef655",
  "research": [
   {
    "id": "00-method",
@@ -314,7 +314,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/glm/README.md",
    "platform": "glm",
-   "bytes": 4903
+   "bytes": 5019
   },
   {
    "path": "skills/glm/api-workflow.py",
@@ -468,7 +468,7 @@ window.BUILD_MANIFEST = {
   "downloads/skills-all-platforms.zip",
   "downloads/synthetic-example-data.zip"
  ],
- "version": "703391523e2f7a21c78b7dbba8eb6bad8400bc259d030a2e17969af4e87fe09b",
+ "version": "5e40cc15532e1673dba792eb2d02bac75d99531b9a910891443123cd1f00e16a",
  "packages": [
   {
    "name": "skills-chatgpt.zip",
@@ -492,8 +492,8 @@ window.BUILD_MANIFEST = {
   },
   {
    "name": "skills-glm.zip",
-   "bytes": 526820,
-   "sha256": "9205e9c4d7dc66a6779b42352ce41364f9332dddce47452053cce29654a0c677"
+   "bytes": 526936,
+   "sha256": "886f9fb0ff965c236b94923a14f1bfc7493cee2ffb44bbc673a29873de1aba01"
   },
   {
    "name": "skills-grok.zip",
@@ -507,8 +507,8 @@ window.BUILD_MANIFEST = {
   },
   {
    "name": "skills-all-platforms.zip",
-   "bytes": 1809892,
-   "sha256": "7b3320ba5f7df4825bcfa2b08ddf0abc7b81e9ef4478303245502eba6dbdaeef"
+   "bytes": 1810008,
+   "sha256": "609ff08b377c6cb65d5a42a29072c7fc43b895e9381d30786ac948dea0323b51"
   },
   {
    "name": "synthetic-example-data.zip",

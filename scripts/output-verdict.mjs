@@ -218,6 +218,18 @@ function unsupportedClaims(block,schema) {
     (block.compensating_controls??[]).some(c=>!allowed(c,fields.compensating_controls.items.properties));
 }
 
+export function validPathId(id, seen) {
+  return /^H[1-9][0-9]*$/u.test(id) && !seen.has(id);
+}
+
+export function matchesPathEndpoints(path, ids, aliases) {
+  return ids.length > 0 && ids.every(Boolean) &&
+    aliases.get(path.entry) === ids[0] && aliases.get(path.target) === ids.at(-1) &&
+    (!('entry_id' in path) || path.entry_id === ids[0]) &&
+    (!('target_id' in path) || path.target_id === ids.at(-1)) &&
+    (!('node_ids' in path) || isDeepStrictEqual(path.node_ids, ids));
+}
+
 // 邊的端點限完整名稱或代碼。若附註連線方式及信任關係，兩者須與輸入完全一致。
 export function matchesPathEdge(edge, link, aliases) {
   if (!link) return false;
@@ -325,7 +337,7 @@ function sourceProblems(output, table, bundle, percent) {
   const targets = new Set(bundle.topology?.crown_jewels || []);
   const pathIds = new Set(), trails = new Set();
   for (const path of paths) {
-    if (!/^H[1-9][0-9]*$/u.test(path.id) || pathIds.has(path.id)) issues.add('duplicate_path');
+    if (!validPathId(path.id, pathIds)) issues.add('duplicate_path');
     pathIds.add(path.id);
     const nodes = path.nodes.map(n => aliases.get(n));
     const ids = nodes[0] === 'internet' ? nodes.slice(1) : nodes;
@@ -337,9 +349,7 @@ function sourceProblems(output, table, bundle, percent) {
     // 涵蓋不代表阻斷。輸入目前沒有獨立驗證紀錄。
     if (path.blocking_controls.length) issues.add('control_mismatch');
     if (nodes.length < 2 || new Set(nodes).size !== nodes.length || !ids.length || ids.some(n => !n || !assets.has(n)) ||
-        aliases.get(path.entry) !== ids[0] || aliases.get(path.target) !== ids.at(-1) ||
-        ('entry_id' in path && path.entry_id !== ids[0]) || ('target_id' in path && path.target_id !== ids.at(-1)) ||
-        ('node_ids' in path && (!Array.isArray(path.node_ids) || path.node_ids.length !== ids.length || ids.some((id, i) => id !== path.node_ids[i]))) ||
+        !matchesPathEndpoints(path, ids, aliases) ||
         path.edges.length !== nodes.length - 1 ||
         ids.length > demo.RULES.feasibility.maxHops || !targets.has(ids.at(-1)) ||
         ids.slice(0, -1).some(id => targets.has(id)) || links.some(e => !e || !demo.supportedEdge(e, assets, [...targets]))) {
