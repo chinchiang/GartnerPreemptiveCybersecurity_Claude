@@ -1,5 +1,5 @@
 {
-  "$comment": "輸出內容一致性的跨語言共用案例（#148）：以 examples/acceptance-fixture.json 為基準套用 changes，每例都符合 output-schema.json，problems 是 outputConsistencyProblems（JS）與 output_consistency_problems（Python）應逐字回傳的結果。",
+  "$comment": "輸出內容一致性的跨語言共用案例（#148）：以 tests/fixtures/verdict-base.json 為基準套用 changes，每例都符合 output-schema.json，problems 是 outputConsistencyProblems（JS）與 output_consistency_problems（Python）應逐字回傳的結果。",
   "cases": [
     {
       "name": "合格基準",

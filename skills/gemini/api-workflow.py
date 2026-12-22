@@ -91,6 +91,9 @@ class GeminiAdapter:
     platform_note = (
         "7. 平臺備註（Gemini）\n"
         "- 你正透過 Gemini API 被呼叫，沒有檔案系統，也沒有啟用任何工具；所有輸入都已貼在使用者訊息中。\n"
+        "- 報告只用純 Markdown。表格儲存格內禁止使用 HTML 換行標籤，多項內容請用頓號分隔或移到表格外分列。不要產生超連結或圖片。\n"
+        "- 未取得測試授權時，驗證計畫只提人工核對既有紀錄，授權狀態逐字寫「尚未授權主動測試」。保留固定免責聲明。\n"
+        "- human_review_points 必須直接輸出陣列，每項包含 stage、who、what，狀態填 pending。\n"
         "- 若使用者要求 JSON，只輸出單一 JSON 物件，不要加 Markdown 圍欄或說明文字。\n"
         "- 你自身的知識（例如對 CVE 或廠商的認知）一律標示「模型知識，需查證」。"
     )
@@ -124,7 +127,7 @@ class GeminiAdapter:
             kwargs = dict(model=args.model, messages=messages, max_tokens=args.max_tokens)
             if json_mode:
                 kwargs["response_format"] = {"type": "json_object"}   # 相容端點是否支援 json_object，官方文件沒寫（待驗證）
-            reply = _create_with_json_fallback(analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create, kwargs, json_mode and not analysis_workflow.limited_attempts(args))
+            reply = _create_with_json_fallback(analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create, kwargs, json_mode and not analysis_workflow.limited_attempts(args), args)
             analysis_workflow.record_usage(args, stage, reply)
             analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
             return reply.choices[0].message.content or ""
@@ -141,7 +144,7 @@ class GeminiAdapter:
             kwargs["previous_interaction_id"] = self._previous_id
         if json_mode:
             kwargs["response_format"] = {**JSON_MIME, "schema": response_schema()}
-        interaction = _create_with_schema_fallback(self._genai_client(analysis_workflow.limited_attempts(args)).interactions.create, kwargs, json_mode and not analysis_workflow.limited_attempts(args))
+        interaction = _create_with_schema_fallback(self._genai_client(analysis_workflow.limited_attempts(args)).interactions.create, kwargs, json_mode and not analysis_workflow.limited_attempts(args), args)
         _print_usage(interaction, stage, args)   # 先印用量再檢查是否完整：被截斷的那一段最需要知道思考用掉多少
         analysis_workflow.record_usage(args, stage, interaction)
         analysis_workflow.require_complete("interactions", getattr(interaction, "status", None), stage, args)
@@ -224,7 +227,7 @@ def response_schema() -> dict:
     return resolve(root)
 
 
-def _create_with_schema_fallback(create, kwargs, json_mode):
+def _create_with_schema_fallback(create, kwargs, json_mode, args):
     """原生路徑：先帶 schema；端點拒絕時（文件：太大或巢狀太深的 schema 會被拒絕，400 INVALID_ARGUMENT）
     印出警告，改用不帶 schema 的 JSON 模式重試一次，再被拒絕就照 _create_with_json_fallback 拿掉 response_format。"""
     if not json_mode:
@@ -233,11 +236,12 @@ def _create_with_schema_fallback(create, kwargs, json_mode):
         return create(**kwargs)
     except Exception as exc:  # noqa: BLE001
         print(f"[警告] 帶 schema 的 JSON 模式被端點拒絕（{type(exc).__name__}: {exc}）；改用不帶 schema 的 JSON 模式重試一次。", file=sys.stderr)
+        analysis_workflow.recheck_authorization(args)
         kwargs["response_format"] = JSON_MIME
-        return _create_with_json_fallback(create, kwargs, json_mode)
+        return _create_with_json_fallback(create, kwargs, json_mode, args)
 
 
-def _create_with_json_fallback(create, kwargs, json_mode):
+def _create_with_json_fallback(create, kwargs, json_mode, args):
     """呼叫 create(**kwargs)；端點拒絕 response_format 時（不帶 schema 的 JSON 模式是否支援，官方文件沒寫，待驗證）
     印出警告，拿掉 response_format、改以提示詞要求純 JSON 重試一次。"""
     try:
@@ -246,6 +250,7 @@ def _create_with_json_fallback(create, kwargs, json_mode):
         if not json_mode:
             raise
         print(f"[警告] JSON 模式被端點拒絕（{type(exc).__name__}: {exc}）；改以提示詞要求純 JSON 重試一次。", file=sys.stderr)
+        analysis_workflow.recheck_authorization(args)
         kwargs.pop("response_format")
         return create(**kwargs)
 

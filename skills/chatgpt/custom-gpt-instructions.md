@@ -6,9 +6,9 @@ platform: chatgpt
 
 # Custom GPT 設定內容
 
-> **預定退場**：OpenAI 說明中心寫 Custom GPT 預定在 2026-12-11 退場（FedRAMP 與核准延後的企業版工作區是 2027-02-11；實際日期以帳號或工作區收到的通知為準），個人帳號（Free、Go、Plus、Pro）已經不能新建 GPT。本檔只給已經建好的 GPT 在退場前使用，退場後拿掉；新的設定請用 `project-instructions.md`（來源見 `docs/guides/chatgpt.md` 第 1 節）。
+> Custom GPT 一般帳號已於 2026-12-11 退場。FedRAMP 與獲准延期的 Enterprise 工作區可用至 2027-02-28，仍以工作區通知與編輯權限為準。已遷移的 GPT 僅能讀取。新設定請使用 Projects。見 [OpenAI 說明](https://help.openai.com/en/articles/8554397-creating-and-editing-gpts)。
 >
-> 用途：在 ChatGPT 建立一個可分享的 Custom GPT。以下每一節對應 GPT 建立畫面的一個欄位；欄位名稱以官方介面為準（依 https://help.openai.com/en/articles/8554397-creating-and-editing-gpts ，PARTIALLY VERIFIED）。Instructions 欄位的字數上限未經官方頁面查證，若貼入後被截斷，請先保留第 0–2 節與第 5–6 節，把第 3 節評分公式改由 Knowledge 內的 `task-spec.md` 承載。
+> 用途：在延期工作區維護既有 Custom GPT。以下每一節對應 GPT 建立畫面的一個欄位；欄位名稱以官方介面為準（依 https://help.openai.com/en/articles/8554397-creating-and-editing-gpts）。Instructions 欄位的字數上限未經官方頁面查證，若貼入後被截斷，請先保留第 0–2 節與第 5–6 節，把第 3 節評分公式改由 Knowledge 內的 `task-spec.md` 承載。
 
 ## 建議名稱
 
@@ -93,7 +93,7 @@ score = likelihood × impact；平衡胃納（預設）：P1 ≥ 60、P2 ≥ 40�
 
 ## Knowledge（上傳檔案清單）
 
-依 https://help.openai.com/en/articles/8555545-file-uploads-faq 的搜尋摘要，每個 GPT 最多 20 個檔案（PARTIALLY VERIFIED）。以下共 12 個檔案：
+依 https://help.openai.com/en/articles/8555545-file-uploads-faq，每個 GPT 最多 20 個檔案（2026-12-21 查證）。以下共 12 個檔案：
 
 | 順序 | 檔案（相對於 repo 根目錄） | 用途 |
 |---|---|---|

@@ -44,6 +44,11 @@ class GeminiAdapterTest(unittest.TestCase):
         return code, stdout.getvalue(), stderr.getvalue()
 
 
+    def test_report_uses_plain_markdown(self):
+        code, out, err = self.run_main("--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("表格儲存格內禁止使用 HTML 換行標籤", out)
+
     def test_interactions_path_stops_when_the_interaction_is_incomplete(self):
         # Interaction 只有 status、沒有原因欄位：incomplete 只能當成「可能是輸出上限」，提示照樣寫出 --max-tokens
         assert_stops_on_incomplete(self, self.run_main, fake_google_genai, calls=lambda rec: len(rec["calls"]),
@@ -166,6 +171,23 @@ class GeminiAdapterTest(unittest.TestCase):
         self.assertIn("[警告] 帶 schema 的 JSON 模式被端點拒絕", err)
         self.assertNotIn("[警告] JSON 模式被端點拒絕", err)
         self.assertTrue((self.out / "gemini-output.json").exists())
+
+    def test_fallback_stops_when_authorization_expires(self):
+        modules, record = fake_google_genai(["# 報告", VALID_OUTPUT], reject_response_format=True)
+        workflow = self.module.analysis_workflow
+        check = workflow.enforce_authorization
+
+        def expire(*args):
+            if len(record["calls"]) == 2:
+                raise workflow.Abort("授權到期")
+            return check(*args)
+
+        with mock.patch.object(workflow, "enforce_authorization", expire):
+            code, _, err = self.run_main(modules=modules)
+        self.assertEqual(code, 1, err)
+        self.assertIn("授權到期", err)
+        self.assertEqual(len(record["calls"]), 2)
+        self.assertFalse(self.out.exists())
 
     def test_rejected_json_mode_falls_back_to_schema_less_json_then_no_response_format(self):
         modules, record = fake_google_genai(["# 報告", VALID_OUTPUT], reject_response_format=True)

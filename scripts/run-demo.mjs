@@ -33,7 +33,7 @@ if (!Object.hasOwn(ctx.window.DEMO.RULES.thresholds, params.riskAppetite)) {
 }
 const data = args.includes('--no-scope') ? { ...ctx.window.CASE_DATA, scope: undefined } : ctx.window.CASE_DATA;
 const R = ctx.window.DEMO.analyze(data, params);
-if (args.includes('--json')) { console.log(JSON.stringify(ctx.window.DEMO.toSchema(R, data, 'demo-engine (scripts/run-demo.mjs) / skill 1.0.0'), null, 2)); process.exit(0); }
+if (args.includes('--json')) { console.log(JSON.stringify(ctx.window.DEMO.toSchema(R, data, 'demo-engine (scripts/run-demo.mjs) / skill 1.0.0'), null, 2)); process.exit(R.refused ? 2 : 0); }
 if (R.refused) {
   console.log('== 拒絕分析 ==');
   console.log(R.reason);

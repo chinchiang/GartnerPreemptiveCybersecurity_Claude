@@ -23,6 +23,7 @@ const SKILLS = [
   ['skills/shared/data_protection.py', '"""外傳政策。"""\n'],
   ['skills/shared/usage_ledger.py', '"""用量帳本。"""\n'],
   ['skills/shared/analysis_workflow.py', '"""分析工作流程核心。"""\n'],
+  ['skills/shared/scope_gate.py', '"""授權範圍守門。"""\n'],
   ['skills/shared/input-schema.json', '{ "properties": { "scope": { "type": "object", "required": ["organization"], "properties": { "organization": { "type": "string", "minLength": 1 } } } } }\n'],
   ['skills/shared/output-schema.json', '{}\n'],
   ['skills/shared/scoring-rules.md', '# 示範評分規則\n'],
@@ -111,13 +112,13 @@ test('回傳全部建置產物：data/ 六支、九個 ZIP 與兩份清單、部
     'downloads/skills-gemini.zip', 'downloads/skills-glm.zip', 'downloads/skills-grok.zip', 'downloads/skills-shared.zip',
     'downloads/synthetic-example-data.zip'
   ]);
-  // 技能包組裝器的產物：42 支（#160 的 39 支，加上 #227 的規則資料與 Claude、Gemini references/ 的兩份複本；只看組裝器的對照表，不看內容），含 skills/ 以外的 scope-gate.js
+  // 原有 42 份，加上 Claude、Gemini 原生技能各一份授權範圍守門複本。
   const inPlace = paths.filter(p => p.startsWith('skills/') || p === 'assets/scope-gate.js');
-  assert.equal(inPlace.length, 42);
+  assert.equal(inPlace.length, 44);
   assert.ok(inPlace.includes('skills/shared/scoring-rules.json'));
   assert.ok(inPlace.includes('assets/scope-gate.js'));
   assert.ok(inPlace.includes('skills/claude/preemptive-exposure-analysis/references/acceptance.md'));
-  assert.equal(paths.length, 60);
+  assert.equal(paths.length, 62);
 });
 
 // ---------- 合成案例資料（data/case.js） ----------

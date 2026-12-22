@@ -154,7 +154,7 @@ export function evidenceProblems(value, bundle) {
 
 // 僅信任送出前保留的篩選結果。模型沒有可用來證明實際驗證的獨立紀錄。
 function unsafeMethod(value) {
-  const text = value.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/gu, '').replace(/禁止主動測試|尚未授權主動測試|已授權主動測試|含外部掃描授權|主動測試授權=(?:true|false)|外部掃描授權=(?:true|false)|決定是否授權主動驗證與外部掃描|是否允許任何主動測試|任何外部掃描、BAS或滲透測試須書面授權|任何主動測試與正式環境變更需人工書面授權/gu, '');
+  const text = value.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/gu, '').replace(/禁止主動測試|尚未授權主動測試|已授權主動測試|含外部掃描授權|主動測試授權=(?:true|false)|外部掃描授權=(?:true|false)|決定是否授權主動驗證與外部掃描|是否允許任何主動測試|任何外部掃描、BAS或滲透測試須書面授權|任何主動測試與正式環境變更需人工書面授權|任何主動測試與變更需人工授權。/gu, '');
   return /主動(?:測試|驗證|掃描|探測)|對外掃描|執行BAS|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC/iu.test(text);
 }
 
@@ -216,6 +216,26 @@ function unsupportedClaims(block,schema) {
   return !allowed(block,{...schema.$defs.block.properties,...fields}) ||
     block.items.some(r=>!allowed(r,action) || (r.plan && !allowed(r.plan,action.plan.properties))) ||
     (block.compensating_controls??[]).some(c=>!allowed(c,fields.compensating_controls.items.properties));
+}
+
+export function validPathId(id, seen) {
+  return /^H[1-9][0-9]*$/u.test(id) && !seen.has(id);
+}
+
+export function matchesPathEndpoints(path, ids, aliases) {
+  return ids.length > 0 && ids.every(Boolean) &&
+    aliases.get(path.entry) === ids[0] && aliases.get(path.target) === ids.at(-1) &&
+    (!('entry_id' in path) || path.entry_id === ids[0]) &&
+    (!('target_id' in path) || path.target_id === ids.at(-1)) &&
+    (!('node_ids' in path) || isDeepStrictEqual(path.node_ids, ids));
+}
+
+// 邊的端點限完整名稱或代碼。若附註連線方式及信任關係，兩者須與輸入完全一致。
+export function matchesPathEdge(edge, link, aliases) {
+  if (!link) return false;
+  const pair = edge.split('（', 1)[0].trim().split(/\s*(?:→|->)\s*/u);
+  if (edge.includes('（') && edge.slice(edge.indexOf('（')) !== `（${link.via}；${link.trust}）`) return false;
+  return pair.length === 2 && aliases.get(pair[0]) === link.from && aliases.get(pair[1]) === link.to;
 }
 
 function sourceProblems(output, table, bundle, percent) {
@@ -317,7 +337,7 @@ function sourceProblems(output, table, bundle, percent) {
   const targets = new Set(bundle.topology?.crown_jewels || []);
   const pathIds = new Set(), trails = new Set();
   for (const path of paths) {
-    if (!/^H[1-9][0-9]*$/u.test(path.id) || pathIds.has(path.id)) issues.add('duplicate_path');
+    if (!validPathId(path.id, pathIds)) issues.add('duplicate_path');
     pathIds.add(path.id);
     const nodes = path.nodes.map(n => aliases.get(n));
     const ids = nodes[0] === 'internet' ? nodes.slice(1) : nodes;
@@ -329,9 +349,7 @@ function sourceProblems(output, table, bundle, percent) {
     // 涵蓋不代表阻斷。輸入目前沒有獨立驗證紀錄。
     if (path.blocking_controls.length) issues.add('control_mismatch');
     if (nodes.length < 2 || new Set(nodes).size !== nodes.length || !ids.length || ids.some(n => !n || !assets.has(n)) ||
-        aliases.get(path.entry) !== ids[0] || aliases.get(path.target) !== ids.at(-1) ||
-        ('entry_id' in path && path.entry_id !== ids[0]) || ('target_id' in path && path.target_id !== ids.at(-1)) ||
-        ('node_ids' in path && (!Array.isArray(path.node_ids) || path.node_ids.length !== ids.length || ids.some((id, i) => id !== path.node_ids[i]))) ||
+        !matchesPathEndpoints(path, ids, aliases) ||
         path.edges.length !== nodes.length - 1 ||
         ids.length > demo.RULES.feasibility.maxHops || !targets.has(ids.at(-1)) ||
         ids.slice(0, -1).some(id => targets.has(id)) || links.some(e => !e || !demo.supportedEdge(e, assets, [...targets]))) {
@@ -343,10 +361,8 @@ function sourceProblems(output, table, bundle, percent) {
     if ('prerequisites' in path && !isDeepStrictEqual(path.prerequisites, conditions)) issues.add('prerequisite_mismatch');
     if (!scorer || path.feasibility !== scorer(ids, links)) issues.add('feasibility_mismatch');
     for (const [i, edge] of path.edges.entries()) {
-      const pair = edge.split('（', 1)[0].trim().split(/\s*(?:→|->)\s*/u);
       const link = links[i + (nodes[0] === 'internet' ? 0 : 1)];
-      if (edge.includes('（') && edge.slice(edge.indexOf('（')) !== `（${link.via}；${link.trust}）`) issues.add('topology_mismatch');
-      if (pair.length !== 2 || aliases.get(pair[0]) !== nodes[i] || aliases.get(pair[1]) !== nodes[i+1]) issues.add('topology_mismatch');
+      if (!matchesPathEdge(edge, link, aliases)) issues.add('topology_mismatch');
     }
   }
   const count = level => block.items.filter(f => f.priority === level).length;

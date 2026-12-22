@@ -70,6 +70,23 @@ class DeepSeekAdapterTest(unittest.TestCase):
         self.assertEqual(record["calls"][1]["max_tokens"], 2048)
         self.assertNotIn("response_format", record["calls"][1])
 
+    def test_fallback_stops_when_authorization_expires(self):
+        openai, record = fake_openai(["# 報告", "{}"], reject_response_format=True)
+        workflow = self.module.analysis_workflow
+        check = workflow.enforce_authorization
+
+        def expire(*args):
+            if len(record["calls"]) == 2:
+                raise workflow.Abort("授權到期")
+            return check(*args)
+
+        with mock.patch.object(workflow, "enforce_authorization", expire):
+            code, _, err = self.run_main(openai=openai)
+        self.assertEqual(code, 1, err)
+        self.assertIn("授權到期", err)
+        self.assertEqual(len(record["calls"]), 2)
+        self.assertFalse(self.out.exists())
+
     def test_rejected_json_mode_is_retried_once_without_response_format(self):
         openai, record = fake_openai(["# 報告", (ROOT / "tests/fixtures/full-report.json").read_text(encoding="utf-8")], reject_response_format=True)
         code, out, err = self.run_main(openai=openai)

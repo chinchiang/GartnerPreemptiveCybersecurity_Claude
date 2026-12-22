@@ -62,11 +62,13 @@ metadata:
 
 ## 4. 資料齊備程度
 
-缺 0 類建議輸入 → 高；缺 1–2 類 → 中；缺 3 類以上或資產清冊完整度 < 80% → 低。每個輸出區塊帶 `confidence`、`basis`、`missing_inputs`、`requires_human`。
+缺 0 類建議輸入 → 高；缺 1–2 類 → 中；缺 3 類以上或資產清冊完整度 < 80% → 低。每個物件型輸出區塊帶 `confidence`、`basis`、`missing_inputs`、`requires_human`。
 
 資料齊備程度只反映建議輸入是否齊全、資產清冊是否完整，不代表內容已經驗證、資料是新的或來源可信；「高」不等於已獲證實。報告裡寫「資料齊備程度」，JSON 欄位名稱仍是 `confidence`。
 
 ## 5. 輸出格式
+
+human_review_points 必須直接輸出陣列，每項包含 stage、who、what，狀態填 pending。不可用帶有 items 的物件包住陣列。請依評分規則逐筆核對計算，缺情資時只移除情資加分，不更動其他權重。S4 列出所有符合規則的路徑，S6 才取前三條。
 
 先輸出正體中文 Markdown 報告（章節：資料品質、曝險優先序、攻擊路徑假設、改善建議、安全驗證計畫、人工審查點、管理摘要、追蹤指標），最後附符合 `references/output-schema.json` 的 JSON 區塊。JSON 內容須自洽：每項 priority 與 score 及 thresholds 一致；remediation 只引用 exposure_priorities 裡的 finding_id。在 Antigravity 或 Gemini CLI 中若使用者指定輸出資料夾，另存 `report.md` 與 `output.json`。
 

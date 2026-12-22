@@ -3,6 +3,10 @@
 Compiled: 2026-09-09 (all sources accessed 2026-09-09)
 Scope: Gartner's public statements on preemptive cybersecurity, the technology categories it names, its numeric predictions, its relationship to detection and response (DR) and to CTEM / exposure management; third-party interpretations; and an explicit list of what could not be verified.
 
+## Licensed reprint check (2026-12-21)
+
+The supplied PDF identifies G00830315, dated 7 October 2025. Its 36 PDF pages comprise 35 numbered pages and appendix 1A. Printed pages 1 and 12 confirm the two quotations in sections 2.6 and 2.2 respectively. Page 11 covers predictive threat intelligence and page 14 covers business outcomes. The forecasts in section 1.6 appear on pages 8, 11, 13 and 31. The figures describe forecasts. The November check of the hosted reprint established matching identifiers and dates only.
+
 ## Addendum (added 2026-09-09 after the user supplied a licensed reprint; updated 2026-09-21)
 
 - **One Gartner document was subsequently read in full:** *Emerging Tech Impact Radar: Preemptive Cybersecurity* (ID G00830315, 7 Oct 2025), supplied by the user as a licensed-reprint PDF (source ID **G-IR** in the site's source table). The SimSpace URL listed in Section 5 ("Unreachable; best lead for full text") was still unreachable from this environment (HTTP 403); the content came from the user's PDF, so URL-to-PDF equivalence remains to be verified.
@@ -75,7 +79,7 @@ Verbatim statements:
 - "Preemptive cybersecurity is trending as organizations face an exponential rise in threats targeting networks, data, and connected systems." **[multi-source verbatim]**
 - "Gartner forecasts that by 2030, preemptive solutions will account for half of all security spending, as CIOs shift from reactive defense to proactive protection." **[multi-source verbatim]**
 - Gene Alvarez, Distinguished VP Analyst (general framing quote): "Technology leaders face a pivotal year in 2026, where disruption, innovation, and risk are expanding at unprecedented speed." **[single-snippet verbatim]**
-- Grouping: the 10 trends are organised into three themes; preemptive cybersecurity sits in the trust/governance/security theme, named **"The Vanguard"** in most indexes. One third-party summary calls that theme "The Sentinel". **[naming conflict — not resolved]**
+- Grouping: the 10 trends are organised into three themes; preemptive cybersecurity sits in the trust/governance/security theme, named **"The Vanguard"** in most indexes. One third-party summary calls that theme "The Sentinel". [Gartner’s conference recap](https://www.gartner.com/en/conferences/na/symposium-us/conference-resources/it-symposium-2025-key-highlights) confirms The Vanguard (2026-12-21).
 - Article summary line: "Preemptive Cybersecurity shifts defense from reactive to proactive, using AI to block threats before they strike." **[single-snippet verbatim]**
 
 ### 1.4 Gartner webinar (free)
@@ -125,7 +129,7 @@ Older AMTD-specific Gartner research (foundation of the AMTD pillar): "Emerging 
 - **Automated Moving Target Defense** — https://www.gartner.com/reviews/market/automated-moving-target-defense : "Automated Moving Target Defense (AMTD) is a set of technologies and methods to make unpredictable automated changes to an IT environment, making it significantly harder for attackers to identify and exploit vulnerabilities. AMTD integrates proactive defense mechanisms that continuously alter the IT landscape, automation to seamlessly orchestrate these changes, and deception technologies to mislead attackers, utilizing intelligent change decisions based on threat intelligence and automated responses." It "shifts from traditional detection and response to preemptive defense and unpredictable change." **[single-snippet verbatim]**
 - **Adversarial Exposure Validation** — https://www.gartner.com/reviews/market/adversarial-exposure-validation : "technologies that deliver consistent, continuous and automated evidence of the feasibility of an attack. These technologies confirm how potential attack techniques would successfully exploit an organization and circumvent prevention and detection security controls by performing attack scenarios and modeling or measuring the outcome to prove the existence and exploitability of exposures." AEV "replaces breach and attack simulation (BAS) and automated penetration testing and red teaming technology from the 2023 Gartner Hype Cycle." **[multi-source verbatim]**
 - **Exposure Assessment Platforms** — https://www.gartner.com/reviews/market/exposure-assessment-platforms : EAPs "help enterprises manage Continuous Threat Exposure Management (CTEM) programs by scoping the attack surface, prioritizing exposures, and enabling remediation." **[single-snippet]**. Magic Quadrant for Exposure Assessment Platforms (first edition 2025): https://www.gartner.com/en/documents/7159430 .
-- **Market Guide for Adversarial Exposure Validation** (24 Mar 2026) — https://www.gartner.com/en/documents/6255151 : "By 2029, 30% of organizations will link AEV results to automated remediation or orchestration workflows, enabling faster treatment of validated exposures." **[via Cymulate/Picus/Horizon3 reprints]**
+- **Market Guide for Adversarial Exposure Validation** (24 Mar 2026) — https://www.gartner.com/en/documents/7630529 : "By 2029, 30% of organizations will link AEV results to automated remediation or orchestration workflows, enabling faster treatment of validated exposures." **[via Cymulate/Picus/Horizon3 reprints]**
 
 ### 1.7 Security & Risk Management Summit coverage (Gartner newsroom)
 
@@ -204,7 +208,7 @@ Interpretive pattern worth flagging for the translation: vendors consistently (a
 3. **"3 D's" (Deny / Disrupt / Deceive):** verbatim text located under the gartner.com article domain, but not seen in the press release or the 2026 trends release. Order varies in third-party retellings (Deceive-Disrupt-Deny, Deny-Deceive-Disrupt).
 4. **ACIS "75% or more of large enterprises by 2030 (from <5% in 2025)":** Gartner-attributed sentence; originating document not identified (possibly the 2025 SecOps Hype Cycle, the Tech Innovators note, or the 2025 Impact Radar).
 5. **"5% → 35% adoption by 2028":** appears only on Silent Push's reprint landing page and Splunk's blog; not confirmed on a Gartner page.
-6. **Theme name for the 2026 trend group:** "The Vanguard" (most sources) vs. "The Sentinel" (one source).
+6. The Vanguard was confirmed in the conference recap on 2026-12-21.
 7. **"Innovation Insight: Preemptive Cybersecurity":** no Gartner document with that title was found; the series is titled "Emerging Tech: …". Treat "Innovation Insight" as a misnomer.
 8. **Hype Cycle placement:** no captured text places a profile literally named "preemptive cybersecurity" on a Hype Cycle curve; AMTD, PTI, AEV, ASCA, cyber deception and CTEM-related profiles appear on the SecOps / Workspace Security Hype Cycles (2024–2026) per vendor reprints. Exact maturity phases not verified.
 9. **Analysts for the 2025 Impact Radar** (doc 7034298): only "Emerging Tech and Trends Security Research Team" captured.
@@ -235,7 +239,7 @@ Interpretive pattern worth flagging for the translation: vendors consistently (a
 | Emerging Tech: Provider Strategy Trends in Preemptive Cyber Defense | https://www.gartner.com/en/documents/5916175 | 2024-11 | Paywalled | 2026-09-09 | Title only |
 | Emerging Tech Impact Radar: Preemptive Cybersecurity (2024) | https://www.gartner.com/en/documents/5950639 | 2024-11-25 | Paywalled | 2026-09-09 | Analysts: Castillo, Pingree, Manion, Contu |
 | Quick Answer: How Does Exposure Management Support Preemptive Cybersecurity? | https://www.gartner.com/en/documents/5951239 | 2024/25 | Paywalled | 2026-09-09 | Key proactive→preemptive sentence |
-| Emerging Tech: Tech Innovators in Preemptive Cybersecurity | https://www.gartner.com/en/documents/6064563 | 2025-01 | Paywalled | 2026-09-09 | "autonomous cyber-immune systems" |
+| Emerging Tech: Tech Innovators in Preemptive Cybersecurity | https://www.gartner.com/en/documents/6064563 | 2025-01-08 | Paywalled | 2026-12-21 | "autonomous cyber-immune systems" |
 | Emerging Tech: Future-Proof MDR With Automated Exposure Management and Zero Trust | https://www.gartner.com/en/documents/6497771 | 2025-05-21 | Paywalled | 2026-09-09 | Summary only |
 | Emerging Tech: The Rise of AI-Based Predictive Threat Intelligence | https://www.gartner.com/en/documents/6579502 | 2025-06-11 | Paywalled | 2026-09-09 | Summary only |
 | Emerging Tech: Preemptive Cybersecurity Is Now Critical for Effective Detection and Response | https://www.gartner.com/en/documents/6605402 | 2025 | Paywalled | 2026-09-09 | Summary only |
@@ -252,10 +256,10 @@ Interpretive pattern worth flagging for the translation: vendors consistently (a
 | Emerging Tech Impact Radar: Preemptive Cybersecurity (2025) | https://www.gartner.com/en/documents/7034298 | 2025-10-07 | Paywalled | 2026-09-09 | Profiles via Cognyte/Morphisec/Silent Push reprints; PDF at simspace.com unreachable |
 | Emerging Tech: AI Vendor Race — AI Espionage Campaign Emphasizes Need for Preemptive Cybersecurity | https://www.gartner.com/en/documents/7240730 | 2025 | Paywalled | 2026-09-09 | Title only |
 | Emerging Tech: Top Solution Capabilities in Preemptive Cybersecurity | https://www.gartner.com/en/documents/7666961 | 2026-04-01 | Paywalled | 2026-09-09 | Quotes via watchTowr/BforeAI |
-| Emerging Tech: Top Funded Startups for Preemptive Exposure Management | (doc id not captured) | 2026-04 | Paywalled | 2026-09-09 | Quotes via Titania/Oleria/Eclypsium/watchTowr |
+| Emerging Tech: Top Funded Startups for Preemptive Exposure Management | [7683761](https://www.gartner.com/en/documents/7683761) | 2026-04-03 | Paywalled | 2026-12-21 (indexed metadata only) | Quotes via Titania/Oleria/Eclypsium/watchTowr |
 | Preemptive Cybersecurity: Creating the Next Wave of Cybersecurity Growth Opportunities | https://www.gartner.com/en/documents/7966273 | 2026 | Paywalled | 2026-09-09 | Five pillars |
 | Hype Cycle for Security Operations, 2026 | https://www.gartner.com/en/documents/7962373 | 2026-06-05 | Paywalled | 2026-09-09 | Summary only |
-| Market Guide for Adversarial Exposure Validation | https://www.gartner.com/en/documents/6255151 | 2026-03-24 | Paywalled | 2026-09-09 | "30% by 2029" via reprints |
+| Market Guide for Adversarial Exposure Validation | https://www.gartner.com/en/documents/7630529 | 2026-03-24 | Paywalled | 2026-09-09 | "30% by 2029" via reprints |
 | Magic Quadrant for Exposure Assessment Platforms | https://www.gartner.com/en/documents/7159430 | 2025 | Paywalled | 2026-09-09 | Title only |
 | Emerging Tech: Security — Emergence Cycle for Automated Moving Target Defense | https://www.gartner.com/en/documents/4319299 | 2023 | Paywalled | 2026-09-09 | AMTD foundation |
 | Implement a Continuous Threat Exposure Management (CTEM) Program | https://www.gartner.com/en/documents/4016760 | 2022-07-21 | Paywalled | 2026-09-09 | "3x less likely" via vendors |

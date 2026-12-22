@@ -1,6 +1,7 @@
 """依獨立標記核對網站與本機計算，分開檢查開發集及保留集。"""
 import csv
 import json
+from itertools import product
 from pathlib import Path
 import subprocess
 import sys
@@ -91,6 +92,27 @@ class ScoreAudit(unittest.TestCase):
                         probability = min(10, max(0, sum(item["likelihood"].values())))
                         impact = min(10, max(0, sum(item["impact"].values())))
                         self.assertEqual(aw.round1(probability * impact), r["score"])
+
+    def test_boundary_grid(self):
+        # 固定的手算標記由 compare() 另驗。這裡只核對兩套實作是否一致。
+        rows = []
+        for i, (critical, exposed, kev, epss) in enumerate(product(
+                (1, 3, 5), (False, True), (None, False, True),
+                (None, 0, 0.01, 0.49, 0.5, 0.51, 0.99, 1))):
+            rows.append(dict(id=f"GRID{i:03d}", criticality=critical, classification="Internal",
+                             exposed=exposed, public=False, kev=kev, epss=epss, cvss=7.5))
+        data = sample(rows)
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                site = json.loads(subprocess.check_output(
+                    ["node", "--input-type=module", "-e", PROGRAM, mode], cwd=ROOT,
+                    input=json.dumps(data).encode(), timeout=30))
+                local = aw.score_findings(data, risk_appetite=mode)
+                self.assertEqual(len(local), 144)
+                self.assertEqual(site["scores"], [[f["finding_id"], f["score"], f["priority"]] for f in local])
+                detail = aw._review_basis(data, risk_appetite=mode)[0]
+                for key in ("score_audit", "calibration", "rank_review"):
+                    self.assertEqual(site[key], detail[key])
 
     def test_development(self):
         rows = [r for r in labels() if not r["id"].startswith("H")]

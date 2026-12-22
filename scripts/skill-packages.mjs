@@ -47,16 +47,16 @@ export function extractCorePrompt(md) {
 // embeds＝含核心提示詞嵌入區塊的手寫檔（file 相對於 skills/<平臺>/）與區塊所在的標題：標題行以 heading 開頭（前綴比對），全檔只能有一行。
 const SCRIPT_NEEDS = [CORE_PROMPT, `${SHARED_DIR}output-schema.json`]; // 六支 api-workflow.py 共同讀取
 // 改用分析工作流程核心的平臺另外需要核心本身，以及核心用來推導守門規則的 input-schema.json
-const WORKFLOW_NEEDS = [...SCRIPT_NEEDS, `${SHARED_DIR}input-schema.json`, `${SHARED_DIR}analysis_workflow.py`,
+const WORKFLOW_NEEDS = [...SCRIPT_NEEDS, `${SHARED_DIR}input-schema.json`, `${SHARED_DIR}analysis_workflow.py`, `${SHARED_DIR}scope_gate.py`,
   `${SHARED_DIR}data-policy.json`, `${SHARED_DIR}data_protection.py`, `${SHARED_DIR}usage_ledger.py`, SCORING_RULES_DATA];
 const REFERENCES = ['acceptance.md', 'input-schema.json', 'output-schema.json', 'scoring-rules.md', 'task-spec.md'];
 const SYSTEM_PROMPT_EMBED = { file: 'system-prompt.md', heading: '## 可直接複製的提示詞' };
 const SKILL_MD_EMBED = { file: 'preemptive-exposure-analysis/SKILL.md', heading: '## 核心指令' }; // SKILL.md 內逐字的核心指令
 // 附 validate_inputs.py 的技能資料夾（Claude、Gemini；見 ADR 0003、0006）：SKILL.md 是手寫的改寫版、不引用 task-spec；
-// scripts/ 放 validate_inputs.py 與它載入的核心，兩支都是 skills/shared/ 母本的複本，資料夾被單獨複製或上傳時仍可執行
+// scripts/ 放 validate_inputs.py 與它載入的核心，均為 skills/shared/ 母本的複本，資料夾被單獨複製或上傳時仍可執行
 // 技能資料夾的核心複本在 scripts/，讀 references/ 的規則資料（跟 input-schema.json 同一個位置）
 const SKILL_FOLDER_REFERENCES = [...REFERENCES.filter(n => n !== 'task-spec.md'), 'scoring-rules.json'];
-const SKILL_FOLDER_SCRIPTS = ['analysis_workflow.py', 'validate_inputs.py'];
+const SKILL_FOLDER_SCRIPTS = ['analysis_workflow.py', 'scope_gate.py', 'validate_inputs.py'];
 const PACKAGES = {
   chatgpt:  { needs: WORKFLOW_NEEDS, examples: true, copies: REFERENCES, embeds: [], scripts: [] },
   claude:   { needs: WORKFLOW_NEEDS, examples: true,

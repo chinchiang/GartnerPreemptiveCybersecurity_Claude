@@ -201,7 +201,7 @@
       <div class="card"><ol>
         <li>${TAG.fact} Gartner 將 preemptive cybersecurity 描述為在攻擊發生<strong>之前</strong>就預測、阻斷或轉移攻擊者的能力組合，並以 2030 年的市場預測凸顯其重要性。細節與原文引用見 <a href="#/methodology">方法論導覽</a>。</li>
         <li>${TAG.infer} 本專案將其轉化為「授權範圍 → 資料匯集 → 曝險優先序 → 攻擊路徑假設 → 改善與驗證計畫 → 人工審查 → 追蹤」的可執行流程，並明確標示語言模型的能力邊界。</li>
-        <li>${TAG.rec} 六個平臺各有不同的自訂機制：Claude 有原生 Agent Skills（SKILL.md），Gemini 在 Antigravity 與 Gemini CLI 也支援；ChatGPT 以 Projects／Codex skills 承載（Custom GPT 預定 2026-12-11 退場）；Grok、GLM、DeepSeek 主要以系統提示詞與 API 工作流程實作。細節見 <a href="#/platforms">平臺比較</a>。</li>
+        <li>${TAG.rec} 六個平臺各有不同的自訂機制：Claude 有原生 Agent Skills（SKILL.md），Gemini 在 Antigravity 與 Gemini CLI 也支援；ChatGPT 以 Projects／Codex skills 承載（Custom GPT 僅供延期工作區）；Grok、GLM、DeepSeek 主要以系統提示詞與 API 工作流程實作。細節見 <a href="#/platforms">平臺比較</a>。</li>
       </ol></div>
       <p class="small">內容指紋：<code>${esc(D.manifest.contentHash || '未知')}</code>（由 <code>scripts/build-data.mjs</code> 依 <code>docs/</code>、<code>skills/</code>、<code>examples/</code> 的內容計算，同一份來源永遠得到同一個值；最後更新時間是內容最後一次合併進 <code>main</code> 的時間，部署時寫入，顯示在右上角（窄螢幕在頁尾））。所有內容以儲存庫為單一來源。</p>`;
   }
@@ -250,10 +250,10 @@
           <dt>依據</dt><dd>${inline(cur.basisNote)} ${srcLinks(cur.sources)}</dd>
         </dl></div>` : ''}
       ${subheading('LOOP', '整體流程圖')}
-      <div class="card"><pre>${esc(stages.map(s => `[${s.n}] ${s.name}`).join('  →  '))}
-       ↑                                                                        │
-       └──────────────── 追蹤指標回饋、範圍再確認（每週／每次重大變更）──────────┘</pre>
-      <p class="small">流程刻意設計為迴圈：追蹤結果回饋到範圍與資料匯集。這與 Gartner CTEM「持續（continuous）」的精神一致，但迴圈設計本身為本專案推論。</p></div>`;
+      <div class="card"><pre>${esc(stages.map(s => `S${s.n}  ${s.name}`).join('\n ↓\n'))}
+ ↓
+人工複核 → 決定是否重啟 S1／S2</pre>
+      <p class="small">每次分析只執行一輪。組織可在每週或重大變更後，依 S8 指標重新確認授權範圍與資料。回饋迴圈是本專案依 CTEM 持續管理概念提出的做法，網站不會自動排程、掃描或變更系統。</p></div>`;
     $$('[data-stage]', el).forEach(b => b.addEventListener('click', () => { location.hash = `#/process?stage=${b.dataset.stage}`; }));
   }
 

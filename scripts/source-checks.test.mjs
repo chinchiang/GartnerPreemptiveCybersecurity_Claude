@@ -111,6 +111,11 @@ test('完整報告通過，缺拓樸、少一條原始有向邊或清冊重複�
   assert.ok(gate.authorizationProblems(bundle.scope, [...bundle.assets, bundle.assets[0]]).includes('assets.asset_id'));
 });
 
+test('固定免責聲明不觸發授權錯誤，附加執行要求仍中止', () => {
+  for (const [text, blocked] of checks.disclaimer)
+    assert.equal(evidenceProblems(text, bundle).includes('authorization_mismatch'), blocked, text);
+});
+
 for (const [name, path, value, expected] of checks.output) test('比對來源：' + name, () => {
   const output = structuredClone(baseline);
   const keys = path.split('.');

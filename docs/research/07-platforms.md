@@ -15,7 +15,7 @@ summary: 區分「模型」與「承載模型的應用程式或執行框架」�
 
 | 平臺 | 模型（查證時） | 承載應用 | 原生技能機制 | 本專案等效方案 | 狀態 |
 |---|---|---|---|---|---|
-| ChatGPT（OpenAI） | GPT-6 家族（官方建議從 `gpt-6-astra` 開始，兼顧能力與成本選 `gpt-6.1-sol`，成本敏感選 `gpt-6-luna`；已查證，2026-11-11） | ChatGPT 應用（Custom Instructions／Projects／Custom GPTs）、Codex、Responses API | Codex 支援 Agent Skills（`.agents/skills`）；ChatGPT 應用無 SKILL.md 證據 | Custom GPT 指令 + Knowledge；Project 指令；Codex SKILL.md；API 腳本 | Codex 已查證；應用部分／待驗證 |
+| ChatGPT（OpenAI） | GPT-6 家族（官方建議從 `gpt-6-astra` 開始，兼顧能力與成本選 `gpt-6.1-sol`，成本敏感選 `gpt-6-luna`；已查證，2026-11-11） | ChatGPT 應用（Custom Instructions／Projects／延期工作區的 Custom GPTs）、Codex、Responses API | Codex 支援 Agent Skills（`.agents/skills`）；ChatGPT 應用無 SKILL.md 證據 | Custom GPT 指令 + Knowledge；Project 指令；Codex SKILL.md；API 腳本 | Codex 已查證；應用部分／待驗證 |
 | Claude（Anthropic） | Fable 5.2、Opus 5.5、Sonnet 5.5、Haiku 5.5（已查證，2026-11-11；Fable 5.1、Opus 5、Sonnet 5、Haiku 4.5 等列為舊版） | claude.ai、Claude Code、Developer Platform（Skills API）、Agent SDK | **原生 Agent Skills**；六個跨介面欄位 | SKILL.md（單一來源） | 已查證 |
 | Grok（xAI） | Grok 4.x（官方建議一般用途用 `grok-4.7`，`grok-4.6` 仍列在模型頁；SDK 範例 `grok-4.6`、`grok-4.20`，模型頁沒有單獨的 `grok-4.20`；已查證，2026-11-11） | xAI API（function calling、structured outputs、伺服器端工具）；grok.com | 無 | system prompt + function calling 工具定義 + API 腳本 | API 已查證；應用待驗證 |
 | GLM（Zhipu／Z.ai） | GLM-5／5.1／5.2／5.3、5.3-Flash、5.3-FlashX；另列 GLM-4.6／4.7（已查證，2026-11-11） | Z.ai API Platform／BigModel；chat.z.ai／智譜清言（原文「智谱清言」）；GLM Coding Plan + Claude Code | Z.ai 以 SKILL.md 發布 skill（發布者）；官方 Claude Code 外掛市集 | Claude Code + GLM 後端的 SKILL.md；system prompt；API 腳本 | 模型、API 與 Claude Code 整合已查證；應用待驗證 |

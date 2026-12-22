@@ -21,7 +21,7 @@ import analysis_workflow as aw  # noqa: E402
 
 FIXTURE = json.loads((ROOT / "tests/fixtures/verdict-cases.json").read_text(encoding="utf-8"))
 SCHEMA = json.loads((ROOT / "skills/shared/output-schema.json").read_text(encoding="utf-8"))
-BASE = json.loads((ROOT / "examples/acceptance-fixture.json").read_text(encoding="utf-8"))
+BASE = json.loads((ROOT / "tests/fixtures/verdict-base.json").read_text(encoding="utf-8"))
 
 
 def apply_changes(changes):

@@ -15,23 +15,41 @@ test('核對 Gartner 來源、證據分級與長引文（離線）', () => {
     .filter(f => f.endsWith('.md')).sort().map(f => read('docs/research/' + f));
   const refs = context.window.SOURCES.filter(s => s.type === 'gartner');
   const counts = {};
-  assert.equal(new Set(refs.map(s => s.id)).size, 27);
+  assert.equal(new Set(refs.map(s => s.id)).size, 28);
   for (const ref of refs) {
     assert.ok(chapters.some(c => c.includes('[' + ref.id + ']')), ref.id);
     counts[ref.verification] = (counts[ref.verification] || 0) + 1;
   }
-  assert.deepEqual(counts, { 'snippet-multi': 10, 'snippet-single': 7, summary: 8, full: 1, paraphrase: 1 });
+  assert.deepEqual(counts, { 'snippet-multi': 10, 'snippet-single': 7, summary: 9, full: 1, paraphrase: 1 });
   const evidence = read('docs/evidence/gartner-preemptive-cybersecurity-evidence.md').toLowerCase();
+  // 人工核對 G00830315 的印刷頁碼。一般 CI 不讀取授權 PDF。
+  const radar = new Map([
+    ['accelerate one or more aspects of the continuous threat exposure management (CTEM) process', 12],
+    ['AI and machine learning (ML) technologies must be used to anticipate attack paths', 1]
+  ]);
+  const found = new Set();
   const pending = [];
   for (const chapter of chapters.slice(1, 3)) {
-    for (const [, quote] of chapter.matchAll(/"([A-Za-z][^"\n]{54,})"/g)) {
-      if (quote.split('...').some(part => !evidence.includes(part.trim().toLowerCase()))) pending.push(quote);
+    for (const line of chapter.split('\n')) {
+      for (const [, raw] of line.matchAll(/"([A-Za-z][^"\n]{54,})"/g)) {
+        const quote = raw.replaceAll('**', '');
+        if (radar.has(quote)) {
+          assert.ok(line.includes('[G-IR]（第 ' + radar.get(quote) + ' 頁）'), quote);
+          found.add(quote);
+        } else if (quote.split('...').some(part => !evidence.includes(part.trim().toLowerCase()))) {
+          pending.push(quote);
+        }
+      }
     }
   }
-  assert.deepEqual(pending, [
-    'accelerate one or more aspects of the continuous threat exposure management (CTEM) process',
-    'AI and machine learning (ML) technologies must be used to **anticipate attack paths**'
-  ]);
+  assert.deepEqual(found, new Set(radar.keys()));
+  assert.deepEqual(pending, []);
+  assert.ok(chapters[0].includes('正文 35 頁，另附 1A'));
+  assert.doesNotMatch(chapters[0], /兩段長引文仍須回查/);
+  for (const [percent, page] of [[40,8],[80,11],[45,13],[25,31]]) {
+    assert.ok(chapters[1].split('\n').some(line => line.includes(percent + '%') &&
+      line.includes('[G-IR]（第 ' + page + ' 頁）')), percent + '%');
+  }
 });
 
 const scenarios = [
@@ -123,4 +141,32 @@ test('每個門檻的高優先項都有可驗收的改善，無修補與 OT 分�
     assert.match(ot.plan.residual, /複查期限/);
   }
   assert.match(analyze({}).recs.find(r => r.finding_id === 'F012').verify, /匿名列出權限已移除/);
+});
+
+test('G32 只確認 Gartner 索引的書目，不提升為全文證據', () => {
+  const ref = context.window.SOURCES.find(s => s.id === 'G32');
+  assert.equal(ref.url, 'https://www.gartner.com/en/documents/7683761');
+  assert.equal(ref.date, '2026-04-03');
+  assert.equal(ref.verification, 'snippet-single');
+  assert.equal(context.window.TODO_ITEMS.find(t => t.item.startsWith('G32')).status, 'done');
+});
+
+test('ChatGPT 教學與下載包區分延期工作區、專案和全域偏好', () => {
+  for (const path of ['docs/guides/chatgpt.md', 'skills/chatgpt/README.md']) {
+    const body = read(path);
+    for (const fact of ['2027-02-28','1,500','5,000','5 檔','25 檔','40 檔','10 檔']) {
+      assert.ok(body.includes(fact), path + ' ' + fact);
+    }
+  }
+  assert.match(read('skills/chatgpt/custom-gpt-instructions.md'), /2027-02-28/);
+  assert.equal(context.window.SOURCES.find(s => s.id === 'P-O5').verification, 'full');
+});
+
+test('市場指南版次與產品涵蓋率預測各自對應正確書目', () => {
+  for (const [id, doc, date] of [['G28c','7630529','2026-03-24'], ['G33','6064563','2025-01-08']]) {
+    const ref = context.window.SOURCES.find(s => s.id === id);
+    assert.equal(ref.url, 'https://www.gartner.com/en/documents/' + doc);
+    assert.equal(ref.date, date);
+  }
+  assert.match(read('docs/research/01-definition.md'), /75%[^\n]*\[G33\]/);
 });

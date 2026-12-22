@@ -41,7 +41,14 @@ jobs:
             echo '- [ ] Gartner 是否有新文件（尤其 Impact Radar 與 Hype Cycle 更新）'
             echo '- [ ] 六個平臺的模型 ID 與功能是否變動（`data/platforms.js`、各平臺教學第 1 節）'
             echo '- [ ] 本季 `link-check.yml` 的執行結果是否已判讀並更新 `link-check.md`'
-            echo '- [ ] 是否要重跑 `model-acceptance.yml`（模型換版後值得重驗）'
+            echo '### 真實模型品質回歸'
+            echo ''
+            echo '每平臺記錄模型、提交版本、工作網址、人工判讀日期、分數與否決項。缺少核准或證據時註明待驗收。'
+            for platform in chatgpt claude deepseek gemini glm grok; do
+              echo "- [ ] $platform 依驗收範本核對基準、缺情資與提示注入三種情境，記錄與上季差異"
+            done
+            echo '- [ ] 六平臺同版資料齊備時執行 `node scripts/model-quality.mjs compare <目錄> <完整提交碼>`，逐項複核差異'
+            echo '- [ ] 依產業與觀察期間核對事件涵蓋、排序指標與人工驗收結果，只記錄可公開的彙總'
           } > body.md
           gh issue create \
             --title "季度查證：$quarter" \

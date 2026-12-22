@@ -47,7 +47,7 @@ skills/gemini/
 ├── preemptive-exposure-analysis/      Agent Skill（Antigravity、Gemini CLI）
 │   ├── SKILL.md                       主指令（手寫；第 0 節的規則說明行由建置寫入）
 │   ├── references/                    建置產生的複本：scoring-rules.md、acceptance.md、input-schema.json、output-schema.json
-│   └── scripts/                       建置產生的複本：validate_inputs.py、analysis_workflow.py（見 docs/adr/0006）
+│   └── scripts/                       建置產生的複本：validate_inputs.py、scope_gate.py、analysis_workflow.py（見 docs/adr/0006）
 ├── api-workflow.py                    google-genai 的 Interactions API（預設）與 --compat（含 --dry-run）
 └── requirements.txt                   google-genai、openai
 ```

@@ -17,8 +17,8 @@ summary: 把可驗證的概念轉為可執行流程。本章為本專案推論�
 |---|---|---|---|---|---|
 | S1 | 範圍確認 Scoping | 確認授權範圍、排除項、主動測試授權狀態 | I1 scope | 範圍摘要 | 授權人簽核 |
 | S2 | 資料匯集 Discovery | 解析所有輸入，產生資料品質報告與範圍外排除清單 | I2–I10 | 資料品質報告 | 降級結果是否可用，或補資料後重跑 |
-| S3 | 曝險評分 Prioritization | 可能性 × 影響 → P1–P4 | I2–I9 | O1 曝險優先序 | 業務擁有者確認 P1 |
-| S4 | 攻擊路徑假設 Hypothesis | 從入口到 crown jewel 的路徑與可行性 | I10（＋ I6 身分邊、I8 阻斷控制）＋ S3 結果 | O2 攻擊路徑假設 | 架構師審查拓樸 |
+| S3 | 曝險評分 Prioritization | 可能性 × 影響 → P1–P4 | I2–I10 | O1 曝險優先序 | 業務擁有者確認 P1 |
+| S4 | 攻擊路徑假設 Hypothesis | 從入口到 crown jewel 的路徑與可行性 | I10（＋ I6 身分邊、I8 控制涵蓋）＋ S3 結果 | O2 攻擊路徑假設 | 架構師審查拓樸 |
 | S5 | 改善建議 Remediation | 對 P1/P2 對映行動、負責人、工作量、驗證方式、核准層級；補償控制缺口 | S3、S4 結果 ＋ I3（修補可用性）、I7、I8 | O3 改善建議 | CISO 核准方案；變更委員會核准正式環境變更（OT 須 OT 工程同意） |
 | S6 | 驗證計畫 Validation plan | 對前 N 條路徑提出驗證方法與授權需求（**只提案**） | S4 結果 ＋ I1、I10 | O4 安全驗證計畫 | CISO 書面授權 |
 | S7 | 管理摘要 Mobilization | 面向受眾的摘要與決策請求 | S1–S6 結果 ＋ I1（受眾、遮罩） | O5 管理摘要 | 管理層決策 |
@@ -49,7 +49,7 @@ summary: 把可驗證的概念轉為可執行流程。本章為本專案推論�
 ### S3 曝險評分（Prioritization）
 
 - **目的**：把「嚴重度」轉為「在這個組織裡被利用的可能性 × 業務影響」。
-- **輸入**：I2（重要性、資料等級、對外曝露）、I3（CVSS）、I5（公開利用、EPSS、KEV：放在 vulnerabilities 的欄位裡）、I4（EASM 議題）、I6（身分弱點）、I7（設定偏差）、I8（既有控制與缺口）、I9（情資命中）。
+- **輸入**：I2（重要性、資料等級、對外曝露）、I3（CVSS）、I5（公開利用、EPSS、KEV：放在 vulnerabilities 的欄位裡）、I4（EASM 議題）、I6（身分弱點）、I7（設定偏差）、I8（既有控制與缺口）、I9（情資命中）、I10（關鍵資產與入口可達性）。
 - **處理**：示範規則見 skills/shared/task-spec.md 附錄 A：可能性 = 對外曝露 + EASM 議題 + 公開利用 + EPSS/KEV + 身分弱點 + 設定偏差 + 控制缺口 − 既有控制 + 情資命中；影響 = 業務重要性 + 資料等級 + crown jewel + 可達 crown jewel 之入口（blast radius）；每項列 `factors[]`；依風險胃納分 P1–P4；資料齊備程度依缺漏類別數與清冊完整度下修。
 - **輸出**：O1。
 - **限制**：示範規則是線性加權，不是機率模型；EPSS 本身不含企業脈絡。組織應以自己的風險模型取代。
@@ -92,7 +92,7 @@ summary: 把可驗證的概念轉為可執行流程。本章為本專案推論�
 - **輸入**：S1–S6 的結果；I1 的 `reporting.audience` 與 `mask_identifiers`。
 - **處理**：≤ 300 字；含現況、最急迫、決策請求、限制；預設遮罩識別資訊。
 - **輸出**：O5。
-- **限制**：摘要是模型撰寫，需人工校對。
+- **限制**：直接對話由模型起草。網站示範與 API 腳本根據本機核對的清單產生管理摘要。兩種結果均須人工校對。
 - **人工決策點**：管理層決策。
 - **依據**：CTEM mobilization「communication standards」[G8]；Gartner 新聞稿轉述（非逐字，待原頁核對）建議 CISO 以「protection levels」與「buying down exposure levels」的語言向管理層溝通 [G-SRM25]。
 
@@ -163,7 +163,7 @@ summary: 把可驗證的概念轉為可執行流程。本章為本專案推論�
 
 ### 成果型指標（本專案推論）
 
-O6 的指標都是當期數值，只反映數量與輸入資料的品質。Gartner 建議以「reducing time-to-remediate critical exposures or decreasing the attack surface for high-value assets」對齊業務成果 [G-IR]；這類成果型指標需要跨期資料，單次分析算不出來，由導入的組織用上表的制度計算：
+O6 的指標都是當期數值，只反映數量與輸入資料的品質。Gartner 建議以「reducing time-to-remediate critical exposures or decreasing the attack surface for high-value assets」對齊業務成果 [G-IR]（第 14 頁）；這類成果型指標需要跨期資料，單次分析算不出來，由導入的組織用上表的制度計算：
 
 | 指標 | 定義 | 依賴的資料（上表） |
 |---|---|---|

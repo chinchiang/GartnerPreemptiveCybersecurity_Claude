@@ -55,9 +55,10 @@ def load_policy(provider, args):
             or not _positive(cap) or cap > p["output_limit"]):
         raise ValueError("費率或輸出上限不合格")
     hold = rate["input"] * p["input_limit"] + rate["output"] * cap
-    if not _positive(2 * hold):
+    stages = ("json",) if getattr(args, "local_report", False) else ("report", "json")
+    if not _positive(len(stages) * hold):
         raise ValueError("預算超出範圍")
-    return dict(policy=p, rate=rate, hold=hold, cap=cap)
+    return dict(policy=p, rate=rate, hold=hold, cap=cap, stages=stages, total_hold=len(stages) * hold)
 
 
 def _ledger_path():
@@ -287,7 +288,7 @@ def _reserve(db, plan, request_hash, now):
                                   (" AND org=?", "org_minute", (p["organization"],))]:
         if total("SELECT count(*) FROM jobs WHERE at>?" + clause, now - 60000, *values) >= p[limit]:
             raise ValueError("請求超限")
-    hold = 2 * plan["hold"]
+    hold = plan["total_hold"]
     warning = False
     for start, limit in [(day, "day_budget"), (month, "month_budget")]:
         cost = total("SELECT sum(cost) FROM jobs WHERE at>=?", start) + hold
@@ -309,10 +310,10 @@ def reserve(args, plan, request_hash):
         args.stage_costs = {}
         args.stage_usage = {}
         try:
-            audit("reserve_warning" if warning else "reserve", 2 * plan["hold"])
+            audit("reserve_warning" if warning else "reserve", plan["total_hold"])
             yield warning
         finally:
-            amount = sum(args.stage_costs.get(stage, plan["hold"]) for stage in ("report", "json"))
+            amount = sum(args.stage_costs.get(stage, plan["hold"]) for stage in plan["stages"])
             db.execute("UPDATE jobs SET cost=?, lease=0, usage=? WHERE id=?",
                        (amount, json.dumps(args.stage_usage), key))
             audit("settle", amount)

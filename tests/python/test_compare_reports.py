@@ -406,6 +406,26 @@ class PeriodComparison(unittest.TestCase):
             with self.assertRaises(ValueError):
                 periods.device_review(reports, hashes, {})
 
+    def test_ranking_metrics(self):
+        rows = {k: ("a", "v", "P1", score) for k, score in zip("abcd", [90, 80, 80, 10])}
+        hashes = ("a"*64, "b"*64)
+        labels = dict(previous_sha256=hashes[0], current_sha256=hashes[1], k=2,
+                      events=dict(a=True, b=False, c=True, d=True))
+        # 第二、三名同分，取前兩名的期望命中數為 1.5。
+        result = periods.ranking_metrics(rows, hashes, labels)
+        self.assertAlmostEqual(result["precision_at_k"], 0.75)
+        self.assertAlmostEqual(result["recall_at_k"], 0.5)
+        self.assertAlmostEqual(result["ndcg_at_k"], 0.8065735964)
+        self.assertEqual(result, periods.ranking_metrics(dict(reversed(rows.items())), hashes, labels))
+        for invalid in [dict(k=True), dict(k=5), dict(k=0), dict(previous_sha256="x"),
+                        dict(current_sha256="x"), dict(events={}), dict(events=dict(labels["events"], a=1))]:
+            with self.assertRaises(ValueError):
+                periods.ranking_metrics(rows, hashes, {**labels, **invalid})
+        zero = periods.ranking_metrics(rows, hashes, dict(labels, events=dict.fromkeys(rows, False)))
+        self.assertIsNone(zero["recall_at_k"])
+        self.assertIsNone(zero["ndcg_at_k"])
+        self.assertEqual(zero["precision_at_k"], 0)
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"
@@ -426,6 +446,13 @@ class PeriodComparison(unittest.TestCase):
                                                 current_sha256=periods.read_document(path)[1], reviews=[])))
             audit = subprocess.run([*cmd, "--reviews", str(reviews)], check=True, capture_output=True, encoding="utf-8")
             self.assertEqual(json.loads(audit.stdout)["驗收追蹤"]["未回報"], 8)
+            events = dict.fromkeys(periods.snapshot(self.old)[3], True)
+            labels = Path(tmp) / "labels.json"
+            labels.write_text(json.dumps(dict(previous_sha256=periods.read_document(Path(cmd[-2]))[1],
+                                              current_sha256=periods.read_document(path)[1], k=5, events=events)))
+            scored = subprocess.run([*cmd, "--outcomes", str(labels)], check=True, capture_output=True, encoding="utf-8")
+            self.assertEqual(json.loads(scored.stdout)["排序驗證"]["ndcg_at_k"], 1)
+            self.assertNotIn("F001", scored.stdout)
             path.write_text(json.dumps(self.new) + " ")
             self.assertNotEqual(subprocess.run([*cmd, "--reviews", str(reviews)], capture_output=True).returncode, 0)
             path.write_text('{"PRIVATE":1,"PRIVATE":2}', encoding="utf-8")

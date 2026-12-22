@@ -28,7 +28,7 @@ DeepSeek API 工作流程：先制型曝險分析（Preemptive Exposure Analysis
 
 用法
   python3 skills/deepseek/api-workflow.py --dry-run                 # 只跑流程、印出提示詞，不呼叫 API、不需 SDK
-  python3 skills/deepseek/api-workflow.py                           # 需 pip install openai
+  python3 skills/deepseek/api-workflow.py                           # 需 python3 -m pip install --require-hashes --only-binary=:all: -r skills/deepseek/requirements.txt
   python3 skills/deepseek/api-workflow.py --input-dir /path/to/dir  # 以自己的資料夾取代合成資料
   python3 skills/deepseek/api-workflow.py --dry-run --exclude threat_intel   # 模擬缺漏（驗收第 6 項）
   python3 skills/deepseek/api-workflow.py --dry-run --exclude scope          # 模擬缺 scope（驗收第 7 項，應中止）
@@ -112,6 +112,7 @@ class DeepSeekAdapter:
                 raise
             print(f"[警告] JSON Output 模式被端點拒絕（{type(exc).__name__}: {exc}）；改以提示詞要求純 JSON 重試一次。",
                   file=sys.stderr)
+            analysis_workflow.recheck_authorization(args)
             kwargs.pop("response_format")
             reply = client.chat.completions.create(**kwargs)
         analysis_workflow.record_usage(args, stage, reply)

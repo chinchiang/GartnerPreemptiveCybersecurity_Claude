@@ -37,7 +37,7 @@
 
 ### 授權範圍來源
 
-追查授權範圍守門或規則說明行時，先讀 `skills/shared/input-schema.json` 的 `properties.scope`；實作見 `assets/scope-gate.js` 與 `skills/shared/analysis_workflow.py`，規則說明行的寫入見 `scripts/skill-packages.mjs`。設計理由見 ADR 0004 與 ADR 0005。
+追查授權範圍守門或規則說明行時，先讀 `skills/shared/input-schema.json` 的 `properties.scope`；實作見 `assets/scope-gate.js` 與 `skills/shared/scope_gate.py`，外傳前的授權核對見 `skills/shared/analysis_workflow.py`，規則說明行的寫入見 `scripts/skill-packages.mjs`。設計理由見 ADR 0004 與 ADR 0005。
 
 ### 技能包來源
 

@@ -73,6 +73,7 @@ skills/claude/preemptive-exposure-analysis/references/output-schema.json
 skills/claude/preemptive-exposure-analysis/references/scoring-rules.json
 skills/claude/preemptive-exposure-analysis/references/scoring-rules.md
 skills/claude/preemptive-exposure-analysis/scripts/analysis_workflow.py
+skills/claude/preemptive-exposure-analysis/scripts/scope_gate.py
 skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py
 skills/claude/requirements.txt
 skills/deepseek/README.md
@@ -94,6 +95,7 @@ skills/gemini/preemptive-exposure-analysis/references/output-schema.json
 skills/gemini/preemptive-exposure-analysis/references/scoring-rules.json
 skills/gemini/preemptive-exposure-analysis/references/scoring-rules.md
 skills/gemini/preemptive-exposure-analysis/scripts/analysis_workflow.py
+skills/gemini/preemptive-exposure-analysis/scripts/scope_gate.py
 skills/gemini/preemptive-exposure-analysis/scripts/validate_inputs.py
 skills/gemini/requirements.txt
 skills/glm/README.md
@@ -119,6 +121,7 @@ skills/shared/data-policy.json
 skills/shared/data_protection.py
 skills/shared/input-schema.json
 skills/shared/output-schema.json
+skills/shared/scope_gate.py
 skills/shared/scoring-rules.json
 skills/shared/scoring-rules.md
 skills/shared/task-spec.md

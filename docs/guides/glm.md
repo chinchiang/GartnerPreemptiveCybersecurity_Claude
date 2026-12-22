@@ -91,9 +91,17 @@ export GLM_MODEL=glm-5.3                                    # 以官方模型列
 python3 skills/glm/api-workflow.py                          # 或 --anthropic-compatible
 ```
 
-輸出：`output/glm-report.md`、`output/glm-output.json`（JSON 解析、輸出 schema 驗證失敗、內容不一致或跟分數表不符時另存 `output/glm-output.raw.txt`；成功時會清掉上一次的 `raw.txt`）。
+預設請求兩次，先取得技術草稿，核對後再請求 JSON。若長篇回覆常遭截斷，可先預覽單次模式。
 
-結束碼：0 成功；1 輸入、授權範圍、環境或 API 錯誤（含回覆不完整，例如因輸出上限被截斷，這時不存任何輸出檔）；4 JSON 解析、輸出 schema 驗證失敗、內容不一致或跟分數表不符。授權範圍不合格時，在呼叫 API 之前中止。資訊訊息（筆數、缺漏、腳本預檢結果）印到 stderr；`--dry-run` 把 system 與兩段 user 提示詞完整印到 stdout，不寫任何檔案。
+```bash
+python3 skills/glm/api-workflow.py --local-report --timing --dry-run
+```
+
+移除 `--dry-run` 會送出單次 JSON 請求。模型可省略 `exposure_priorities.items` 與 `thresholds`，本機依分數表補齊並完整驗證。若模型有回傳其中任一欄，兩欄都必須完整且正確。`--timing` 顯示耗時與可用的用量資料。若輸出額度全用於推理，請先檢查部署端推理預算。單次模式不保證完成生成。
+
+正式模式須另有外傳政策、預覽確認、用量帳本與獨立核准，僅保存通過驗證的 JSON。合成示範成功時輸出 `output/glm-report.md`、`output/glm-output.json`（JSON 解析、輸出 schema 驗證失敗、內容不一致或跟分數表不符時另存 `output/glm-output.raw.txt`；成功時會清掉上一次的 `raw.txt`）。
+
+結束碼：0 成功；1 輸入、授權範圍、環境或 API 錯誤（含回覆不完整，例如因輸出上限被截斷，這時不存任何輸出檔）；4 JSON 解析、輸出 schema 驗證失敗、內容不一致或跟分數表不符。授權範圍不合格時，在呼叫 API 之前中止。資訊訊息（筆數、缺漏、腳本預檢結果）印到 stderr；`--dry-run` 把 system 與本次一段或兩段 user 提示詞完整印到 stdout，不寫任何檔案。
 
 ## 8. 使用範例、預期結果及常見問題
 
@@ -102,7 +110,7 @@ python3 skills/glm/api-workflow.py                          # 或 --anthropic-co
 1. *base URL 或模型 ID 錯誤？* 以 docs.z.ai／open.bigmodel.cn 的最新列表為準，改環境變數即可。
 2. *Claude Code 接 GLM 後 skill 沒觸發？* skill 與後端無關；確認目錄與 `name`；用 `/` 指令直接呼叫。
 3. *GLM Coding Plan 配額只限指定工具？* 第三方引述的條款指出配額僅供 Z.ai 認可的 coding 工具使用；請以官方條款為準。
-4. *JSON 不合 schema？* 腳本兩段式呼叫；若仍失敗，原始回應存於 `output/glm-output.raw.txt`。
+4. *JSON 不合 schema？* 合成示範可檢查 `output/glm-output.raw.txt`。
 5. *可以用 GLM-5.3-Flash 節省成本嗎？* 可，改 `GLM_MODEL`；但請重跑驗收確認分級一致。
 
 ## 9. 簡單、可重現的驗收方式

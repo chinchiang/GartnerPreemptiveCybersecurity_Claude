@@ -48,7 +48,7 @@ summary: 逐項說明每個關聯的證據來源；Gartner 有說的標為明確
 - 預測："By 2026, Gartner predicts that organizations prioritizing their security investments based on a CTEM program will realize a two-thirds reduction in breaches." [G7]（廠商常引用 2022 年付費研究的另一種寫法「three times less likely」[G30]。事件件數與發生機率的分母可能不同，無法直接換算，後者未在免費頁面確認。Vectra 引用時自註該數字 "directionally supported, but not empirically validated" [V7]，提醒讀者這是預測而非實證。）
 - **CTEM 與先制型的關係**（付費研究公開摘要 [G16]）："Exposure management supports a proactive approach to cybersecurity for the modern attack surface. However, with the increase in sophistication of cyberattacks, it must accelerate the preattack cycle — from identification to mitigation — to effectively transition from proactive to preemptive."
 - 經廠商轉載 [G22]："Continuous threat exposure management is a process-oriented Gartner framework for buyers to proactively identify where they have risk."
-- Impact Radar 對 PEM 的定義 [G-IR]：PEM 方案運用 AI、智慧模擬與分析，"accelerate one or more aspects of the continuous threat exposure management (CTEM) process"，例如持續的攻擊面列舉、高準確度的驗證，以及自動化與引導式的緩解。——這是 Gartner 把先制型資安與 CTEM 直接連結的最明確句子，且已讀全文。
+- Impact Radar 對 PEM 的定義 [G-IR]（第 12 頁）：PEM 方案運用 AI、智慧模擬與分析，"accelerate one or more aspects of the continuous threat exposure management (CTEM) process"，例如持續的攻擊面列舉、高準確度的驗證，以及自動化與引導式的緩解。——這是 Gartner 把先制型資安與 CTEM 直接連結的最明確句子，且已讀全文。
 - 2026 年研究把 "preemptive exposure management" 列為先制型資安五支柱之首 [G27]。
 
 **其他來源**：Morphisec 部落格引述 Gartner 對 PEM 的描述 "is not a new technology category; rather, it represents progressive techniques for executing exposure management activities" [V8]（廠商轉載，非授權 reprint，未在 Gartner 頁面確認）。
@@ -62,7 +62,7 @@ summary: 逐項說明每個關聯的證據來源；Gartner 有說的標為明確
 - PTI 是三個命名能力之一 [G1]；「作為預警系統，預測未來攻擊並排定先制緩解的優先序」[G12]。
 - 2025 年研究指出 AI 型 PTI 的成敗取決於 "the accuracy of underlying AI and ML algorithms, the quality and quantity of data used to train these models, and the availability of solution integrators" [G18]。
 - 2026 年五支柱之二為 "adversary management and threat intelligence" [G27]。
-- Impact Radar 對 PTI 的定義 [G-IR]：PTI 用來預測未來網路攻擊的可能性，並及早提供新興威脅的線索；它會擴充 EAP、AEV、ASCA——也就是情資不只是獨立產品，而是曝險管理、驗證與控制評估的加值層。
+- Impact Radar 對 PTI 的定義 [G-IR]（第 10–11 頁）：PTI 用來預測未來網路攻擊的可能性，並及早提供新興威脅的線索；它會擴充 EAP、AEV、ASCA——也就是情資不只是獨立產品，而是曝險管理、驗證與控制評估的加值層。
 
 **其他來源**：Hype Cycle for Security Operations 2026 的第三方摘要提到「威脅情資正在轉型」[V9]。
 
@@ -99,7 +99,7 @@ summary: 逐項說明每個關聯的證據來源；Gartner 有說的標為明確
 
 ## 2.6 攻擊路徑分析（Attack Path Analysis）
 
-**證據狀態（修正）**：在公開網頁的搜尋摘錄中，沒有 Gartner 先制型資安文本點名「attack path analysis」；但已讀全文的 Impact Radar [G-IR] 在關鍵發現中明確寫道："AI and machine learning (ML) technologies must be used to **anticipate attack paths**"，用來預判對手可能出手的位置；PTI 一節也把攻擊路徑列為 PTI 要關聯與補充分析的對象之一（"alerts, threats, vulnerabilities and **attack paths**"）。因此「預測攻擊路徑」是 **Gartner 明確陳述**；而「以圖論分析關鍵節點（choke point）」等具體方法則來自廠商內容（例如 XM Cyber [V6]）與 AI 生成報告 [U2]，屬其他來源。Gartner AEV 市場定義中的「攻擊情境」概念（"performing attack scenarios and modeling or measuring the outcome" [G28b]）與此相呼應。
+**證據狀態（修正）**：在公開網頁的搜尋摘錄中，沒有 Gartner 先制型資安文本點名「attack path analysis」；但已讀全文的 Impact Radar [G-IR]（第 1 頁）在關鍵發現中明確寫道："AI and machine learning (ML) technologies must be used to **anticipate attack paths**"，用來預判對手可能出手的位置；第 11 頁的 PTI 一節也把攻擊路徑列為 PTI 要關聯與補充分析的對象之一（"alerts, threats, vulnerabilities and **attack paths**"）。因此「預測攻擊路徑」是 **Gartner 明確陳述**；而「以圖論分析關鍵節點（choke point）」等具體方法則來自廠商內容（例如 XM Cyber [V6]）與 AI 生成報告 [U2]，屬其他來源。Gartner AEV 市場定義中的「攻擊情境」概念（"performing attack scenarios and modeling or measuring the outcome" [G28b]）與此相呼應。
 
 **本專案推論**：攻擊路徑分析是把「單一弱點的優先序」提升為「可達 crown jewel 的路徑優先序」的方法，與 Gartner 要預測攻擊路徑的說法 [G-IR]、"identifying and mitigating likely attack vectors" [G22] 和 "forecasting likely exploits" [G25] 一致。本流程的 S4「攻擊路徑假設」即為此設計，並強調輸出是**假設**，需要 S6 驗證。
 

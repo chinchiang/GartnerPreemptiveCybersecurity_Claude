@@ -228,6 +228,11 @@ class SourceChecks(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual("unverified_evidence" in aw.evidence_problems(text, BUNDLE), blocked)
 
+    def test_fixed_disclaimer(self):
+        for text, blocked in CHECKS["disclaimer"]:
+            with self.subTest(text=text):
+                self.assertEqual("authorization_mismatch" in aw.evidence_problems(text, BUNDLE), blocked)
+
     def test_source(self):
         self.assertIsNone(aw.output_verdict(BASE, OUTPUT, TABLE, BUNDLE))
         for name, path, value, expected in CHECKS["output"]:

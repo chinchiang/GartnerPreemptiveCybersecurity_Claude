@@ -56,6 +56,7 @@ const repo = [
   'skills/shared/data_protection.py',
   'skills/shared/input-schema.json',
   'skills/shared/output-schema.json',
+  'skills/shared/scope_gate.py',
   'skills/shared/scoring-rules.json',
   'skills/shared/usage_ledger.py',
   'skills/shared/task-spec.md',
@@ -75,6 +76,7 @@ test('平臺技能包含自己的檔案、腳本依賴的母本與合成資料�
     'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
+    'skills/shared/scope_gate.py',
     'skills/shared/scoring-rules.json',
     'skills/shared/usage_ledger.py'
   ]);
@@ -104,6 +106,7 @@ test('Gemini 技能包：技能資料夾（單獨安裝用）加上 api-workflow
     'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
+    'skills/shared/scope_gate.py',
     'skills/shared/scoring-rules.json',
     'skills/shared/usage_ledger.py'
   ]);
@@ -122,6 +125,7 @@ test('Claude 技能包帶母本及合成資料；shared 只放母本本身', () 
     'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
+    'skills/shared/scope_gate.py',
     'skills/shared/scoring-rules.json',
     'skills/shared/usage_ledger.py'
   ]);
@@ -132,6 +136,7 @@ test('Claude 技能包帶母本及合成資料；shared 只放母本本身', () 
     'skills/shared/data_protection.py',
     'skills/shared/input-schema.json',
     'skills/shared/output-schema.json',
+    'skills/shared/scope_gate.py',
     'skills/shared/scoring-rules.json',
     'skills/shared/task-spec.md',
     'skills/shared/usage_ledger.py',
@@ -150,10 +155,11 @@ for (const platform of ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok'
   });
 }
 
-// 母本：模擬 skills/shared/ 的七份會被複製的檔案
+// 母本：模擬 skills/shared/ 的會被複製的檔案
 const masters = [
   { path: 'skills/shared/acceptance.md', content: '# 驗收清單\n\n| # | 檢查 |\n' },
   { path: 'skills/shared/analysis_workflow.py', content: '"""分析工作流程核心。"""\n\nimport json\n' },
+  { path: 'skills/shared/scope_gate.py', content: '"""授權範圍守門。"""\n\nimport json\n' },
   { path: 'skills/shared/input-schema.json', content: '{\n  "title": "輸入",\n  "properties": { "scope": { "type": "object", "required": ["organization"], "properties": { "organization": { "type": "string", "minLength": 1 } } } }\n}\n' },
   { path: 'skills/shared/output-schema.json', content: '{\n  "title": "輸出"\n}\n' },
   { path: 'skills/shared/scoring-rules.md', content: '# 示範評分規則\n\n規則內容。\n' },
@@ -264,6 +270,7 @@ test('建置產物的路徑集合（只比對路徑，內容由 build-outputs.te
     'skills/claude/preemptive-exposure-analysis/references/scoring-rules.json',
     'skills/claude/preemptive-exposure-analysis/references/scoring-rules.md',
     'skills/claude/preemptive-exposure-analysis/scripts/analysis_workflow.py',
+    'skills/claude/preemptive-exposure-analysis/scripts/scope_gate.py',
     'skills/claude/preemptive-exposure-analysis/scripts/validate_inputs.py',
     'skills/deepseek/preemptive-exposure-analysis/SKILL.md',
     'skills/deepseek/preemptive-exposure-analysis/references/acceptance.md',
@@ -279,6 +286,7 @@ test('建置產物的路徑集合（只比對路徑，內容由 build-outputs.te
     'skills/gemini/preemptive-exposure-analysis/references/scoring-rules.json',
     'skills/gemini/preemptive-exposure-analysis/references/scoring-rules.md',
     'skills/gemini/preemptive-exposure-analysis/scripts/analysis_workflow.py',
+    'skills/gemini/preemptive-exposure-analysis/scripts/scope_gate.py',
     'skills/gemini/preemptive-exposure-analysis/scripts/validate_inputs.py',
     'skills/glm/preemptive-exposure-analysis/SKILL.md',
     'skills/glm/preemptive-exposure-analysis/references/acceptance.md',

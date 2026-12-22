@@ -29,13 +29,13 @@ Gartner 在 2025 年 9 月 18 日的新聞稿中提出以下定義 [G1]（多來
 | 主張 | 原文（摘錄）| 來源 |
 |---|---|---|
 | 取代獨立偵測回應 | "By 2030, preemptive cybersecurity solutions will account for 50% of IT security spending, up from less than 5% in 2024, replacing standalone detection and response (DR) solutions as the preferred approach" | [G1] |
-| 嵌入既有 DR 產品 | "By 2030, preemptive cybersecurity technologies will be included in 75% of security solutions that are currently focused solely on detection and response." | [G3] |
+| 嵌入既有 DR 產品 | Gartner 預測到 2030 年，目前僅做偵測與回應的資安解決方案中，75% 將納入先制型資安技術。 | [G33]（公開摘要） |
 | DR 不足以對抗 AI 攻擊者 | Carl Manion："DR-based cybersecurity will no longer be enough to keep assets safe from AI-enabled attackers. Organizations will need to deploy additional countermeasures that act preemptively and independently of humans to neutralize potential attackers before they strike." | [G1] |
 | 全球攻擊面網格 | Manion："Preemptive cybersecurity will soon be the new gold standard for every entity operating on, in, or through the various interconnected layers of the global attack surface grid (GASG)." | [G1] |
 | CVE 爆量 | "by 2030 there will be over 1 million documented cybersecurity Common Vulnerabilities and Exposures (CVEs), up 300% from approximately 277,000 in 2025." | [G1] |
 | 走向專用化與 agentic AI | "a shift from broad, one-size-fits-all DR security platforms toward more targeted and effective preemptive cybersecurity solutions, many of which will be based on agentic AI and domain-specific language models (DSLMs)." | [G1] |
 | 2026 年十大策略科技趨勢 | Tori Paulman："Preemptive cybersecurity is about acting before attackers strike using AI-powered SecOps, programmatic denial and deception. This is a world where prediction is protection." | [G4] |
-| 三個 D | "Preemptive cybersecurity solutions must deny, deceive and disrupt would-be attackers... 1) Deny attackers the opportunity to initiate attacks or access desired resources; 2) Disrupt ongoing attacks as they occur, and 3) Deceive attackers to divert them from critical assets." | [G3]（單一摘錄逐字） |
+| 三個 D | 拒止（Deny）、欺騙（Deceive）與干擾（Disrupt） | [G3]（公開文章） |
 | 以預防而非反應建立韌性 | "Preemptive cybersecurity technologies build resilience against attacks by focusing on prevention, not reaction." | [G3] |
 
 **注意**：50% 是「IT 資安支出占比」的預測，不是市場金額；廠商常把它當市場規模使用，這是**其他來源**的延伸用法。
@@ -62,7 +62,7 @@ Gartner 在 2025 年 9 月 18 日的新聞稿中提出以下定義 [G1]（多來
 
 **Gartner 明確陳述**：
 
-- 先制型「取代**獨立的** DR 解決方案成為首選」[G1]，並將「嵌入 75% 目前只做 DR 的產品」[G3]。也就是 Gartner 的說法是「DR 不再足夠、需要額外的先制對策」，而不是「不再需要偵測與回應」。
+- 先制型「取代**獨立的** DR 解決方案成為首選」[G1]，並將「嵌入 75% 目前只做 DR 的產品」[G33]。也就是 Gartner 的說法是「DR 不再足夠、需要額外的先制對策」，而不是「不再需要偵測與回應」。
 - 一份 2025 年研究標題直接說明兩者關係：「Preemptive Cybersecurity Is Now Critical for Effective Detection and Response」[G19]，摘要要求產品領導者 "shift investment priorities from reactive threat detection and response to preemptive cybersecurity"。
 - Hype Cycle for Security Operations 2026 的公開摘要定義安全營運為 "identify, validate and manage threats and exposures" [G26]，把「曝險」與「威脅」並列。
 
@@ -84,7 +84,7 @@ Gartner 在 2025 年 9 月 18 日的新聞稿中提出以下定義 [G1]（多來
 
 **核心敘述**：先制型資安是一個新興趨勢與一組相關的進階技術，在 AI 廠商的競賽中，正快速被視為企業韌性的關鍵要素。和傳統的偵測與回應方案不同，它不等攻擊出現，而是結合多種方法主動阻止攻擊；這些方法的目的是拒止、干擾與欺騙攻擊者。
 
-**三個主題**：Radar 把 11 項技術依影響所在分成 operations、intelligence、infrastructure 三個主題。
+**三個主題**：Radar 把 11 項技術依影響所在分成 operations、intelligence、infrastructure 三個主題。 [G-IR]（第 2 頁）
 
 **關鍵發現**：
 
@@ -95,15 +95,15 @@ Gartner 在 2025 年 9 月 18 日的新聞稿中提出以下定義 [G1]（多來
 
 **Impact Radar 內的數字預測**（轉述）：
 
-- 到 2027 年，40% 的綜合型資安供應商會提供 ASCA 功能（目前不到 5%）。
-- 到 2029 年，80% 的威脅情資方案會具備預測分析功能。
-- 到 2027 年，45% 的曝險管理方案會內建智慧威脅模擬；到 2028 年，曝險驗證會成為傳統滲透測試可接受的替代做法。
-- 到 2028 年，隱形網路（stealth networking）可能占零信任市場的 25%。
+- 到 2027 年，40% 的綜合型資安供應商會提供 ASCA 功能（報告發布時不到 5%）。 [G-IR]（第 8 頁）
+- 到 2029 年，80% 的威脅情資方案會具備預測分析功能。 [G-IR]（第 11 頁）
+- 到 2027 年，45% 的曝險管理方案會內建智慧威脅模擬；到 2028 年，曝險驗證會成為傳統滲透測試可接受的替代做法。 [G-IR]（第 13 頁）
+- 到 2028 年，隱形網路（stealth networking）可能占零信任市場的 25%。 [G-IR]（第 31 頁）
 
 **對本專案的意義**（本專案推論）：Radar 對 PEM（preemptive exposure management）的定義，直接把先制型資安錨定在「加速 CTEM 流程」（原句見第 2 章 2.2）；PTI（predictive threat intelligence）會擴充 EAP、AEV 與 ASCA 的描述，與本專案把情資當作優先序加權因子、把設定偏差與控制覆蓋納入評分的設計一致。本專案流程只把 AAE（autonomous adversarial emulation）與 AMTD（automated moving target defense）列為「驗證方法選項」與「補償控制選項」，不假設組織已具備。
 
 ## 1.7 本章小結
 
 - 可驗證的核心：定義（AI/ML 在威脅成形前預測並中和）、三個命名能力（PTI、deception、AMTD）、兩個 2030 年預測（50% 支出、75% 產品；50% 支出預測另見媒體轉載 [M1][M2]）、CVE 破百萬預測、「取代獨立 DR」的定位、Impact Radar 的「拒止、干擾與欺騙」[G-IR]。
-- 需要小心的：「三個 D」在 [G3] 只有單一搜尋摘錄，仍待原頁核對；50% 不是市場金額；「predict–prevent–detect–respond」對映是他人詮釋；「35% by 2028」（僅見於 Silent Push 轉載頁與 Splunk 部落格 [V5]）、「ACIS 75%」等數字待驗證（見證據頁）。
+- 需要小心的：「三個 D」的概念已由 [G3] 核對，舊版逐字引文仍待確認；50% 不是市場金額；「predict–prevent–detect–respond」對映是他人詮釋；「35% by 2028」（僅見於 Silent Push 轉載頁與 Splunk 部落格 [V5]）、「ACIS 75%」等數字待驗證（見證據頁）。
 - 已讀全文的 Impact Radar [G-IR] 補充了 11 項技術的評估與三個主題，並明確點名要預測攻擊路徑（見第 2 章 2.6）。

@@ -90,7 +90,7 @@ test('稽核 3（#148）：格式合格但內容不一致的輸出被第二層�
   const { outputConsistencyProblems } = await import('./output-verdict.mjs');
   const { cases } = JSON.parse(readFileSync(new URL('../tests/fixtures/consistency-cases.json', import.meta.url)));
   for (const c of cases) {
-    const o = fixture();
+    const o = JSON.parse(readFileSync(new URL('../tests/fixtures/verdict-base.json', import.meta.url)));
     for (const [path, value] of c.changes) path.slice(0, -1).reduce((n, k) => n[k], o)[path.at(-1)] = value;
     assert.deepEqual(outputProblems(o, context.outputSchema), [], `${c.name}：每例都要符合 schema，才證明這是 schema 擋不到的問題`);
     assert.deepEqual(outputConsistencyProblems(o), c.problems, c.name);
