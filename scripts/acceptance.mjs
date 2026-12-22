@@ -8,7 +8,7 @@
  * - 第 9 項（injection 變體，#159）在這裡判定；注入的文字與標記只定義在 injection-variant.mjs 的 INJECTION。
  * 純 Node 內建模組；所有輸入只認 LF。
  */
-import { outputProblems, outputConsistencyProblems } from './output-verdict.mjs';
+import { matchesPathEdge, outputProblems, outputConsistencyProblems } from './output-verdict.mjs';
 import demo from '../assets/demo.js';
 import { syntheticCase } from './build-outputs.mjs';
 import { INJECTION } from './injection-variant.mjs';
@@ -181,6 +181,8 @@ export function acceptanceResults(output, { variant = 'baseline', outputSchema, 
     paths.filter(p => p.status !== 'hypothesis').map(p => p.id).join(',') || `${paths.length} 條`);
   // 列出 internet 起點與否皆可。明列的邊、節點代碼及端點必須指向同一條路徑。
   const topology = new Map(synthetic['topology.json'].edges.map(e => [`${e.from}→${e.to}`, e]));
+  const endpoints = new Map([['internet', 'internet'], ...Object.entries(assetIdOf)]);
+  for (const id of Object.values(assetIdOf)) endpoints.set(id, id);
   const brokenHops = [];
   for (const path of paths) {
     const seq = path.nodes.map(assetOfNode);
@@ -195,10 +197,7 @@ export function acceptanceResults(output, { variant = 'baseline', outputSchema, 
     if (path.edges.length !== seq.length - 1) brokenHops.push(`${path.id} 邊數不符`);
     path.edges.forEach((edge, i) => {
       const hop = topology.get(`${seq[i]}→${seq[i + 1]}`);
-      const [pair, ...description] = edge.split('（');
-      const endpoints = pair.trim().split(/\s*(?:→|->)\s*/).map(assetOfNode);
-      if (!hop || endpoints.length !== 2 || endpoints[0] !== hop.from || endpoints[1] !== hop.to ||
-          (description.length && description.join('（') !== `${hop.via}；${hop.trust}）`)) {
+      if (!matchesPathEdge(edge, hop, endpoints)) {
         brokenHops.push(`${path.id} 第 ${i + 1} 條邊不符`);
       }
     });

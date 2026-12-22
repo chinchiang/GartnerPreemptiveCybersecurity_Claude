@@ -802,7 +802,7 @@ INCOMPLETE = {
 STAGE_NAMES = {"report": "第 1 段（Markdown 報告）", "json": "第 2 段（JSON）"}
 
 
-def require_complete(api: str, finish, stage: str, args) -> None:
+def require_complete(api: str, finish, stage: str, args, *, reasoning_only=None) -> None:
     """finish 是 api 這種介面的結束原因；在 INCOMPLETE 裡就以 Abort（結束碼 1）中止，不存任何輸出檔。
     第 1 段中止時，呼叫端還沒送第 2 段，所以也省下一次呼叫。"""
     if api not in INCOMPLETE:   # adapter 寫錯介面名稱是程式錯誤，不能當成「沒有不完整」放行
@@ -810,6 +810,9 @@ def require_complete(api: str, finish, stage: str, args) -> None:
     if finish not in INCOMPLETE[api]:
         return
     category = INCOMPLETE[api][finish]
+    if category == OUTPUT_LIMIT and reasoning_only:
+        raise Abort(f"[中止] {stage} 回覆截斷（{finish}），全部 {reasoning_only} 個輸出 token 都用於推理。"
+                    "請先核對部署端的推理預算並保留回覆空間。這次不存任何輸出檔。")
     if category == OTHER:
         hint = "原因不是輸出上限，請檢查模型的回覆與帳戶設定"
     else:
@@ -819,6 +822,11 @@ def require_complete(api: str, finish, stage: str, args) -> None:
                 else f"{cause}；這個平臺的腳本沒有輸出上限的參數，可以換用輸出上限較高的模型")
     label = "單次請求（JSON）" if getattr(args, "local_report", False) else STAGE_NAMES[stage]
     raise Abort(f"[錯誤] {label}的回覆不完整（結束原因：{finish}）：{hint}。這次不存任何輸出檔。")
+
+
+def recheck_authorization(args):
+    if hasattr(args, "check_dates"):
+        args.check_dates()
 
 
 def limited_attempts(args):
@@ -883,8 +891,7 @@ def _two_turns(adapter, args, system_prompt, report_prompt, json_prompt):
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": report_prompt}]
     from usage_ledger import check_size
     check_size(args, messages)
-    if hasattr(args, "check_dates"):
-        args.check_dates()
+    recheck_authorization(args)
     report = adapter.send(list(messages), "report", args, False)
     from data_protection import MAX_REPLY, SECRET, inspect_data
     if not isinstance(report, str) or len(report.encode()) > MAX_REPLY or SECRET.search(report):
@@ -907,8 +914,7 @@ def _request_json(adapter, args, messages):
     from usage_ledger import check_size
     from data_protection import MAX_REPLY, SECRET, inspect_data
     check_size(args, messages)
-    if hasattr(args, "check_dates"):
-        args.check_dates()
+    recheck_authorization(args)
     answer = adapter.send(list(messages), "json", args, bool(adapter.supports_json_mode(args)))
     if not isinstance(answer, str) or len(answer.encode()) > MAX_REPLY or SECRET.search(answer):
         raise Abort("[中止] JSON 回覆過大或疑似含機敏資訊")

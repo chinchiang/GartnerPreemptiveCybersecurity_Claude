@@ -218,6 +218,14 @@ function unsupportedClaims(block,schema) {
     (block.compensating_controls??[]).some(c=>!allowed(c,fields.compensating_controls.items.properties));
 }
 
+// 邊的端點限完整名稱或代碼。若附註連線方式及信任關係，兩者須與輸入完全一致。
+export function matchesPathEdge(edge, link, aliases) {
+  if (!link) return false;
+  const pair = edge.split('（', 1)[0].trim().split(/\s*(?:→|->)\s*/u);
+  if (edge.includes('（') && edge.slice(edge.indexOf('（')) !== `（${link.via}；${link.trust}）`) return false;
+  return pair.length === 2 && aliases.get(pair[0]) === link.from && aliases.get(pair[1]) === link.to;
+}
+
 function sourceProblems(output, table, bundle, percent) {
   const issues = new Set(evidenceProblems(output, bundle));
   const auth = bundle.scope.authorized_scope;
@@ -343,10 +351,8 @@ function sourceProblems(output, table, bundle, percent) {
     if ('prerequisites' in path && !isDeepStrictEqual(path.prerequisites, conditions)) issues.add('prerequisite_mismatch');
     if (!scorer || path.feasibility !== scorer(ids, links)) issues.add('feasibility_mismatch');
     for (const [i, edge] of path.edges.entries()) {
-      const pair = edge.split('（', 1)[0].trim().split(/\s*(?:→|->)\s*/u);
       const link = links[i + (nodes[0] === 'internet' ? 0 : 1)];
-      if (edge.includes('（') && edge.slice(edge.indexOf('（')) !== `（${link.via}；${link.trust}）`) issues.add('topology_mismatch');
-      if (pair.length !== 2 || aliases.get(pair[0]) !== nodes[i] || aliases.get(pair[1]) !== nodes[i+1]) issues.add('topology_mismatch');
+      if (!matchesPathEdge(edge, link, aliases)) issues.add('topology_mismatch');
     }
   }
   const count = level => block.items.filter(f => f.priority === level).length;

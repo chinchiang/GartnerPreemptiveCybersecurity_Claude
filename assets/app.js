@@ -250,10 +250,10 @@
           <dt>依據</dt><dd>${inline(cur.basisNote)} ${srcLinks(cur.sources)}</dd>
         </dl></div>` : ''}
       ${subheading('LOOP', '整體流程圖')}
-      <div class="card"><pre>${esc(stages.map(s => `[${s.n}] ${s.name}`).join('  →  '))}
-       ↑                                                                        │
-       └──────────────── 追蹤指標回饋、範圍再確認（每週／每次重大變更）──────────┘</pre>
-      <p class="small">流程刻意設計為迴圈：追蹤結果回饋到範圍與資料匯集。這與 Gartner CTEM「持續（continuous）」的精神一致，但迴圈設計本身為本專案推論。</p></div>`;
+      <div class="card"><pre>${esc(stages.map(s => `S${s.n}  ${s.name}`).join('\n ↓\n'))}
+ ↓
+人工複核 → 決定是否重啟 S1／S2</pre>
+      <p class="small">每次分析只執行一輪。組織可在每週或重大變更後，依 S8 指標重新確認授權範圍與資料。回饋迴圈是本專案依 CTEM 持續管理概念提出的做法，網站不會自動排程、掃描或變更系統。</p></div>`;
     $$('[data-stage]', el).forEach(b => b.addEventListener('click', () => { location.hash = `#/process?stage=${b.dataset.stage}`; }));
   }
 

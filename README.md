@@ -8,7 +8,7 @@
 
 - 網站網址（已由 GitHub Actions 部署，2026-09-13 確認可用）：`https://chinchiang.github.io/GartnerPreemptiveCybersecurity_Claude/`
 - 建置及發布採 Node.js 24 LTS，使用 `nvm install && nvm use` 套用 `.nvmrc`。本機可執行 `node scripts/node-policy.mjs` 檢查版本。最低支援 24.24.0，另保留 22.24.0 起的 22.x 相容性測試。其他主版本、預發行版及已停止支援的版本會被建置程序拒絕。
-- 本機預覽：`npm run build && npx http-server -p 8080 .`，或直接開啟 `index.html`。建置與靜態驗證只用 Node 內建模組，不需要 `npm install`。
+- 本機預覽：`npm run build` 後直接開啟 `index.html`。建置與靜態驗證只用 Node 內建模組，不需要 `npm install`。
 
 網站包含：方法論導覽（8 章研究文件全文）、可執行流程（8 步驟互動）、Inputs／Outputs 對照（可篩選，含合成範例）、平臺比較、Skills 專區（一鍵複製／下載／ZIP）、安裝與使用教學（切換平臺）、案例互動展示（合成資料，可切換輸入與權重；輸出 JSON 符合 output-schema）、證據與來源（查證等級可篩選、原始證據檔、待驗證清單、連結檢查表）、部署與維護（附驗證報告）。支援桌面與行動裝置、淺／深色主題、全站搜尋、基本無障礙。
 
@@ -54,19 +54,38 @@
 
 在儲存庫根目錄執行 `python3 scripts/compare_reports.py 前期.json 本期.json`，可在本機比較同一組織、同一授權範圍且代碼穩定的兩份完整分析報告。每期重新編號的去識別版不能配對。請參考[改善試算及跨期比較說明](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/docs/guides/deployment.md#period-comparison)。
 
+## 執行架構與資料流
+
+先選擇執行方式。網站範例、直接對話與本機腳本各自獨立。只有本機 API 腳本支援正式模式。
+
+```text
+靜態網站（GitHub Pages）
+  └─ 內建合成案例 → 瀏覽器守門與計分 → 本機檢視、下載
+直接對話／技能
+  └─ 核准合成資料 → 平臺收到資料 → 模型檢查範圍 → 人工複核
+本機 Python API 腳本
+  ├─ 核對授權、排除範圍、計分
+  ├─ 正式模式另做去識別化、政策及一次性核准檢查
+  ├─ 預設兩段 → 技術草稿 → 檢查草稿 → JSON
+  │  GLM 可選 --local-report → 單次 JSON → 本機補入分數表
+  └─ 核對結構、分數與來源 → 產生管理摘要 → 人工複核
+```
+
+網站不代送模型請求。聊天介面的範圍檢查發生在上傳後。使用腳本時，`--dry-run` 只在本機預覽。實際請求無法確認授權或計分時即停止。正式模式只保存核對合格的 JSON，合成示範另有 Markdown。主動驗證、修補與下次分析均由組織另行安排。
+
 ## 儲存庫結構
 
 ```
 index.html, assets/, data/        靜態網站（無框架、無外部相依；assets/fonts/ 自載 Inter／JetBrains Mono，OFL）
 docs/research/                    研究文件 00–07（方法、定義、關聯、流程、輸入、輸出、案例、平臺）
-docs/guides/                      六平臺安裝與使用教學 + 部署與維護
-docs/evidence/                    英文證據檔（Gartner 與平臺查證原始紀錄）
-skills/shared/                    共用任務規格、核心提示詞、輸入／輸出 JSON Schema
+docs/guides/                      六平臺教學、資料保護、部署與維護
+docs/evidence/                    研究及平臺查證、驗收紀錄與範本
+skills/shared/                    任務規格、提示詞、JSON Schema、本機流程、授權、計分與帳本
 skills/{chatgpt,claude,grok,glm,deepseek,gemini}/   各平臺 skill 或等效檔案（SKILL.md、提示詞、API 腳本）
-examples/synthetic-org/           合成資料（9 檔）；expected-output.md 預期輸出；demo-snapshot.txt 示範引擎黃金快照
+examples/                         synthetic-org/ 合成資料（9 檔）；expected-output.md 預期輸出；demo-snapshot.txt 示範引擎黃金快照
 scripts/                          build-data.mjs（產生 data/ 與 downloads/）、verify.mjs（驗證）、run-demo.mjs（示範引擎；--json 輸出 output-schema 格式、--no-scope 模擬缺授權）、check-acceptance.mjs（驗收真實模型輸出）
 downloads/                        建置產生的 ZIP 下載包
-.github/workflows/                pages.yml（部署）、ci.yml（PR 驗證）、link-check.yml（來源連結檢查）、model-acceptance.yml（真實模型驗收，手動）、quarterly-review.yml（季度查證提醒）
+.github/workflows/                pages.yml（部署）、ci.yml（分支推送與 PR 驗證）、dependency-audit.yml（相依套件稽核）、site-monitor.yml（正式站監測）、link-check.yml（來源連結檢查）、model-acceptance.yml（真實模型驗收，手動）、quarterly-review.yml（季度查證提醒）
 ```
 
 ## 快速使用 Skills
@@ -82,7 +101,7 @@ downloads/                        建置產生的 ZIP 下載包
 
 [資料保護與安全使用](https://chinchiang.github.io/GartnerPreemptiveCybersecurity_Claude/#/data-protection)提供九個 ZIP 的 SHA-256 核對方式。離線預覽不開啟帳本、不清除報告，也不消耗核准及預算。
 
-八個技能 ZIP 均附 `docs/guides/data-protection.md`。聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。正式評分前請檢查必填欄位，布林值使用 true 或 false（忽略大小寫及前後空白）。
+八個技能 ZIP 均附 `docs/guides/data-protection.md`。聊天介面、知識庫及遠端代理僅限核准合成資料。請勿貼上或上傳企業資料、憑證或未分類檔案。正式評分前請檢查必填欄位，JSON 旗標使用布林值 true 或 false，不加引號。CSV 布林欄位可忽略大小寫與前後空白。
 
 **外傳前請先閱讀[資料保護指引](docs/guides/data-protection.md)。** 示範連線限核准合成檔。企業資料請用 `--production --dry-run` 預覽，外傳另須獨立政策與本批確認碼。限制外傳的資料請留在本機。
 

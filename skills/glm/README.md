@@ -34,7 +34,7 @@ role: readme
 | 情境 | 檔案 | 做法 |
 |---|---|---|
 | 在 Claude Code（或 OpenCode／OpenClaw）內以 GLM 為後端 | `preemptive-exposure-analysis/SKILL.md` + `claude-code-settings.example.json` | 與 Claude 版相同的標準 skill；透過 `ANTHROPIC_BASE_URL` 指向 Z.ai 的 Anthropic 相容端點（已查證） |
-| 以 API 自動化 | `api-workflow.py` + `requirements.txt` | OpenAI 相容端點（預設）或 `--anthropic-compatible`；兩段式呼叫 |
+| 以 API 自動化 | `api-workflow.py` + `requirements.txt` | OpenAI 相容端點（預設）或 `--anthropic-compatible`。預設兩段，可選 `--local-report` 單次生成 |
 | 在 chat.z.ai／智譜清言 對話中使用 | `system-prompt.md` | 貼入智能體指令（若存在，待驗證）或新對話第一則訊息 |
 
 ## 3. 能力限制與治理考量

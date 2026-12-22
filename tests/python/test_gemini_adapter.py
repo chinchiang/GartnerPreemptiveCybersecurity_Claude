@@ -172,6 +172,23 @@ class GeminiAdapterTest(unittest.TestCase):
         self.assertNotIn("[警告] JSON 模式被端點拒絕", err)
         self.assertTrue((self.out / "gemini-output.json").exists())
 
+    def test_fallback_stops_when_authorization_expires(self):
+        modules, record = fake_google_genai(["# 報告", VALID_OUTPUT], reject_response_format=True)
+        workflow = self.module.analysis_workflow
+        check = workflow.enforce_authorization
+
+        def expire(*args):
+            if len(record["calls"]) == 2:
+                raise workflow.Abort("授權到期")
+            return check(*args)
+
+        with mock.patch.object(workflow, "enforce_authorization", expire):
+            code, _, err = self.run_main(modules=modules)
+        self.assertEqual(code, 1, err)
+        self.assertIn("授權到期", err)
+        self.assertEqual(len(record["calls"]), 2)
+        self.assertFalse(self.out.exists())
+
     def test_rejected_json_mode_falls_back_to_schema_less_json_then_no_response_format(self):
         modules, record = fake_google_genai(["# 報告", VALID_OUTPUT], reject_response_format=True)
         code, out, err = self.run_main(modules=modules)

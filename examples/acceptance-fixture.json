@@ -586,7 +586,7 @@
     "items": [
       {
         "period_review": "期間不全，待補證",
-        "id": "H-1",
+        "id": "H1",
         "entry": "vpn-gw-01",
         "target": "erp-db-01",
         "entry_id": "A01",
@@ -624,7 +624,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-2",
+        "id": "H2",
         "entry": "vpn-gw-01",
         "target": "erp-db-01",
         "entry_id": "A01",
@@ -666,7 +666,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-3",
+        "id": "H3",
         "entry": "vpn-gw-01",
         "target": "mes-srv-01",
         "entry_id": "A01",
@@ -707,7 +707,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-4",
+        "id": "H4",
         "entry": "s3-backup-bucket",
         "target": "erp-db-01",
         "entry_id": "A10",
@@ -738,7 +738,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-5",
+        "id": "H5",
         "entry": "mail-gw-01",
         "target": "mes-srv-01",
         "entry_id": "A03",
@@ -774,7 +774,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-6",
+        "id": "H6",
         "entry": "vpn-gw-01",
         "target": "erp-db-01",
         "entry_id": "A01",
@@ -813,7 +813,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-7",
+        "id": "H7",
         "entry": "vpn-gw-01",
         "target": "mes-srv-01",
         "entry_id": "A01",
@@ -851,7 +851,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-8",
+        "id": "H8",
         "entry": "web-portal-01",
         "target": "erp-db-01",
         "entry_id": "A02",
@@ -890,7 +890,7 @@
       },
       {
         "period_review": "期間不全，待補證",
-        "id": "H-9",
+        "id": "H9",
         "entry": "ci-runner-01",
         "target": "erp-db-01",
         "entry_id": "A11",
@@ -968,8 +968,8 @@
     "requires_human": true,
     "items": [
       {
-        "id": "V-1",
-        "hypothesis": "H-1",
+        "id": "V1",
+        "hypothesis": "H1",
         "method": "授權後以外部版本確認 + 內部 BAS 模擬橫向移動",
         "authorization_required": "需書面授權",
         "authorization_status": "尚未授權主動測試",
@@ -979,8 +979,8 @@
         "success_criteria": "能否在不觸發告警的情況下自 vpn-gw-01 取得 ad-dc-01 憑證"
       },
       {
-        "id": "V-2",
-        "hypothesis": "H-2",
+        "id": "V2",
+        "hypothesis": "H2",
         "method": "設定審查（被動）",
         "authorization_required": "需 CISO 書面核准",
         "authorization_status": "尚未授權主動測試",

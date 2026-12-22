@@ -6,10 +6,13 @@ GLM（Zhipu AI / Z.ai）API 工作流程：先制型曝險分析（Preemptive Ex
   以 skills/shared/core-prompt.md 作為 system prompt，讀入 examples/synthetic-org/ 的 9 個輸入檔，
   透過 GLM 的 OpenAI 相容端點（預設）或 Anthropic 相容端點（--anthropic-compatible；端點已查證，本腳本沒有實測）
   產出 Markdown 報告與符合 output-schema.json 的 JSON。
-  載入輸入、授權範圍守門、組提示詞、兩段式對話、解析與存檔都由 skills/shared/analysis_workflow.py
+  載入輸入、授權範圍守門、組提示詞、單次或兩段式對話、解析與存檔都由 skills/shared/analysis_workflow.py
   （分析工作流程核心）負責；本檔只是 GLM 的模型 adapter（兩種端點各一種呼叫方式）。
 
-兩段式呼叫
+單次生成（--local-report）只請求 JSON，在本機補入省略的分數表並驗證。--timing 顯示耗時與可取得的用量。
+正式模式只保留合格 JSON，以下 Markdown 與原始回應存檔限合成示範。
+
+預設兩段式呼叫
   第 1 段：產出人可讀的 Markdown 報告（正體中文）。
   第 2 段：延續同一對話，只輸出符合 output-schema.json 的 JSON 物件。
           ※ GLM 是否支援 response_format={"type":"json_object"} 官方文件未能查證（待驗證），
@@ -70,11 +73,9 @@ def _usage(args, stage, reply):
         reasoning = "未知"
     if getattr(args, "timing", False):
         print(f"[用量] {stage} 輸入 {tokens['input']}，輸出 {tokens['output']}，其中推理 {reasoning}", file=sys.stderr)
-    if (reasoning == tokens["output"] and getattr(reply, "choices", None)
-            and reply.choices[0].finish_reason == "length" and not reply.choices[0].message.content):
-        raise analysis_workflow.Abort(
-            f"[中止] {stage} 回覆截斷（length），全部 {reasoning} 個輸出 token 都用於推理。"
-            "請先核對部署端的推理預算並保留回覆空間。這次不存任何輸出檔。")
+    if reasoning == tokens["output"] and getattr(reply, "choices", None) and not reply.choices[0].message.content:
+        return reasoning
+    return None
 
 
 class GlmAdapter:
@@ -133,8 +134,9 @@ class GlmAdapter:
             return "".join(getattr(block, "text", "") for block in reply.content)
         reply = analysis_workflow.single_attempt(self._openai_client(), args).chat.completions.create(model=args.model, messages=messages,
                                                               temperature=temperature, max_tokens=args.max_tokens)
-        _usage(args, stage, reply)
-        analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None), stage, args)
+        reasoning_only = _usage(args, stage, reply)
+        analysis_workflow.require_complete("chat_completions", getattr(reply.choices[0], "finish_reason", None),
+                                           stage, args, reasoning_only=reasoning_only)
         return reply.choices[0].message.content or ""
 
     def _openai_client(self):

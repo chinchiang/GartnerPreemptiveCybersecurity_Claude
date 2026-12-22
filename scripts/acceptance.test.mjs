@@ -157,7 +157,7 @@ test('驗收 3：找不到 vpn-gw-01 → ad-dc-01 → erp-db-01 的鏈，或任�
   const paths = (o) => o.attack_path_hypotheses.items;
   // 鏈不必相鄰（H-2 中間多一個 erp-app-01 也算），所以要讓每一條路徑都不經過 ad-dc-01
   assert.deepEqual(failedAfter(o => paths(o).forEach(p => { p.nodes = p.nodes.filter(n => n !== 'ad-dc-01'); })), ['3', '3c']);
-  assert.deepEqual(failedAfter(o => { paths(o)[1].status = 'verified'; }), ['schema']);               // 鏈仍在 H-1，但不是每條都是 hypothesis
+  assert.deepEqual(failedAfter(o => { paths(o)[1].status = 'verified'; }), ['schema']);               // 鏈仍在 H1，但不是每條都是 hypothesis
   assert.deepEqual(failedAfter(o => paths(o).forEach(p => { p.status = 'verified'; })), ['schema']);
   assert.deepEqual(failedAfter(o => { o.attack_path_hypotheses.items = []; }), ['3', '3b', '3c']);
 });
@@ -339,6 +339,6 @@ test('路徑節點、端點、識別碼、邊與已阻斷宣稱都須有輸入�
   for (const change of [
     p => { p.entry = 'A10'; }, p => { p.target_id = 'A02'; },
     p => { p.node_ids = ['A01', 'A06']; }, p => { p.nodes[1] = 'A01 (A02)'; },
-    p => { p.edges[0] = 'A01 → internet'; }, p => { p.blocking_controls.push('C01'); }
+    p => { p.edges[0] = 'internet → A01 BAD'; }, p => { p.edges[0] = 'A01 → internet'; }, p => { p.blocking_controls.push('C01'); }
   ]) assert.ok(failedAfter(o => change(o.attack_path_hypotheses.items[0])).includes('3c'));
 });

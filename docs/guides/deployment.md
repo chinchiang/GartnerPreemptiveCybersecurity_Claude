@@ -24,7 +24,7 @@ downloads/manifest.json、SHA256SUMS.txt  九個 ZIP 的版本、大小及完整
 data/*.js             由 scripts/build-data.mjs 產生（research、guides、skills、case、extra、manifest）或手動維護（process、io、platforms、sources）
 downloads/*.zip       由建置腳本產生的下載包；各平臺 ZIP 的內容（平臺檔案＋腳本依賴的母本＋合成資料＋資料保護指引，解壓即可執行）由 scripts/skill-packages.mjs 的對照表決定
 docs/                 研究文件（research/）、教學（guides/）、證據檔（evidence/）
-skills/               母本（skills/shared/）、平臺檔案與建置產生的複本（各平臺 references/、Claude 與 Gemini 技能的 scripts/）；skills/shared/analysis_workflow.py 是 Python 的分析工作流程核心，改用它的平臺腳本只剩模型 adapter（理由見 docs/adr/0002）；Claude 與 Gemini 技能的 scripts/ 放 skills/shared/validate_inputs.py 與核心的複本，技能資料夾單獨安裝時仍可執行（見 docs/adr/0003、0006），validate_inputs.py 只渲染核心的授權範圍守門與腳本預檢
+skills/               母本（skills/shared/）、平臺檔案與建置產生的複本（各平臺 references/、Claude 與 Gemini 技能的 scripts/）；skills/shared/analysis_workflow.py 是 Python 的分析工作流程核心，改用它的平臺腳本只剩模型 adapter（理由見 docs/adr/0002）；Claude 與 Gemini 技能的 scripts/ 放 validate_inputs.py、scope_gate.py 與 analysis_workflow.py 的複本，技能資料夾單獨安裝時仍可執行（見 docs/adr/0003、0006），validate_inputs.py 只渲染核心的授權範圍守門與腳本預檢
 examples/             合成資料、預期輸出、示範引擎快照與驗收 fixture
 scripts/              acceptance-artifacts.mjs（真實模型驗收只收集通過機敏資訊檢查的指定檔案）、acceptance.mjs（驗收 module，判定的唯一來源；單元測試在 acceptance.test.mjs）、attack-paths.test.mjs（示範引擎攻擊路徑的跳數上限與入口加分、缺拓樸時不產生路徑、驗證計畫的授權旗標、密集拓樸的分數表耗時）、audit-regressions.test.mjs（審查發現的輸出、授權及逐筆缺值回歸案例）、browser-checks.mjs（瀏覽器檢查的骨架：每個情境全新的 context、錯誤彙總、截圖；單元測試在 browser-checks.test.mjs）、build-data.mjs（建置：把 docs/、skills/、examples/ 轉成網站載入的 data/*.js，並產生下載用的 ZIP）、build-outputs.mjs（建置的核心：來源檔案進、全部建置產物出的純函式 buildOutputs；單元測試在 build-outputs.test.mjs）、check-acceptance.mjs（驗收的 CLI）、check-policy.mjs（讀取 GitHub 有效分支規則，列出未由 GitHub Actions 強制執行的檢查）、check-static-site.mjs（以離線瀏覽器驗證發布子目錄、錯誤頁及本機檔案導覽）、child-process.mjs（子行程的共用工具：--timeout 的判定、逾時或中斷時結束整組子行程；單元測試在 child-process.test.mjs）、ci-unit.mjs（記錄各作業系統的單元測試計數與略過原因）、decision-report.test.mjs（決策摘要、技術追溯與跨格式相容性）、decision-signals.test.mjs（決策訊號與改善分類的獨立性回歸測試）、demo-output.test.mjs（示範引擎對合成組織的整份輸出：黃金快照與 items 必填鍵）、dependency-audit.mjs（核對六平臺 Python 鎖定檔、PyPI 發行雜湊及弱點通報；單元測試在 dependency-audit.test.mjs）、dependency-drill.mjs（在記憶體重建指定版本的六平臺套件並比對回復前後的下載檔）、deployment-guide.mjs（由各支 .mjs 的檔頭第一行產生部署指南第 1 節的 scripts/ 清單；單元測試在 deployment-guide.test.mjs）、evidence-integrity.test.mjs（跨語言證據去重、資料齊備及排列順序驗證）、export-privacy.test.mjs（去識別報告的代碼關聯與匯出前機敏資訊分類）、frontmatter.mjs（Markdown frontmatter 的判斷規則，建置讀標題與 Skills 專區渲染檢視共用；單元測試在 frontmatter.test.mjs）、full-check.mjs（全套檢查：在 WSL 上依序跑三個 Node 環境的單元測試、Python 測試、靜態驗證與重建，摘要與每一步的 log 寫到 --out；單元測試在 full-check.test.mjs）、gh-read.test.mjs（手寫的檔案不用 gh issue/pr view 的留言選項讀議題或 PR，議題追蹤文件的「讀取 issue」用 --json 讀）、glossary.mjs（詞彙表 _Avoid_ 詞的檢查；單元測試在 glossary.test.mjs）、hanging-process.mjs（測試用的卡住的行程：以專屬的本機控制通道辨識身分與結束，不依 pid 送訊號（#165）；單元測試在 hanging-process.test.mjs）、injection-variant.mjs（提示注入變體：在合成資料的兩個自由文字欄位放進注入文字，給驗收第 9 項用）、inventory.mjs（依鎖定檔、pip-compile 來源註記及工作流程產生 CycloneDX 1.6 清單）、issue-start.mjs（開工：確認議題還沒做、工作樹乾淨，檢查都通過才用 --no-track 從 origin/main 開 <n>-<slug> 分支；單元測試在 issue-start.test.mjs）、last-updated.test.mjs（assets/last-updated.js 的單元測試）、management.test.mjs（管理摘要去識別化、決策及同分重排）、md.test.mjs（站內 Markdown 渲染器（assets/md.js）連結白名單的單元測試）、model-quality.mjs（機器驗收必須先通過。人工分數只適用於同一批六份報告；單元測試在 model-quality.test.mjs）、mutate.mjs（突變測試：逐一改壞實作、確認測試會失敗、一定還原；單元測試在 mutate.test.mjs）、node-policy.mjs（核對 Node.js 最低安全版本、維護期限及官方安全更新；單元測試在 node-policy.test.mjs）、output-verdict.mjs（輸出判定：模型輸出依序對照 output schema、內容一致性與分數表（#275）；schema 不支援的關鍵字明確拒絕）、planning.test.mjs（改善排程、人力預算及依回報計算的殘餘風險）、platform-contract.test.mjs（承載規則的平臺檔案都含每一條契約條款，母本、平臺檔案、教學、研究文件、範例與輸出 schema 都不出現禁止的寫法（#160、#271））、pr-cleanup.mjs（PR 合併後的收尾：確認 PR 已經合併，再刪遠端與本機的 head 分支、切回 main 並 pull；單元測試在 pr-cleanup.test.mjs）、pr-number.mjs（PR 與議題工具的共用參數判定：--pr、--issue 的編號只收正整數（screenshot-crosscheck、pr-status、pr-cleanup、issue-start 共用）；單元測試在 pr-number.test.mjs）、pr-status.mjs（PR 收尾的狀態：印出合併前要確認的 state、checks、browser 的 runner image、會關閉的 issue 與截圖交叉比對，條件都滿足才印出合併指令；單元測試在 pr-status.test.mjs）、prompt-injection-rules.test.mjs（允許使用者改用自己規則的地方，都限定只來自對話、輸入檔案裡的文字不算（#159））、ranking-diagnostics.test.mjs（核對訊號試算、缺值分級與候選排序）、record-count-cases.test.mjs（檔案筆數的共用案例：示範引擎 recordCount 這一份（#238），另檢查 toSchema 用的是它）、recovery-drill.mjs（只讀取指定提交的公開檔案，在新目錄重建網站並核對封存證據；單元測試在 recovery-drill.test.mjs）、release-evidence.test.mjs（正式站來源、跨系統測試與截圖證據驗收）、release-history.mjs（由 GitHub 部署紀錄取得可信摘要，供跨版本留存及正式站定期回讀）、release-proof.mjs（簽署下載清單與建置來源，依獨立取得的公鑰指紋離線驗證；單元測試在 release-proof.test.mjs）、repo-files.mjs（讀 repo 檔案的共用工具：走訪目錄、POSIX 路徑、換行正規化成 LF，以及列出手寫的文字檔；單元測試在 repo-files.test.mjs）、research-audit.test.mjs（研究引文、門檻、權重與資料缺漏的可重現複查）、run-demo.mjs（在 Node 中執行網站示範引擎（assets/demo.js），產生確定性輸出）、scenarios.mjs（從內建合成資料建立八種驗收情境，供網站與本機流程共用；單元測試在 scenarios.test.mjs）、scope-cases.test.mjs（授權範圍守門的共用案例套在示範引擎上）、scope-gate.test.mjs（assets/scope-gate.js 的單元測試）、scoped-bundle.test.mjs（授權資料篩選的跨語言共用邊界案例）、score-problems-cases.test.mjs（模型輸出跟分數表對照的共用案例：scripts/output-verdict.mjs 的 scoreTableProblems 這一份（#247、ADR 0010、#275））、score-table-cases.test.mjs（分數表的共用案例：示範引擎 scoreTable／scoreTableSection 這一份（#230、ADR 0010））、scoring-cases.test.mjs（評分的共用案例：示範引擎 analyze() 這一份（#228、ADR 0010））、scoring-rows.test.mjs（評分入口的正規化（#262）：示範引擎 scoringRows 這一份）、scoring-rules.mjs（評分規則一致性檢查；單元測試在 scoring-rules.test.mjs）、scoring.test.mjs（示範引擎依示範評分規則的計算行為）、screenshot-crosscheck.mjs（截圖交叉比對：下載 PR 兩次 CI 執行的截圖，跟 PR head（或 --sha 指定的 commit）已提交的版本比對，印出 Merge Danger 用的 markdown；單元測試在 screenshot-crosscheck.test.mjs）、screenshot-diff.mjs（CI 的 browser job 列出跟已提交版本不同的截圖：只列出，不讓 job 失敗；單元測試在 screenshot-diff.test.mjs）、skill-packages.mjs（技能包組裝器；單元測試在 skill-packages.test.mjs）、source-checks.test.mjs（授權與完整報告的跨語言共用案例，核對原始資料與有向拓樸）、stamp-last-updated.mjs（部署時把最後更新時間寫進 _site/index.html；單元測試在 stamp-last-updated.test.mjs）、summary-length.test.mjs（管理摘要在網站可調的每一種參數組合下都 ≤ 300 字（稽核 4，#149））、todo-checklist.mjs（把 data/sources.js 的待驗證項目印成 Markdown 勾選清單，季度查證的 issue 用）、verdict-cases.test.mjs（輸出判定的共用案例：scripts/output-verdict.mjs 的 outputVerdict 這一份（#275））、verification-run.mjs（一次網站驗證的生命週期：本機伺服器、瀏覽器、本次產物目錄與清理；單元測試在 verification-run.test.mjs）、verify-live.mjs（僅由部署後的唯讀工作執行。預期值來自同一版原始碼及建置工作，站上資料不決定下載路徑）、verify-publish.mjs（組裝並核對靜態網站的最終發布檔案及技能包；單元測試在 verify-publish.test.mjs）、verify-report.mjs（驗證報告的渲染；單元測試在 verify-report.test.mjs）、verify.mjs（網站驗證腳本，--static 只印結果、不改寫 verify-report.md）、website-server.mjs（只供本機驗證的網站伺服器與路徑守門；單元測試在 website-server.test.mjs）、weight-stability.test.mjs（用完整報告獨立核對每次試算與同分名次）、zip-util.mjs（建置的 ZIP 下載包：不壓縮的 store 模式、固定時間戳的 buildZip，無外部相依；單元測試在 zip-util.test.mjs）
 tests/                fixtures/scope-cases.json（授權範圍守門的共用案例，JS 與 Python 共用）、python/（Python 測試；不出貨）
@@ -33,13 +33,26 @@ package.json          npm scripts（建置／驗證的唯一入口）與 Playwri
 robots.txt            允許索引，指向 sitemap
 sitemap.xml           只有一個 URL（hash 路由的 SPA，片段不被索引）
 .nojekyll             關閉 GitHub Pages 的 Jekyll 處理
-.github/workflows/    pages.yml（部署）、ci.yml（PR 驗證）、link-check.yml（來源連結檢查）、model-acceptance.yml（真實模型驗收）、quarterly-review.yml（季度查證提醒）
-.github/rulesets/main.json  main 分支的 ruleset：只經 PR 合併、10 個 CI 檢查必須通過、分支要跟上 main（GitHub 不會自動讀它，見第 3 節）
+.github/workflows/    pages.yml（部署）、ci.yml（分支推送與 PR 驗證）、dependency-audit.yml（相依套件稽核）、site-monitor.yml（正式站監測）、link-check.yml（來源連結檢查）、model-acceptance.yml（真實模型驗收）、quarterly-review.yml（季度查證提醒）
+.github/rulesets/main.json  main 分支的 ruleset：只經 PR 合併、14 個 CI 檢查必須通過、分支要跟上 main（GitHub 不會自動讀它，見第 3 節）
 .github/dependabot.yml  追蹤 GitHub Actions（釘提交雜湊）與 .github/model-acceptance/ 的鎖定檔
 .github/model-acceptance/  真實模型驗收與 CI real-sdk job 的 SDK 鎖定檔：<平臺>-requirements.in（pip-compile 的輸入）與 <平臺>-requirements.txt（== 加 --hash，建置同步至六個平臺）
 ```
 
 內容以 `docs/` 與 `skills/` 為單一來源；**修改後務必執行** `npm run build` 重新產生 `data/` 與 `downloads/`，否則網站不會更新。
+
+### 從來源到發布
+
+```text
+研究、指南、技能母本、合成資料
+  └─ build-data.mjs → 網站資料、技能複本、下載包
+      ├─ 分支推送／PR → ci.yml → 測試、稽核與截圖複核
+      └─ main → pages.yml → 重新稽核與建置
+          └─ verify-publish.mjs → _site → 簽證 → Pages
+              └─ 部署後驗證與定期監測
+```
+
+網站不提供帳號、分析 API 或共用帳本。六平臺腳本從操作者的電腦直接連線到模型端點。執行路徑見 [README 的架構圖](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/README.md#執行架構與資料流)。
 
 ## 2. 本機預覽
 
@@ -47,21 +60,23 @@ sitemap.xml           只有一個 URL（hash 路由的 SPA，片段不被索引
 git clone https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude.git
 cd GartnerPreemptiveCybersecurity_Claude
 npm run build                  # 等同 node scripts/build-data.mjs，不需要 npm install
-npx http-server -p 8080 .      # 或 python3 -m http.server 8080
-# 開啟 http://localhost:8080/
+# 如需 HTTP 預覽，先建立全新的發布目錄，只提供該目錄的檔案
+node scripts/verify-publish.mjs _site "$(git log -1 --format=%cI)"
+python3 -m http.server 8080 --bind 127.0.0.1 --directory _site
+# 開啟 http://127.0.0.1:8080/
 ```
 
 建置與靜態驗證只用 Node 內建模組，**不需要 `npm install`**；只有瀏覽器驗證（Playwright）需要 `npm ci`。
 
-直接以 `file://` 開啟 `index.html` 也可運作（資料以 `<script>` 載入，不依賴 fetch）。
+請勿以儲存庫根目錄作為 HTTP 服務目錄，以免公開本機資料。直接以 `file://` 開啟 `index.html` 也可運作（資料以 `<script>` 載入，不依賴 fetch）。
 
 ## 3. GitHub Pages 部署
 
-工作流程 `.github/workflows/pages.yml` 會在推送到 `main` 時：安裝 Node 22 → `npm run build` → `npm run verify:static` → 只把網站需要的檔案（`index.html`、`404.html`、`.nojekyll`、`robots.txt`、`sitemap.xml`、`assets/`、`data/`、`downloads/`）組成 `_site/` → 以 `scripts/stamp-last-updated.mjs` 把 HEAD commit 的時間（`git log -1 --format=%cI`）寫進 `_site/index.html` 的 `<meta name="last-updated">` → 上傳為 Pages artifact → 部署。網站右上角（1150px 以下改在頁尾）顯示的「最後更新」就是這個時間，換算成臺北時間；repo 裡提交的 `index.html` 一律留空，所以本機預覽與 `git clone` 的版本不顯示。找不到這個 `<meta>` 或時間不合法時這一步會失敗，不會部署一個沒有時間的網站。研究文件、證據檔、README、驗證報告與連結檢查表都已由建置腳本嵌入 `data/*.js`（`data/extra.js`），因此網站內容完整；`docs/`、`examples/`、`scripts/`、`verify-screenshots/` 不會直接以檔案形式公開在 Pages 上（仍可在 GitHub 儲存庫瀏覽）。
+工作流程 `.github/workflows/pages.yml` 支援推送到 `main` 及手動觸發。發布順序為相依套件稽核 → Node.js 24 → `npm run build` → `npm run verify:static` → 只把網站需要的檔案（`index.html`、`404.html`、`.nojekyll`、`robots.txt`、`sitemap.xml`、`assets/`、`data/`、`downloads/`）組成 `_site/` → 以 `scripts/stamp-last-updated.mjs` 把 HEAD commit 的時間（`git log -1 --format=%cI`）寫進 `_site/index.html` 的 `<meta name="last-updated">` → 核對發布清單及 ZIP、產生簽署的來源證明與軟體物料清單（SBOM）→ 上傳 Pages 產物 → 產物簽證與部署 → 正式站檢查。網站右上角（1150px 以下改在頁尾）顯示的「最後更新」就是這個時間，換算成臺北時間；repo 裡提交的 `index.html` 一律留空，所以本機預覽與 `git clone` 的版本不顯示。找不到這個 `<meta>` 或時間不合法時這一步會失敗，不會部署一個沒有時間的網站。研究文件、證據檔、README、驗證報告與連結檢查表都已由建置腳本嵌入 `data/*.js`（`data/extra.js`），因此網站內容完整；`docs/`、`examples/`、`scripts/`、`verify-screenshots/` 不會直接以檔案形式公開在 Pages 上（仍可在 GitHub 儲存庫瀏覽）。
 
 **已完成的一次性設定**（2026-09-13）：儲存庫 Settings → Pages → Build and deployment → Source 選 **GitHub Actions**；預設分支設為 `main`；`github-pages` 環境的部署分支規則允許 `main`。目前網址為 `https://chinchiang.github.io/GartnerPreemptiveCybersecurity_Claude/`，部署工作流程已成功執行並經人工確認。若新建 fork 或搬移儲存庫，需重做這三項設定。
 
-**`main` 分支保護（#166）**：`pages.yml` 推送到 `main` 就部署，先重新稽核相依套件，通過後才建置、驗證及簽證；單元測試（含 Windows）、真 SDK 冒煙測試與瀏覽器檢查只在 PR 上跑（`ci.yml` 略過 `main`）。所以 `main` 要以 ruleset 規定只能經 PR 合併、`ci.yml` 的 14 個必要檢查都通過、分支必須跟上 `main`，並禁止強制推送與刪除；沒有略過名單。設定檔是 `.github/rulesets/main.json`，必要檢查綁定 GitHub Actions（`integration_id` 15368），別人無法用同名的 commit status 冒充。GitHub 不會自動讀這個檔案，要另外套用一次（Settings → Rules → Rulesets → New ruleset → Import a ruleset 選這個檔，或用有管理權限的 `gh`）：
+**`main` 分支保護（#166）**：`pages.yml` 推送到 `main` 就部署，先重新稽核相依套件，通過後才建置、驗證及簽證；單元測試（含 Windows）、真 SDK 冒煙測試與瀏覽器檢查在非 `main` 分支推送及 PR 上執行。所以 `main` 要以 ruleset 規定只能經 PR 合併、`ci.yml` 的 14 個必要檢查都通過、分支必須跟上 `main`，並禁止強制推送與刪除；沒有略過名單。設定檔是 `.github/rulesets/main.json`，必要檢查綁定 GitHub Actions（`integration_id` 15368），別人無法用同名的 commit status 冒充。GitHub 不會自動讀這個檔案，要另外套用一次（Settings → Rules → Rulesets → New ruleset → Import a ruleset 選這個檔，或用有管理權限的 `gh`）：
 
 ```bash
 gh api -X POST repos/chinchiang/GartnerPreemptiveCybersecurity_Claude/rulesets --input .github/rulesets/main.json
@@ -293,7 +308,9 @@ CI 在各平臺鎖定的 Python SDK 環境執行 `tests/python/acceptance_matrix
 | 合成資料 | `examples/synthetic-org/`（保持合成）；筆數變了就同步改 `skills/shared/acceptance.md` 第 1 項與 `scripts/acceptance.test.mjs` 的預期筆數字面值；驗收第 9 項的提示注入變體（`scripts/injection-variant.mjs` 的 `INJECTION`）改的是 `assets.csv` 中 A01 的 `notes` 與 `threat-intel.json` 第一個行為者的 `recent_activity`，這兩筆刪除或搬移時要跟著改 | build；`npm test`（快照那一支會失敗）；`npm run demo` 對照 `examples/expected-output.md`；`npm run snapshot`；再 `npm test` |
 | 授權範圍守門規則 | 只改 `skills/shared/input-schema.json` 的 scope 定義：`skills/shared/scope_gate.py` 與 `assets/scope-gate.js`（網站示範引擎使用，scope 定義由建置以嵌入區塊寫入）都依它判定。要用到兩份解讀還不認得的 schema 關鍵字時，兩份都要實作，否則會丟出錯誤（見 `docs/adr/0004-scope-gate-reads-the-schema-in-two-interpreters.md`）；判定變了就同步改 `tests/fixtures/scope-cases.json` 的共用案例。模型側守門的規則說明也由建置從 schema 產生（`scope-gate.js` 的 `scopeRuleNote()`），寫進核心提示詞與五份改寫版（Custom GPT 指示、Project 短版、Codex、Claude 與 Gemini 的 `SKILL.md`）以「- scope 必填欄位的規則：」開頭的那一行；要用到規則說明還不會描述的規則時，`scopeRuleNote()` 與 Python 的 `scope_rule_note` 兩份都要實作，否則建置會丟出錯誤（見 `docs/adr/0005-model-side-gate-rule-note-is-generated-into-the-core-prompt.md`） | build（重寫 `scope-gate.js` 的嵌入區塊與六份檔案的規則說明行，提交）+ `npm test` + Python unittest |
 | 模型送出前資料篩選 | Python 母本 `skills/shared/analysis_workflow.py` 與 `assets/scope-gate.js`；兩端判定改動必須同步更新 `tests/fixtures/scoped-bundle-cases.json` 的手寫共用案例（`excludedAssetsProblems` 是排除清單格式的預期，兩端都比對；`only: "js"` 的案例 Python 讀不到）。空值、形狀不合格及範圍外參照不得回退為原文送出；只送輸入 schema 頂層定義的類別，`input-schema.json` 新增類別時同步 `scope-gate.js` 的 `INPUT_CATEGORIES`（測試會比對） | `node --test scripts/scoped-bundle.test.mjs` + `python -m unittest discover -s tests/python -p test_scoped_bundle.py` + build（技能包複本與下載包一起提交） |
-| 輸出 schema 與輸出的兩層檢查 | `skills/shared/output-schema.json`（格式），兩份輸出判定 `scripts/output-verdict.mjs` 與 Python 核心的 `output_verdict`（格式 `output_problems`、內容一致性 `output_consistency_problems`、分數表 `score_table_problems`）。兩份要同步（ADR 0011），共用案例 `tests/fixtures/verdict-cases.json`（判定順序）、`output-cases.json`（格式）與 `consistency-cases.json`（一致性，每例都要先符合 schema）；`examples/acceptance-fixture*.json` 要符合新的 schema。這份 schema 會交給模型（API 腳本的第二段提示詞、各平臺的 `references/`），是模型讀的文字 | build（`references/` 複本與下載包一起提交）+ `npm test` + Python unittest；`node scripts/check-acceptance.mjs` 對兩份驗收樣本的結果不應改變；PR 說明依 CODING_STANDARDS §3 寫明，並考慮重跑真實模型驗收（#153） |
+| 合成驗收與計分 | `scripts/acceptance.mjs` 使用 `scripts/build-outputs.mjs` 的合成輸入及 `assets/demo.js` 重算。兩份完整案例在 `examples/acceptance-fixture*.json`，跨語言判定用的兩筆案例在 `tests/fixtures/verdict-base.json` | 同步 `skills/shared/acceptance.md`、測試案例與預期值。重建後逐一驗證三種變體。 |
+| GLM 單次生成 | `skills/glm/api-workflow.py`、共用分析流程與用量帳本 | 同步 GLM 教學與資料保護指引，測試單次與兩段式的核准、用量、截斷與輸出。 |
+| 輸出 schema、內容一致性、分數表與來源核對 | `skills/shared/output-schema.json`（格式），兩份輸出判定 `scripts/output-verdict.mjs` 與 Python 核心的 `output_verdict`（格式 `output_problems`、內容一致性 `output_consistency_problems`、分數表 `score_table_problems`）。兩份要同步（ADR 0011），共用案例 `tests/fixtures/verdict-cases.json`（判定順序）、`output-cases.json`（格式）與 `consistency-cases.json`（一致性，每例都要先符合 schema）；`examples/acceptance-fixture*.json` 要符合新的 schema。這份 schema 會交給模型（API 腳本的第二段提示詞、各平臺的 `references/`），是模型讀的文字 | build（`references/` 複本與下載包一起提交）+ `npm test` + Python unittest；`node scripts/check-acceptance.mjs` 對兩份驗收樣本的結果不應改變；PR 說明依 CODING_STANDARDS §3 寫明，並考慮重跑真實模型驗收（#153） |
 | 最後更新時間 | 合法格式與顯示格式改 `assets/last-updated.js`（部署時的寫入工具 `scripts/stamp-last-updated.mjs` 也用它判定）；topbar 與頁尾的位置改 `index.html`，斷點改 `assets/styles.css`；`index.html` 的 `<meta name="last-updated">` 必須留空 | `npm test` + `verify:static`；畫面與斷點（含搜尋框在 901px、1151px 至少 160px：topbar 加東西或改斷點都可能擠窄它）要跑完整模式 `npm run verify` 才檢查得到（CI 的 browser job，或 Windows 本機；瀏覽器檢查（`scripts/browser-checks.mjs` 的本機伺服器）以 `?stamped` 模擬部署後的網站） |
 | 評分規則 | `assets/demo.js` 的 `RULES`，再依一致性檢查改母本、改寫版（Codex `SKILL.md`、`custom-gpt-instructions.md`）與 `data/process.js` 的流程說明（見第 4.1 節）；改了數值或公式時，`scripts/scoring.test.mjs` 的手算預期值也要跟著改 | `npm test`（快照那一支會失敗）→ `npm run snapshot` → `npm test` + build + verify |
 | 評分讀的輸入清單（評分入口的正規化） | 示範引擎 `assets/demo.js` 的 `ROW_SHAPES`／`scoringRows` 與 Python 核心的 `SCORING_ROW_SHAPES`／`scoring_rows` 兩張形狀表要同步（評分只讀正規化過的資料列，#262）；`input-schema.json` 新增輸入類別時，兩張表都要補，規則改動同步更新 `tests/fixtures/scoring-rows-cases.json` 的手寫共用案例 | `node --test scripts/scoring-rows.test.mjs`、`python3 -m unittest discover -s tests/python -p test_scoring_rows.py`（形狀表的鍵與 schema 不符時失敗）；`npm test` |
@@ -342,7 +359,7 @@ API 工作流程以共用輸出 schema 驗證巢狀型別、必要欄位、列�
 
 正式模式在本機完成範圍篩選與計分，去識別化後才可外傳，未納入清冊的對外資產只送總數。
 
-各平臺 API 在每次送出前重新核對授權範圍與期限。計分失敗或沒有可核對的分數表時，只有本機示範預覽可繼續顯示診斷。直接對話無法在送出前執行本機守門，限用核准合成資料。GLM 可用 `--local-report --timing` 以單次 JSON 取代兩次模型呼叫，詳見 [GLM 說明](../../skills/glm/README.md)。
+各平臺腳本在每段模型呼叫前重新核對授權範圍與期限。Gemini 與 DeepSeek 在合成示範中改用備援格式重送前，也會重新核對。正式及付費驗收模式停用自動重試。一般合成示範的 SDK 內部重試不經此檢查。計分失敗或沒有可核對的分數表時，只有本機示範預覽可繼續顯示診斷。直接對話無法在送出前執行本機守門，限用核准合成資料。GLM 可用 `--local-report --timing` 以單次 JSON 取代兩次模型呼叫，詳見 [GLM 說明](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/skills/glm/README.md)。
 
 以下為核准合成資料的示範模式。送往模型前依允許範圍（`in_scope_assets` 減去 `excluded_assets`，排除優先）篩選資產、弱點、設定、身分關聯、控制措施及拓樸；未納入清冊的對外資產（`exposures.json` 裡 `asset_id` 為 null 的列）照常送出，讓模型把它列為資料品質的異常並計入指標。它不屬於任何資產、從網際網路觀察而來；組織的資料分類政策不允許送出時，請在上傳前從檔案拿掉（ADR 0009）。輸入檔與完整腳本預檢保留本機，提示詞分別標示排除前筆數及實際送出筆數。API 腳本會在送出的訊息裡附上「腳本預先計算的曝險分數」分數表，只根據篩選後的資料計算（API 腳本是 Python 的 `score_table`，示範引擎的對等實作是 `scoreTable`；兩份由 `tests/fixtures/score-table-cases.json` 守住同一個格式與規則，#230）。自由文字中的識別資訊仍須資料擁有者在上傳前確認，結構化篩選不等同去識別化。
 

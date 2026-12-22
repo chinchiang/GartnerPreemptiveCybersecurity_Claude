@@ -112,6 +112,7 @@ class DeepSeekAdapter:
                 raise
             print(f"[警告] JSON Output 模式被端點拒絕（{type(exc).__name__}: {exc}）；改以提示詞要求純 JSON 重試一次。",
                   file=sys.stderr)
+            analysis_workflow.recheck_authorization(args)
             kwargs.pop("response_format")
             reply = client.chat.completions.create(**kwargs)
         analysis_workflow.record_usage(args, stage, reply)
