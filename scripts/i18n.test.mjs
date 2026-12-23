@@ -109,3 +109,10 @@ test('htmlLang()：<html lang> 用的語言代碼，中文是 zh-Hant、英文�
   I18N.setLang('en');
   assert.equal(I18N.htmlLang(), 'en');
 });
+
+test('行動版 dock 的短標籤：每個都是完整的 2 字詞（或對應的英文單字），不是導覽名稱截斷的結果（#442）', () => {
+  const { STRINGS } = load().I18N;
+  const dock = (lang) => ['home', 'process', 'skills', 'case', 'sources'].map(k => STRINGS[lang][`dock.${k}`]);
+  assert.deepEqual(dock('zh'), ['首頁', '流程', 'Skills', '案例', '來源']);
+  assert.deepEqual(dock('en'), ['Home', 'Process', 'Skills', 'Case', 'Sources']);
+});

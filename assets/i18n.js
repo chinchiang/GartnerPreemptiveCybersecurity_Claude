@@ -54,12 +54,12 @@
       'nav.dataProtection': '資料保護與安全使用',
       'nav.sources': '證據與來源',
       'nav.deploy': '部署與維護',
-      // 行動版 dock 的短標籤：維持改用字串表之前的顯示（名稱去掉括號與「／」之後，取前 5 個字）
+      // 行動版 dock 的短標籤：每個都是 2 個中文字（或對應的英文單字），是導覽名稱的完整縮寫，不截斷；dock 五格平分 320px 也放得下
       'dock.home': '首頁',
-      'dock.process': '可執行流程',
-      'dock.skills': 'Skill',
-      'dock.case': '案例互動展',
-      'dock.sources': '證據與來源',
+      'dock.process': '流程',
+      'dock.skills': 'Skills',
+      'dock.case': '案例',
+      'dock.sources': '來源',
       'footer.repo': '儲存庫：',
       'footer.note': '本站內容以正體中文撰寫，保留必要英文專有名詞。Gartner 為 Gartner, Inc. 之商標；本站與 Gartner 無關，引用僅限公開資料並標示來源。所有示範資料皆為合成。',
       'tag.fact': 'Gartner 明確陳述',
