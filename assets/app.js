@@ -16,7 +16,12 @@
   const REPO_PUBLIC = true;
   const PLATFORM_META = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok', glm: 'GLM', deepseek: 'DeepSeek', gemini: 'Gemini', shared: '共用規格' };
   const PLATFORM_ORDER = ['shared', 'chatgpt', 'claude', 'grok', 'glm', 'deepseek', 'gemini'];
+  // 介面字串一律從 assets/i18n.js 的字串表取（tx 回傳純文字，key 以 Html 結尾的除外）
+  const tx = (key, vars) => window.I18N.t(key, vars);
+  // 內容標記：還沒翻譯的頁面（#421–#423 之前）照舊用中文的 TAG；已翻譯的頁面（首頁）用 tags() 依目前語言產生
   const TAG = { fact: '<span class="pill fact">Gartner 明確陳述</span>', third: '<span class="pill">其他來源</span>', infer: '<span class="pill infer">本專案推論</span>', rec: '<span class="pill rec">建議</span>', todo: '<span class="pill todo">待驗證</span>' };
+  const pill = (cls, key) => `<span class="pill${cls ? ` ${cls}` : ''}">${esc(tx(key))}</span>`;
+  const tags = () => ({ fact: pill('fact', 'tag.fact'), third: pill('', 'tag.third'), infer: pill('infer', 'tag.infer'), rec: pill('rec', 'tag.rec'), todo: pill('todo', 'tag.todo') });
   const VERIFICATION = {
     full: ['已讀全文', 'fact'], 'snippet-multi': ['多來源逐字摘錄', 'fact'], 'snippet-single': ['單一摘錄逐字', 'infer'], paraphrase: ['轉述', 'infer'],
     github: ['官方 GitHub 全文', 'fact'], blocked: ['官方 URL 存在但無法開啟', 'todo'], summary: ['僅公開摘要', 'infer'], 'user-provided': ['使用者提供', 'todo']
@@ -36,15 +41,15 @@
   }
   async function copyText(text) {
     const epoch = exportEpoch;
-    try { await navigator.clipboard.writeText(text); if (epoch === exportEpoch) toast('已複製到剪貼簿'); }
+    try { await navigator.clipboard.writeText(text); if (epoch === exportEpoch) toast(tx('toast.copied')); }
     catch {
       if (epoch !== exportEpoch) return;
       const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('aria-hidden', 'true');
       ta.className = 'copy-buffer';
       try {
         document.body.appendChild(ta); ta.select();
-        toast(document.execCommand('copy') ? '已複製到剪貼簿' : '複製失敗，請手動選取');
-      } catch { toast('複製失敗，請手動選取'); }
+        toast(tx(document.execCommand('copy') ? 'toast.copied' : 'toast.copyFailed'));
+      } catch { toast(tx('toast.copyFailed')); }
       finally { ta.value = ''; ta.remove(); }
     }
   }
@@ -58,7 +63,7 @@
       a.remove();
       setTimeout(() => { if (pendingUrls.delete(url)) URL.revokeObjectURL(url); }, 1000);
     }
-    toast(`已開始下載 ${name}`);
+    toast(tx('toast.download', { name }));
   }
   const srcLink = (id) => {
     const s = D.sources.find(x => x.id === id);
@@ -95,15 +100,17 @@
     '/': viewHome, '/methodology': viewMethodology, '/process': viewProcess, '/io': viewIO, '/platforms': viewPlatforms,
     '/skills': viewSkills, '/guides': viewGuides, '/case': viewCase, '/sources': viewSources, '/data-protection': viewProtection, '/deploy': viewDeploy
   };
-  // [路由, 名稱, 側欄圖示（幾何符號，不用 emoji 以維持字型一致）, 英文 eyebrow]
+  // [路由, 名稱的 key（字串表的 nav.<key>，dock 另用 dock.<key>）, 側欄圖示（幾何符號，不用 emoji 以維持字型一致）, 英文 eyebrow]
   const NAV = [
-    ['總覽', [['/', '首頁', '⌂', 'OVERVIEW'], ['/methodology', '方法論導覽', '◆', 'METHODOLOGY'], ['/process', '可執行流程', '⇄', 'EXECUTABLE PROCESS'], ['/io', 'Inputs／Outputs 對照', '▦', 'INPUTS & OUTPUTS']]],
-    ['實作', [['/platforms', '平臺比較', '⬡', 'PLATFORM MATRIX'], ['/skills', 'Skills 專區', '✎', 'SKILLS LIBRARY'], ['/guides', '安裝與使用教學', '▶', 'SETUP GUIDES'], ['/case', '案例互動展示', '◎', 'INTERACTIVE CASE']]],
-    ['證據', [['/data-protection', '資料保護與安全使用', '◇', 'DATA PROTECTION'], ['/sources', '證據與來源', '≡', 'EVIDENCE & SOURCES'], ['/deploy', '部署與維護', '⚙', 'DEPLOYMENT']]]
+    ['overview', [['/', 'home', '⌂', 'OVERVIEW'], ['/methodology', 'methodology', '◆', 'METHODOLOGY'], ['/process', 'process', '⇄', 'EXECUTABLE PROCESS'], ['/io', 'io', '▦', 'INPUTS & OUTPUTS']]],
+    ['build', [['/platforms', 'platforms', '⬡', 'PLATFORM MATRIX'], ['/skills', 'skills', '✎', 'SKILLS LIBRARY'], ['/guides', 'guides', '▶', 'SETUP GUIDES'], ['/case', 'case', '◎', 'INTERACTIVE CASE']]],
+    ['evidence', [['/data-protection', 'dataProtection', '◇', 'DATA PROTECTION'], ['/sources', 'sources', '≡', 'EVIDENCE & SOURCES'], ['/deploy', 'deploy', '⚙', 'DEPLOYMENT']]]
   ];
   // 行動版底部 dock 只放最常用的五個路由
   const DOCK = ['/', '/process', '/skills', '/case', '/sources'];
   const navItem = (path) => NAV.flatMap(g => g[1]).find(r => r[0] === path);
+  const navName = (key) => tx(`nav.${key}`);
+  const routeOf = (key) => NAV.flatMap(g => g[1]).find(r => r[1] === key)[0];
   /** 每頁標題上方的 eyebrow 小標（CRW 式區段標題） */
   // 頁面標題（h1）：eyebrow 取自導覽表；note 為右側說明（可省略）
   const heading = (path, h1, note) => `<div class="section-heading"><div><p class="eyebrow">${esc(navItem(path)?.[3] || '')}</p><h1>${h1}</h1></div>${note ? `<p class="section-note">${note}</p>` : ''}</div>`;
@@ -124,11 +131,14 @@
     const view = routes[path] || viewNotFound;
     const main = $('#main');
     main.innerHTML = '';
+    // 英文模式下，還沒翻譯的頁面內文只有中文：整個 main 標 lang="zh-Hant"（螢幕閱讀器才用中文念）；中文模式不加屬性
+    if (window.I18N.getLang() !== 'zh' && !TRANSLATED_VIEWS.has(view)) main.setAttribute('lang', 'zh-Hant'); else main.removeAttribute('lang');
     lastPath = path;
-    document.title = `${(NAV.flatMap(g => g[1]).find(r => r[0] === path) || ['', 'Preemptive Cybersecurity'])[1]} · 先制型資安 Playbook`;
+    const item = navItem(path);
+    document.title = `${item ? navName(item[1]) : 'Preemptive Cybersecurity'} · ${tx('site.name')}`;
     $$('.sidebar nav a, .mobile-dock a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === `#${path}` ? 'page' : 'false'));
     $('.sidebar').classList.remove('open'); $('#menu-btn').setAttribute('aria-expanded', 'false');
-    try { view(main, parseQuery(hash)); } catch (e) { main.innerHTML = `<div class="callout danger"><strong>頁面渲染錯誤：</strong>${esc(e.message)}</div>`; console.error(e); }
+    try { view(main, parseQuery(hash)); } catch (e) { main.innerHTML = `<div class="callout danger"><strong>${esc(tx('shell.renderError'))}</strong>${esc(e.message)}</div>`; console.error(e); }
     $$('a[href*="data-protection.md"]', main).forEach(a => { if (/(^|\/)data-protection\.md$/.test(a.getAttribute('href'))) a.href = '#/data-protection'; });
     let anchor = hash.split('#')[2];
     if (anchor) { try { anchor = decodeURIComponent(anchor); } catch { } const el = document.getElementById(anchor); if (el) { el.scrollIntoView(); el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); return; } }
@@ -138,7 +148,7 @@
 
   // ---------- 首頁 ----------
   /** 主視覺：純 SVG 幾何圖（盾牌＋雷達環＋三節點攻擊路徑），顏色全部來自 token，淺／深色自動切換 */
-  const HERO_SVG = `<svg viewBox="0 0 320 320" role="img" aria-label="先制型資安示意：雷達掃描中的盾牌與被標記的攻擊路徑" xmlns="http://www.w3.org/2000/svg">
+  const heroSvg = () => `<svg viewBox="0 0 320 320" role="img" aria-label="${esc(tx('home.heroAlt'))}" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="hg-shield" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--violet)"/><stop offset=".55" stop-color="var(--pink)"/><stop offset="1" stop-color="var(--orange)"/></linearGradient>
       <linearGradient id="hg-path" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--cyan)"/><stop offset="1" stop-color="var(--blue)"/></linearGradient>
@@ -157,53 +167,48 @@
     const gartnerCount = D.sources.filter(s => s.type === 'gartner').length;
     const inputs = D.io.filter(i => i.kind === 'input').length, outputs = D.io.filter(i => i.kind === 'output').length;
     const dirs = PLATFORM_ORDER.filter(p => D.skills.some(s => s.platform === p)).length;
-    const TILES = [['#/methodology', '方法論導覽', '定義、目標、與傳統偵測回應的關係、與 CTEM／威脅情資／攻擊面管理等概念的關聯，每項標明來源或推論。'],
-      ['#/process', '可執行流程', '八個步驟：目的、輸入、處理、輸出、限制與人工決策點。可點選步驟查看對應的 inputs/outputs。'],
-      ['#/io', 'Inputs／Outputs 對照', '依流程階段、必要性、使用對象篩選；每項含來源、格式、頻率、品質、敏感度、範例與缺漏替代方案。'],
-      ['#/platforms', '平臺比較', '六個平臺的模型、承載應用、自訂機制、工具呼叫、檔案與限制，含查證狀態。'],
-      ['#/skills', 'Skills 專區', '共用任務規格 + 各平臺完整檔案，一鍵複製與下載（含 ZIP）。'],
-      ['#/guides', '安裝與使用教學', '切換平臺查看逐步設定、使用範例、驗收方式與常見問題。'],
-      ['#/case', '案例互動展示', '以合成資料示範輸入如何影響優先序、攻擊路徑假設與輸出；可切換輸入與權重。'],
-      ['#/data-protection', '資料保護與安全使用', '先確認哪些資料可外傳，了解本機預覽、核准流程、資料保存及清理方式。'],
-      ['#/sources', '證據與來源', '所有引用連結、發布日期、查閱日期、查證等級、付費牆狀態、原始證據檔與待驗證清單。']];
+    // 導覽表的 key → [連結, 名稱, 說明]：名稱沿用導覽（nav.<key>），說明是 home.tile.<key>
+    const TILES = ['methodology', 'process', 'io', 'platforms', 'skills', 'guides', 'case', 'dataProtection', 'sources']
+      .map(key => [`#${routeOf(key)}`, navName(key), tx(`home.tile.${key}`)]);
+    const tag = tags();
     el.innerHTML = `
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Gartner Preemptive Cybersecurity · Research &amp; Skills</p>
-          <h1><span>Gartner Preemptive Cybersecurity</span><span class="gradient-text">先制型資安 Playbook</span></h1>
-          <p class="hero-lede">從 Gartner 公開資料出發，拆解先制型資安的必要輸入、處理流程與可能輸出；再將可驗證的概念轉為可在 ChatGPT、Claude、Grok、GLM、DeepSeek、Gemini 上執行的 skills 或等效工作流程，並以合成資料示範。</p>
+          <h1><span>Gartner Preemptive Cybersecurity</span><span class="gradient-text">${esc(tx('home.heroTitle'))}</span></h1>
+          <p class="hero-lede">${esc(tx('home.lede'))}</p>
           <div class="btn-row hero-actions">
-            <a class="btn" href="#/methodology">閱讀方法論研究 <span aria-hidden="true">↘</span></a>
-            <a class="btn secondary" href="#/skills">取得六平臺 Skills</a>
-            <a class="btn secondary" href="#/case">互動案例</a>
+            <a class="btn" href="#/methodology">${esc(tx('home.ctaMethodology'))} <span aria-hidden="true">↘</span></a>
+            <a class="btn secondary" href="#/skills">${esc(tx('home.ctaSkills'))}</a>
+            <a class="btn secondary" href="#/case">${esc(tx('home.ctaCase'))}</a>
           </div>
         </div>
         <div class="hero-visual">
           <div class="orbit orbit-one" aria-hidden="true"></div>
           <div class="orbit orbit-two" aria-hidden="true"></div>
-          ${HERO_SVG}
+          ${heroSvg()}
           <div class="signal-card signal-top" aria-hidden="true"><span class="signal-dot"></span><span>GARTNER PUBLIC SOURCES</span></div>
           <div class="signal-card signal-bottom" aria-hidden="true"><span class="signal-dot verified"></span><span>SYNTHETIC DATA ONLY</span></div>
         </div>
       </section>
-      <section class="metrics" aria-label="站點概況">
-        <a class="metric-card accent-violet" href="#/methodology"><div class="metric-topline"><span>Research</span><span class="metric-icon" aria-hidden="true">◆</span></div><strong>${D.research.length} <em>章</em></strong><small>研究文件章節，全文呈現並標示來源或推論</small></a>
-        <a class="metric-card accent-orange" href="#/io"><div class="metric-topline"><span>Inputs / Outputs</span><span class="metric-icon" aria-hidden="true">▦</span></div><strong>${inputs} <em>IN</em> · ${outputs} <em>OUT</em></strong><small>可依流程階段、必要性與使用對象篩選</small></a>
-        <a class="metric-card accent-blue" href="#/skills"><div class="metric-topline"><span>Skills</span><span class="metric-icon" aria-hidden="true">✎</span></div><strong>${D.skills.length} <em>檔</em></strong><small>Skill 與等效檔案，分布於 ${dirs} 個目錄，可複製與下載</small></a>
-        <a class="metric-card accent-pink" href="#/sources"><div class="metric-topline"><span>Sources</span><span class="metric-icon" aria-hidden="true">≡</span></div><strong>${D.sources.length} <em>筆</em></strong><small>引用來源，其中 ${gartnerCount} 筆為 Gartner 官方公開資料</small></a>
+      <section class="metrics" aria-label="${esc(tx('home.metrics'))}">
+        <a class="metric-card accent-violet" href="#/methodology"><div class="metric-topline"><span>Research</span><span class="metric-icon" aria-hidden="true">◆</span></div><strong>${D.research.length} <em>${esc(tx('home.metric.research.unit'))}</em></strong><small>${esc(tx('home.metric.research.note'))}</small></a>
+        <a class="metric-card accent-orange" href="#/io"><div class="metric-topline"><span>Inputs / Outputs</span><span class="metric-icon" aria-hidden="true">▦</span></div><strong>${inputs} <em>IN</em> · ${outputs} <em>OUT</em></strong><small>${esc(tx('home.metric.io.note'))}</small></a>
+        <a class="metric-card accent-blue" href="#/skills"><div class="metric-topline"><span>Skills</span><span class="metric-icon" aria-hidden="true">✎</span></div><strong>${D.skills.length} <em>${esc(tx('home.metric.skills.unit'))}</em></strong><small>${esc(tx('home.metric.skills.note', { dirs }))}</small></a>
+        <a class="metric-card accent-pink" href="#/sources"><div class="metric-topline"><span>Sources</span><span class="metric-icon" aria-hidden="true">≡</span></div><strong>${D.sources.length} <em>${esc(tx('home.metric.sources.unit'))}</em></strong><small>${esc(tx('home.metric.sources.note', { gartner: gartnerCount }))}</small></a>
       </section>
-      <div class="callout warn"><strong>誠實聲明：</strong>本站區分四種內容標記：${TAG.fact}${TAG.third}${TAG.infer}${TAG.todo}。凡標示「本專案推論」的流程、分類與評分規則，均為本專案依證據整理的實作框架，<strong>不是 Gartner 官方方法論</strong>。付費牆內的 Gartner 研究僅引用公開摘要，未宣稱讀過全文；唯一讀過全文的 Gartner 文件是使用者提供的授權轉載版《Emerging Tech Impact Radar: Preemptive Cybersecurity》。</div>
-      <div class="section-heading"><div><p class="eyebrow">Site Map</p><h2 class="flush">本站導覽</h2></div><span class="panel-note">九個區域，點選即前往</span></div>
+      <div class="callout warn">${tx('home.disclaimerHtml', { fact: tag.fact, third: tag.third, infer: tag.infer, todo: tag.todo })}</div>
+      <div class="section-heading"><div><p class="eyebrow">Site Map</p><h2 class="flush">${esc(tx('home.siteMap'))}</h2></div><span class="panel-note">${esc(tx('home.siteMapNote'))}</span></div>
       <div class="zone-tiles">
-        ${TILES.map(([h, t, d], i) => `<a class="zone-tile c${i + 1}" href="${h}"><span class="scope-number">0${i + 1}</span><span class="zt-label">${t}</span><p class="zt-desc">${d}</p><span class="zt-arrow" aria-hidden="true">→</span></a>`).join('')}
+        ${TILES.map(([h, t, d], i) => `<a class="zone-tile c${i + 1}" href="${h}"><span class="scope-number">0${i + 1}</span><span class="zt-label">${esc(t)}</span><p class="zt-desc">${esc(d)}</p><span class="zt-arrow" aria-hidden="true">→</span></a>`).join('')}
       </div>
-      <div class="section-heading"><div><p class="eyebrow">Summary</p><h2 class="flush">三句話總結</h2></div></div>
+      <div class="section-heading"><div><p class="eyebrow">Summary</p><h2 class="flush">${esc(tx('home.summary'))}</h2></div></div>
       <div class="card"><ol>
-        <li>${TAG.fact} Gartner 將 preemptive cybersecurity 描述為在攻擊發生<strong>之前</strong>就預測、阻斷或轉移攻擊者的能力組合，並以 2030 年的市場預測凸顯其重要性。細節與原文引用見 <a href="#/methodology">方法論導覽</a>。</li>
-        <li>${TAG.infer} 本專案將其轉化為「授權範圍 → 資料匯集 → 曝險優先序 → 攻擊路徑假設 → 改善與驗證計畫 → 人工審查 → 追蹤」的可執行流程，並明確標示語言模型的能力邊界。</li>
-        <li>${TAG.rec} 六個平臺各有不同的自訂機制：Claude 有原生 Agent Skills（SKILL.md），Gemini 在 Antigravity 與 Gemini CLI 也支援；ChatGPT 以 Projects／Codex skills 承載（Custom GPT 僅供延期工作區）；Grok、GLM、DeepSeek 主要以系統提示詞與 API 工作流程實作。細節見 <a href="#/platforms">平臺比較</a>。</li>
+        <li>${tx('home.summary1Html', { fact: tag.fact })}</li>
+        <li>${tx('home.summary2Html', { infer: tag.infer })}</li>
+        <li>${tx('home.summary3Html', { rec: tag.rec })}</li>
       </ol></div>
-      <p class="small">內容指紋：<code>${esc(D.manifest.contentHash || '未知')}</code>（由 <code>scripts/build-data.mjs</code> 依 <code>docs/</code>、<code>skills/</code>、<code>examples/</code> 的內容計算，同一份來源永遠得到同一個值；最後更新時間是內容最後一次合併進 <code>main</code> 的時間，部署時寫入，顯示在右上角（窄螢幕在頁尾））。所有內容以儲存庫為單一來源。</p>`;
+      <p class="small">${tx('home.fingerprintHtml', { hash: esc(D.manifest.contentHash || tx('home.unknownHash')) })}</p>`;
   }
 
   // ---------- 方法論（研究文件） ----------
@@ -379,7 +384,7 @@
         const raw = $('#file-raw'), ren = $('#file-rendered');
         const showRen = raw.hidden === false && curFile.ext === 'md';
         raw.hidden = showRen; ren.hidden = !showRen; e.currentTarget.setAttribute('aria-pressed', String(showRen));
-        if (curFile.ext !== 'md') toast('此檔案非 Markdown，僅提供原始檢視');
+        if (curFile.ext !== 'md') toast(tx('toast.rawOnly'));
       });
     }
   }
@@ -685,17 +690,17 @@
       text = name ? window.DEMO.exportJSON(value) : value;
       if (typeof text !== 'string' || !text.trim()) throw Error();
       if (new Blob([text]).size > window.DEMO.exportLimit) {
-        toast('匯出內容超過 16 MiB，請縮小分析範圍後重新匯出。');
+        toast(tx('toast.exportTooLarge'));
         return;
       }
       risks = window.DEMO.exportRisks(text);
       if (!Array.isArray(risks)) throw Error();
     } catch {
-      toast('無法完成報告或機敏資訊檢查，已阻擋匯出。請重新分析。');
+      toast(tx('toast.exportCheckFailed'));
       return;
     }
     if (risks.includes('憑證')) {
-      toast('偵測到疑似憑證，已阻擋匯出。請移除後重新分析。');
+      toast(tx('toast.exportCredential'));
       return;
     }
     const warning = risks.length ? '另偵測到疑似' + risks.join('、') + '。' : '';
@@ -1061,7 +1066,7 @@
       $$('[data-input]', el).forEach(c => { c.checked = !c.disabled; });
       $('#inv').value = def.inventoryCompleteness; $('#appetite').value = def.riskAppetite;
       $$('[data-weight]', el).forEach(r => { r.value = def.weights[r.dataset.weight]; });
-      setParamsFromUI(); draw(); toast('已重設為預設參數');
+      setParamsFromUI(); draw(); toast(tx('toast.paramsReset'));
     });
     const restricted = '完整技術報告含資產、弱點、網路關係、負責人及所選方案的經費與回報狀態。';
     $('#dl-json').addEventListener('click', () => last && exportReport(() => last.report, 'preemptive-analysis-output.json', restricted + '完整 JSON 另含已填的逐項工時、時薪及預算配置。'));
@@ -1119,7 +1124,9 @@
       ${D.extra.verifyReport ? docDetails('最近一次驗證報告（verify-report.md）', D.extra.verifyReport, { shift: 2 }) : ''}
       ${D.extra.readme ? docDetails('儲存庫 README', D.extra.readme, { shift: 2 }) : ''}`;
   }
-  function viewNotFound(el) { el.innerHTML = '<h1>找不到頁面</h1><p><a href="#/">回首頁</a></p>'; }
+  // 已經改用字串表的頁面；其他頁面在 #421–#423 之前照舊中文
+  const TRANSLATED_VIEWS = new Set([viewHome, viewNotFound]);
+  function viewNotFound(el) { el.innerHTML = `<h1>${esc(tx('notFound.title'))}</h1><p><a href="#/">${esc(tx('notFound.home'))}</a></p>`; }
 
   // ---------- 全站搜尋 ----------
   function buildIndex() {
@@ -1128,21 +1135,22 @@
       const sections = d.body.split(/\n(?=#{1,3} )/);
       for (const s of sections) {
         const t = (s.match(/^#{1,3}\s+(.*)/) || [])[1] || d.title;
-        idx.push({ kind: '研究', title: `${d.title} › ${t}`, text: s.replace(/[#*`>|]/g, ' '), href: `#/methodology?doc=${d.id}#${encodeURIComponent(window.MD.render(`# ${t}`).toc[0]?.id || '')}` });
+        idx.push({ kind: tx('search.kind.research'), title: `${d.title} › ${t}`, text: s.replace(/[#*`>|]/g, ' '), href: `#/methodology?doc=${d.id}#${encodeURIComponent(window.MD.render(`# ${t}`).toc[0]?.id || '')}` });
       }
     }
-    for (const i of D.io) idx.push({ kind: i.kind === 'input' ? 'Input' : 'Output', title: `${i.name} ${i.en}`, text: [i.purpose, i.sources, i.format, i.fallback, i.structure, i.example].join(' '), href: `#/io?focus=${i.id}` });
-    for (const s of D.stages) idx.push({ kind: '流程', title: `步驟 ${s.n} ${s.name}`, text: [s.purpose, s.processing, s.limits, s.humanDecision].join(' '), href: `#/process?stage=${s.id}` });
-    for (const p of D.platforms) idx.push({ kind: '平臺', title: p.name, text: [p.models, p.hosting, p.mechanism, p.limits, p.notes].join(' '), href: '#/platforms' });
-    for (const f of D.skills) idx.push({ kind: 'Skill', title: f.path, text: f.content, href: `#/skills?platform=${f.platform}&file=${encodeURIComponent(f.path)}` });
-    for (const g of D.guides) idx.push({ kind: '教學', title: g.title, text: g.body, href: g.platform ? `#/guides?platform=${g.platform}` : g.id === 'data-protection' ? '#/data-protection' : '#/deploy' });
-    for (const s of D.sources) idx.push({ kind: '來源', title: s.title, text: [s.url, s.publisher, s.note].join(' '), href: `#/sources?focus=${s.id}` });
-    for (const e of (D.extra.evidence || [])) idx.push({ kind: '證據檔', title: e.title, text: e.body, href: '#/sources' });
+    for (const i of D.io) idx.push({ kind: tx(i.kind === 'input' ? 'search.kind.input' : 'search.kind.output'), title: `${i.name} ${i.en}`, text: [i.purpose, i.sources, i.format, i.fallback, i.structure, i.example].join(' '), href: `#/io?focus=${i.id}` });
+    for (const s of D.stages) idx.push({ kind: tx('search.kind.process'), title: `${tx('search.step', { n: s.n })} ${s.name}`, text: [s.purpose, s.processing, s.limits, s.humanDecision].join(' '), href: `#/process?stage=${s.id}` });
+    for (const p of D.platforms) idx.push({ kind: tx('search.kind.platform'), title: p.name, text: [p.models, p.hosting, p.mechanism, p.limits, p.notes].join(' '), href: '#/platforms' });
+    for (const f of D.skills) idx.push({ kind: tx('search.kind.skill'), title: f.path, text: f.content, href: `#/skills?platform=${f.platform}&file=${encodeURIComponent(f.path)}` });
+    for (const g of D.guides) idx.push({ kind: tx('search.kind.guide'), title: g.title, text: g.body, href: g.platform ? `#/guides?platform=${g.platform}` : g.id === 'data-protection' ? '#/data-protection' : '#/deploy' });
+    for (const s of D.sources) idx.push({ kind: tx('search.kind.source'), title: s.title, text: [s.url, s.publisher, s.note].join(' '), href: `#/sources?focus=${s.id}` });
+    for (const e of (D.extra.evidence || [])) idx.push({ kind: tx('search.kind.evidence'), title: e.title, text: e.body, href: '#/sources' });
     return idx;
   }
-  let INDEX;
+  // 索引依目前語言建立（種類標籤會變）；內容本身只有中文，英文模式下照樣可以用中文搜到
+  let INDEX, indexLang;
   function search(qs) {
-    INDEX ||= buildIndex();
+    if (indexLang !== window.I18N.getLang()) { INDEX = buildIndex(); indexLang = window.I18N.getLang(); }
     const terms = qs.toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return [];
     return INDEX.map(e => {
@@ -1170,7 +1178,7 @@
     input.addEventListener('input', () => {
       const terms = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       const res = search(input.value);
-      box.innerHTML = res.map((r, i) => `<a href="${r.href}" role="option" id="search-opt-${i}" aria-selected="false"><div class="kind">${esc(r.kind)}</div><div>${hl(r.title, terms)}</div><div class="small">…${hl(r.snippet, terms)}…</div></a>`).join('') || (input.value.trim() ? '<a href="#/" role="option" id="search-opt-0" aria-selected="false">沒有結果</a>' : '');
+      box.innerHTML = res.map((r, i) => `<a href="${r.href}" role="option" id="search-opt-${i}" aria-selected="false"><div class="kind">${esc(r.kind)}</div><div lang="zh-Hant">${hl(r.title, terms)}</div><div class="small" lang="zh-Hant">…${hl(r.snippet, terms)}…</div></a>`).join('') || (input.value.trim() ? `<a href="#/" role="option" id="search-opt-0" aria-selected="false">${esc(tx('search.none'))}</a>` : '');
       input.setAttribute('aria-expanded', String(box.children.length > 0)); active = -1;
     });
     input.addEventListener('keydown', e => {
@@ -1190,20 +1198,50 @@
 
   // ---------- 初始化 ----------
   function init() {
-    $('.sidebar nav').innerHTML = `<div class="side-title">COMMAND CENTER</div>` + NAV.map(([g, items]) => `<div class="group">${g}</div>${items.map(([h, t, icon]) => `<a href="#${h}" data-icon="${icon}">${t}</a>`).join('')}`).join('');
-    const dock = $('#mobile-dock');
-    if (dock) dock.innerHTML = DOCK.map(navItem).filter(Boolean).map(([h, t, icon]) => `<a href="#${h}"><span aria-hidden="true">${icon}</span><small>${t.replace(/（.*）|／.*$/, '').slice(0, 5)}</small></a>`).join('');
-    if (!REPO_PUBLIC) for (const id of ['#repo-link', '#repo-footer']) { const n = $(id); if (n) n.hidden = true; }
-    // 最後更新時間：部署時才寫進 <meta name="last-updated">（repo 裡是空的，空的就維持 hidden），格式見 assets/last-updated.js
+    // 網站外框（側欄、行動版 dock、最後更新時間）：依目前語言產生，切換語言時重跑
     const updatedAt = $('meta[name="last-updated"]')?.content || '';
-    const updatedText = window.LAST_UPDATED?.formatLastUpdated(updatedAt);
-    if (updatedText) for (const id of ['#last-updated', '#last-updated-footer']) { const n = $(id); if (n) { n.innerHTML = `最後更新：<time datetime="${esc(updatedAt)}" title="${esc(updatedAt)}">${esc(updatedText)}</time>`; n.hidden = false; } }
+    const renderShell = () => {
+      $('.sidebar nav').innerHTML = `<div class="side-title">COMMAND CENTER</div>` + NAV.map(([g, items]) => `<div class="group">${esc(tx(`nav.group.${g}`))}</div>${items.map(([h, key, icon]) => `<a href="#${h}" data-icon="${icon}">${esc(navName(key))}</a>`).join('')}`).join('');
+      const dock = $('#mobile-dock');
+      if (dock) dock.innerHTML = DOCK.map(navItem).filter(Boolean).map(([h, key, icon]) => `<a href="#${h}"><span aria-hidden="true">${icon}</span><small>${esc(tx(`dock.${key}`))}</small></a>`).join('');
+      // 最後更新時間：部署時才寫進 <meta name="last-updated">（repo 裡是空的，空的就維持 hidden），中英格式見 assets/last-updated.js
+      const updatedText = window.LAST_UPDATED?.formatLastUpdated(updatedAt, window.I18N.getLang());
+      if (updatedText) for (const id of ['#last-updated', '#last-updated-footer']) { const n = $(id); if (n) { n.innerHTML = `${esc(tx('shell.updated'))}<time datetime="${esc(updatedAt)}" title="${esc(updatedAt)}">${esc(updatedText)}</time>`; n.hidden = false; } }
+    };
+    renderShell();
+    if (!REPO_PUBLIC) for (const id of ['#repo-link', '#repo-footer']) { const n = $(id); if (n) n.hidden = true; }
     $('#menu-btn').addEventListener('click', () => { const s = $('.sidebar'); s.classList.toggle('open'); $('#menu-btn').setAttribute('aria-expanded', s.classList.contains('open')); });
     const themeBtn = $('#theme-btn');
-    const applyTheme = (t) => { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); themeBtn.innerHTML = t === 'dark' ? '<span aria-hidden="true">☀︎</span><span class="btn-text"> 淺色</span>' : t === 'light' ? '<span aria-hidden="true">☾</span><span class="btn-text"> 深色</span>' : '<span aria-hidden="true">◐</span><span class="btn-text"> 主題</span>'; themeBtn.setAttribute('aria-label', `切換色彩主題（目前：${t === 'dark' ? '深色' : t === 'light' ? '淺色' : '跟隨系統'}）`); };
+    // 主題 → [按鈕圖示, 按鈕文字的 key, aria-label 裡「目前」的 key]；null 是跟隨系統
+    const THEME_BUTTON = { dark: ['☀︎', 'theme.button.toLight', 'theme.current.dark'], light: ['☾', 'theme.button.toDark', 'theme.current.light'],
+      system: ['◐', 'theme.button.system', 'theme.current.system'] };
+    const applyTheme = (t) => {
+      if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+      const [icon, label, current] = THEME_BUTTON[t] || THEME_BUTTON.system;
+      themeBtn.innerHTML = `<span aria-hidden="true">${icon}</span><span class="btn-text"> ${esc(tx(label))}</span>`;
+      themeBtn.setAttribute('aria-label', tx('theme.label', { current: tx(current) }));
+    };
     let theme = null; try { theme = localStorage.getItem('theme'); } catch { }
     applyTheme(theme);
     themeBtn.addEventListener('click', () => { theme = theme === 'dark' ? 'light' : theme === 'light' ? null : 'dark'; try { theme ? localStorage.setItem('theme', theme) : localStorage.removeItem('theme'); } catch { } applyTheme(theme); });
+    // 介面語言：切換後重填靜態文字（I18N.apply）、外框與目前頁面，路由與捲動位置不變
+    const langBtn = $('#lang-btn');
+    // 目前語言 → [按下後切換成的語言, 按鈕文字（切換後的語言）的 <span lang>]
+    const LANG_TOGGLE = { zh: ['en', 'en'], en: ['zh', 'zh-Hant'] };
+    const applyLangButton = () => {
+      langBtn.innerHTML = `<span aria-hidden="true" lang="${LANG_TOGGLE[window.I18N.getLang()][1]}">${esc(tx('lang.button'))}</span>`;
+      langBtn.setAttribute('aria-label', tx('lang.label'));
+    };
+    applyLangButton();
+    langBtn.addEventListener('click', () => {
+      window.I18N.setLang(LANG_TOGGLE[window.I18N.getLang()][0]);
+      window.I18N.apply();
+      renderShell(); applyTheme(theme); applyLangButton();
+      // 重新渲染會先清空 main 再回到頂端；之後立刻回到原位（styles.css 的 scroll-behavior: smooth 會讓一般的 scrollTo 慢慢捲）
+      const y = window.scrollY;
+      render();
+      window.scrollTo({ top: y, behavior: 'instant' });
+    });
     setupSearch();
     window.addEventListener('hashchange', render);
     window.addEventListener('pagehide', discardExports);

@@ -1,8 +1,8 @@
 # 驗證報告
 
-執行時間：2026-12-21T01:52:56.666Z
+執行時間：2026-12-23T13:13:45.088Z
 模式：full
-結果：124/124 通過
+結果：139/139 通過
 
 | 檢查 | 結果 | 說明 |
 |---|---|---|
@@ -129,4 +129,19 @@
 | 搜尋框：填了時 901px 至少 160px | ✅ |  |
 | 搜尋框：填了時 1151px 至少 160px（時間在 topbar 的最窄寬度） | ✅ |  |
 | topbar：1920px 時搜尋框到了 max-width，右側按鈕仍靠右 | ✅ |  |
+| 語言切換：預設中文（<html lang="zh-Hant">、側欄第一項是首頁） | ✅ | zh-Hant｜首頁 |
+| 語言切換：中文模式下搜尋結果的種類標籤是中文 | ✅ | 來源、研究、研究 |
+| 語言切換：頁首有 #lang-btn | ✅ |  |
+| 語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc. | ✅ | en｜Home |
+| 語言切換：路由與捲動位置不變，<title> 改成英文 | ✅ | #/process｜400→400｜Executable process · Preemptive Cybersecurity Playbook |
+| 語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言 | ✅ | 切換介面語言（目前：中文，按下切換為 English）｜Switch interface language (current: English; switch to Chinese) |
+| 語言切換：英文模式下還沒翻譯的頁面（#/process）標 lang="zh-Hant"，內容標記維持中文 | ✅ | zh-Hant｜本專案推論、對應 Gartner CTEM 階段、授權範圍與分析參數 |
+| 語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文 | ✅ |  |
+| 語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"） | ✅ |  |
+| 語言切換：英文模式下找不到頁面是英文 | ✅ |  |
+| 語言切換：英文模式下中文內容照樣可以用中文搜到，種類標籤是英文，中文的標題與片段標 lang="zh-Hant" | ✅ | Source、Research、Research |
+| 語言切換：英文模式下沒有結果時顯示英文 | ✅ |  |
+| 語言切換：重新整理後仍是英文 | ✅ | en｜Home |
+| 語言切換：英文模式下最後更新時間是英文（Last updated、半形括號） | ✅ | Last updated: 2026-10-18 00:30 (UTC+8) |
+| 語言切換：再按一次回到中文 | ✅ | zh-Hant｜首頁 |
 | 無 JS 執行錯誤 | ✅ |  |
