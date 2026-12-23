@@ -66,6 +66,8 @@ CI 的 browser 工作先以 `scripts/screenshot-diff.mjs --annotate` 保留與�
 
 更新基準前，先確認同一提交的推送及 PR 兩次 CI 工作註記中 screenshots 均一致，下載差異圖複核。若無法下載，須以相同本機環境比較前後版本畫面、核對遠端雜湊與尺寸，仍無法判斷的差異保留待查。記錄實際提交、兩次執行編號與逐圖雜湊，另行提交後重跑。不得自動採納新雜湊或關閉檢查。下列舊版雜訊紀錄供調查用，不直接放行。
 
+改了部署指南（`docs/guides/deployment.md`）時，先看改到的行在不在 `deploy.png` 的範圍內，再寫 PR 說明的 Merge Danger：截圖是 1280×900 視窗的 `#/deploy`，只拍到第 1 節的上半部。改到範圍內的行，兩次 `browser` 都會因正式基準不符而失敗，要照上一段更新基準（PR #429 改了第 1 節的檔案清單、PR #430 改了 ruleset 與 CODEOWNERS 兩行，都換了 `deploy.png`）；範圍外的行截圖不變（PR #431 改了第 1 節 `.github/dependabot.yml` 那一行，沒有換截圖）。看不出來時寫「預期不變，以 CI 的截圖交叉比對確認」。
+
 網站畫面有變時，用 PR 最後一個 commit 的兩次 CI 執行（push 與 pull_request）交叉比對，把雜訊排除掉，再決定要換哪些截圖（本機的截圖字型不同，照舊一律還原）。pull_request 那次跑的是 PR 跟 `main` 合併後的結果（`refs/pull/<n>/merge`），不是 commit 本身；比對之前，分支要先跟上 `main`（例如 `git merge main` 後再 push），否則兩次執行的差異可能是真的內容不同，不是雜訊：
 
 | 兩次執行彼此 | 跟已提交的比 | 結論 |
@@ -189,6 +191,16 @@ node.exe scripts/mutate.mjs scratch/<清單>.json --test "pushd $(wslpath -w .) 
   - **check 一直停在 pending**：`gh pr checks` 的狀態會落後，job 早就完成了還顯示 pending。用 jobs API 看實際的狀態和每個步驟；job id 是 `gh pr checks` 連結裡 `/job/` 後面那段數字。如果所有步驟都已經 `completed`，就是狀態還沒更新，等一下再查。`gh run view <run-id>` 也可能先回報完成、個別 job 卻還在跑，一樣以 jobs API 為準。
     ```
     gh api repos/<owner>/<repo>/actions/jobs/<job-id> --jq '"\(.status) \(.conclusion)", (.steps[] | "  \(.status) \(.conclusion) \(.name)")'
+    ```
+  - **要看卡住的 job 停在哪個指令**：job 還在跑時拿不到 log，`gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs` 回 404（`BlobNotFound`）。先用上一條的 jobs API 看停在哪一步；job 結束後（逾時、失敗或取消；取消是對外動作，要先取得同意）才讀得到 log。log 含終端跳脫碼，要加 `--allow-escape-sequences`，例如 PR #430 的 webkit 就是這樣看出停在 `playwright install --with-deps` 的 apt 下載（#436）。
+    ```
+    gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs --allow-escape-sequences | tail -40
+    ```
+  - **要判斷某一步是不是比平常慢，或要訂它的 `timeout-minutes`**：量最近幾次成功執行的耗時，用 jobs API 的 `started_at`、`completed_at` 相減（#436 用這個量出 compatibility 的安裝加檢查正常不到 80 秒）。把 `<job 名稱開頭>`、`<步驟名稱>` 換成要量的 job 與步驟，例如 `compatibility`、`Install Playwright (from package-lock.json) and webkit`。
+    ```
+    for r in $(gh run list --workflow ci.yml --limit 20 --json databaseId,conclusion --jq '.[]|select(.conclusion=="success")|.databaseId'); do
+      gh api "repos/<owner>/<repo>/actions/runs/$r/jobs?per_page=50" --jq '.jobs[]|select(.name|startswith("<job 名稱開頭>"))|.name as $n|.steps[]|select(.name=="<步驟名稱>")|"\($n)\t\((.completed_at|fromdate)-(.started_at|fromdate))"'
+    done
     ```
   - **Install Playwright 那一步逾時失敗**：browser job 的「Install Playwright (from package-lock.json) and Chromium」與 compatibility job 的「Install Playwright (from package-lock.json) and `<engine>`」（`<engine>` 是 matrix 的 `firefox` 或 `webkit`）都設了 20 分鐘逾時（整個 browser job 正常不到 6 分鐘，慢但成功的最久約 11 分鐘；compatibility 的安裝加檢查正常不到 80 秒，#436）。卡住時多半停在 `--with-deps` 用 apt 下載系統套件。逾時通常是 runner 的套件來源太慢，跟改動無關，只重跑失敗的 job；run id 是連結裡 `/runs/` 後面那段數字。重跑是對外動作，要先取得同意。
     ```
