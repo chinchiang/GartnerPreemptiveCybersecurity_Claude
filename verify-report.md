@@ -1,8 +1,8 @@
 # 驗證報告
 
-執行時間：2026-12-23T13:54:06.749Z
+執行時間：2026-12-23T21:31:19.189Z
 模式：full
-結果：140/140 通過
+結果：144/144 通過
 
 | 檢查 | 結果 | 說明 |
 |---|---|---|
@@ -136,9 +136,13 @@
 | 語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc. | ✅ | en｜Home |
 | 語言切換：路由與捲動位置不變，<title> 改成英文 | ✅ | #/process｜400→400｜Executable process · Preemptive Cybersecurity Playbook |
 | 語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言 | ✅ | 切換介面語言（目前：中文，按下切換為 English）｜Switch interface language (current: English; switch to Chinese) |
-| 語言切換：英文模式下還沒翻譯的頁面（#/process）標 lang="zh-Hant"，內容標記維持中文 | ✅ | zh-Hant｜本專案推論、對應 Gartner CTEM 階段、授權範圍與分析參數 |
+| 語言切換：英文模式下還沒翻譯的頁面（#/methodology）標 lang="zh-Hant"，內容標記維持中文 | ✅ | zh-Hant｜Gartner 明確陳述、其他來源、本專案推論 |
 | 語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文 | ✅ |  |
 | 語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"） | ✅ |  |
+| 語言切換：英文模式下 #/process 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Executable process Project inference fra |
+| 語言切換：英文模式下 #/io 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Inputs / Outputs |
+| 語言切換：英文模式下 #/platforms 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Platform comparison |
+| 語言切換：英文模式下 #/sources 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Evidence & sources |
 | 語言切換：英文模式下找不到頁面是英文 | ✅ |  |
 | 語言切換：英文模式下中文內容照樣可以用中文搜到，種類標籤是英文，中文的標題與片段標 lang="zh-Hant" | ✅ | Source、Research、Research |
 | 語言切換：英文模式下沒有結果時顯示英文 | ✅ |  |

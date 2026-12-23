@@ -537,7 +537,7 @@ const SCENARIOS = [
       footer: document.querySelector('.site-footer')?.textContent || '', title: document.title, hash: location.hash, y: Math.round(scrollY) }));
     // 在指定區塊裡找沒有標 lang="zh-Hant" 的中文字：文字節點，以及 placeholder、aria-label、title 屬性
     const leaks = (selectors) => page.evaluate(sels => {
-      const CJK = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+      const CJK = window.I18N.CJK;   // 網站唯一的中文字元範圍（assets/i18n.js），跟 app.js 標 lang 用的是同一份
       const zhOnly = (el) => el?.closest('[lang="zh-Hant"]');
       const out = [];
       for (const sel of sels) for (const root of document.querySelectorAll(sel)) {
@@ -570,9 +570,10 @@ const SCENARIOS = [
     // aria-label 寫出目前語言與切換後的語言；英文模式下用英文寫「Chinese」，頁首才不留未標示的中文
     const enLabel = await page.$eval('#lang-btn', b => b.getAttribute('aria-label'));
     ok('語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言', /中文/.test(zhLabel) && /English/.test(zhLabel) && /English/.test(enLabel) && /Chinese/.test(enLabel), `${zhLabel}｜${enLabel}`);
-    // 還沒翻譯的頁面（#421–#423 之前）：內文照舊中文，整個 main 標 lang="zh-Hant"，內容標記也維持中文
+    // 還沒翻譯的頁面（方法論等，中英雙語的後續議題完成前）：內文照舊中文，整個 main 標 lang="zh-Hant"，內容標記也維持中文
+    await page.goto('#/methodology'); await page.waitForSelector('h1'); await page.waitForTimeout(100);
     const untranslated = await page.evaluate(() => ({ lang: document.querySelector('main').getAttribute('lang'), pills: [...document.querySelectorAll('main .pill')].map(p => p.textContent) }));
-    ok('語言切換：英文模式下還沒翻譯的頁面（#/process）標 lang="zh-Hant"，內容標記維持中文',
+    ok('語言切換：英文模式下還沒翻譯的頁面（#/methodology）標 lang="zh-Hant"，內容標記維持中文',
       untranslated.lang === 'zh-Hant' && untranslated.pills.length > 0 && untranslated.pills.every(p => /[\u3400-\u9fff]/.test(p) || /^S\d/.test(p)), `${untranslated.lang}｜${untranslated.pills.slice(0, 3).join('、')}`);
     const shell = await leaks(SHELL);
     ok('語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文', !shell.length, shell.slice(0, 3).join('；'));
@@ -581,6 +582,17 @@ const SCENARIOS = [
     // 首頁已翻譯：main 不能整個標成 zh-Hant（那樣 leaks() 會把整頁都當成已標示的中文）
     const homeLang = await page.$eval('main', m => m.getAttribute('lang'));
     ok('語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"）', !home.length && homeLang === null, `${homeLang ?? ''}${home.slice(0, 3).join('；')}`);
+    // 已翻譯的四頁（#421）：英文標題、英文的內容標記，main 不標 zh-Hant，整頁沒有未標示的中文
+    for (const [route, title, marker] of [['#/process', 'Executable process', 'Project inference'], ['#/io', 'Inputs / Outputs', 'Project inference'],
+      ['#/platforms', 'Platform comparison', 'Partially verified'], ['#/sources', 'Evidence & sources', 'Verbatim excerpts from multiple sources']]) {
+      await page.goto(route); await page.waitForSelector('h1'); await page.waitForTimeout(100);
+      const view = await page.evaluate(() => ({ h1: document.querySelector('main h1')?.textContent || '', lang: document.querySelector('main').getAttribute('lang'),
+        pills: [...document.querySelectorAll('main .pill')].map(p => p.textContent) }));
+      const pageLeaks = await leaks(['main']);
+      ok(`語言切換：英文模式下 ${route} 的標題與內容標記是英文，沒有未標示的中文`,
+        view.h1.includes(title) && view.pills.includes(marker) && view.lang === null && !pageLeaks.length,
+        `${view.h1.slice(0, 40)}${view.lang ? `｜lang=${view.lang}` : ''}${pageLeaks.length ? `｜${pageLeaks.length} 處：${pageLeaks.slice(0, 2).join('；')}` : ''}`);
+    }
     await page.goto('#/no-such-page'); await page.waitForSelector('h1');
     ok('語言切換：英文模式下找不到頁面是英文', !(await leaks(['main'])).length && (await page.textContent('h1')).includes('not found'));
     await page.fill('#search', '先制'); await page.waitForTimeout(150);
