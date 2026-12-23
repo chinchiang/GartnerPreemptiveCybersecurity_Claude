@@ -47,6 +47,11 @@ test('相依稽核僅讀取原始碼且兩項稽核皆須成功', () => {
   assert.doesNotMatch(yaml, /git push|git apply/);
 });
 
+// 14 個必要檢查都綁 GitHub Actions、嚴格模式的規則；每次呼叫都是新的物件，測試可以改它
+const statusChecks = () => ({ strict_required_status_checks_policy:true,
+  required_status_checks:required.map(context => ({ context, integration_id:15368 })) });
+const review = { required_approving_review_count:1, require_last_push_approval:true, dismiss_stale_reviews_on_push:true };
+
 test('必要工作涵蓋所有 PR，拒絕缺項、非嚴格模式及其他應用程式', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.match(ci, /pull_request:\n  push:/);
@@ -54,15 +59,32 @@ test('必要工作涵蓋所有 PR，拒絕缺項、非嚴格模式及其他應�
   assert.match(ci, /needs: \[unit, verify, real-sdk, compatibility, supply-chain\]\s+if: .*always/);
   assert.ok(ci.includes('all(.[]; .result == "success")'));
   assert.equal(required.length, 14);
-  const parameters = { strict_required_status_checks_policy:true,
-    required_status_checks:required.map(context => ({ context, integration_id:15368 })) };
-  const rules = [{ type:'pull_request' }, { type:'required_status_checks', parameters }];
+  const parameters = statusChecks();
+  const rules = [{ type:'pull_request', parameters:review }, { type:'required_status_checks', parameters }];
   assert.deepEqual(policyGaps(rules), []);
   parameters.required_status_checks.find(c => c.context === 'real-sdk (claude)').integration_id = 0;
   assert.deepEqual(policyGaps(rules), ['real-sdk (claude)']);
   parameters.strict_required_status_checks_policy = false;
   assert.equal(policyGaps(rules).length, 14);
   assert.equal(policyGaps([]).length, 15);
+});
+
+test('PR 規則要求至少 1 個核准、最後一次 push 之後的核准，以及新 push 讓舊核准失效（#414）', () => {
+  const checks = { type:'required_status_checks', parameters:statusChecks() };
+  const gaps = (...reviews) => policyGaps([...reviews.map(parameters => ({ type:'pull_request', parameters })), checks]);
+  assert.deepEqual(gaps({ required_approving_review_count:1, require_last_push_approval:true, dismiss_stale_reviews_on_push:true }), []);
+  assert.deepEqual(gaps({ required_approving_review_count:2, require_last_push_approval:true, dismiss_stale_reviews_on_push:true }), []);
+  assert.deepEqual(gaps({ required_approving_review_count:0, require_last_push_approval:true, dismiss_stale_reviews_on_push:true }),
+    ['pull_request.required_approving_review_count']);
+  assert.deepEqual(gaps({ required_approving_review_count:1, require_last_push_approval:false, dismiss_stale_reviews_on_push:true }),
+    ['pull_request.require_last_push_approval']);
+  assert.deepEqual(gaps({ required_approving_review_count:1, require_last_push_approval:true, dismiss_stale_reviews_on_push:false }),
+    ['pull_request.dismiss_stale_reviews_on_push']);
+  assert.deepEqual(gaps(undefined), ['pull_request.required_approving_review_count',
+    'pull_request.require_last_push_approval', 'pull_request.dismiss_stale_reviews_on_push']);
+  // 有效規則合併多個 ruleset 時，GitHub 每一條都套用，所以有一條夠嚴格就滿足
+  assert.deepEqual(gaps({ required_approving_review_count:0 },
+    { required_approving_review_count:1, require_last_push_approval:true, dismiss_stale_reviews_on_push:true }), []);
 });
 
 test('區分 npm 有效弱點、服務中斷、缺漏及矛盾資料', () => {
