@@ -1,0 +1,27 @@
+# 程式碼擁有者（#414）
+#
+# 下列路徑決定建置、驗證與發布的內容：工作流程與 ruleset（.github/）、建置與驗證腳本（scripts/、tests/）、
+# 截圖雜湊基準（verify-screenshots/）、技能包的來源與建置產物（skills/、downloads/、data/）、
+# 嵌進網站的文件（docs/、README.md）、網站程式與發布的根目錄檔案（assets/、index.html、404.html、robots.txt、sitemap.xml），
+# 以及相依套件與建置設定（package.json、package-lock.json、.nvmrc、.ignore、.gitattributes）。
+# 改到這些路徑的 PR 會自動請擁有者審查。ruleset 不強制擁有者審查，理由見部署指南第 3 節。
+
+/.github/ @chinchiang
+/scripts/ @chinchiang
+/tests/ @chinchiang
+/verify-screenshots/ @chinchiang
+/skills/ @chinchiang
+/downloads/ @chinchiang
+/data/ @chinchiang
+/docs/ @chinchiang
+/README.md @chinchiang
+/assets/ @chinchiang
+/index.html @chinchiang
+/404.html @chinchiang
+/robots.txt @chinchiang
+/sitemap.xml @chinchiang
+/package.json @chinchiang
+/package-lock.json @chinchiang
+/.nvmrc @chinchiang
+/.ignore @chinchiang
+/.gitattributes @chinchiang
