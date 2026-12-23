@@ -1,8 +1,8 @@
 version: 2
 
-# 盯 GitHub Actions 與真實模型驗收的 SDK 鎖定檔。網站本身沒有執行期相依（無框架、無 CDN），
-# npm 只有 Playwright 一個開發相依，且版本刻意釘死以確保瀏覽器驗證可重現，
-# 因此不開 npm ecosystem——由人在需要時一併升級 playwright 與 package-lock.json。
+# 盯 GitHub Actions、真實模型驗收的 SDK 鎖定檔與 npm。網站本身沒有執行期相依（無框架、無 CDN），
+# npm 只有 Playwright 一個開發相依，且版本刻意釘死以確保瀏覽器驗證可重現：
+# 版本更新仍由人決定（一併升級 playwright 與 package-lock.json），安全更新交給 Dependabot。
 updates:
   # 工作流程的 uses: 釘完整的提交雜湊（後面註解版本標籤），dependabot 會一起更新雜湊與註解。
   - package-ecosystem: github-actions
@@ -30,3 +30,17 @@ updates:
     labels:
       - dependencies
     open-pull-requests-limit: 3
+
+  # 只開安全更新：open-pull-requests-limit: 0 關掉版本更新
+  # （GitHub 文件 configuring-dependabot-security-updates）。directory 要指向 manifest 所在的目錄，
+  # 不設 target-branch，否則安全更新不會套用這個設定。安全更新要先在 repo 設定開啟（#415）。
+  # 收到安全更新 PR 後的處理見部署指南第 5 節「Playwright 升級」一列。
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: 'ci'
+    labels:
+      - dependencies
+    open-pull-requests-limit: 0

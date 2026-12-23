@@ -37,7 +37,7 @@ SECURITY.md           私下漏洞通報管道、範圍與支援版本（GitHub 
 .github/workflows/    pages.yml（部署）、ci.yml（分支推送與 PR 驗證）、dependency-audit.yml（相依套件稽核）、site-monitor.yml（正式站監測）、link-check.yml（來源連結檢查）、model-acceptance.yml（真實模型驗收）、quarterly-review.yml（季度查證提醒）
 .github/rulesets/main.json  main 分支的 ruleset：只經 PR 合併、14 個 CI 檢查必須通過、分支要跟上 main，另要求 1 個核准（核准設定待管理員套用；GitHub 不會自動讀它，見第 3 節）
 .github/CODEOWNERS    改到建置、驗證與發布路徑時自動請擁有者審查；ruleset 不強制擁有者審查（見第 3 節）
-.github/dependabot.yml  追蹤 GitHub Actions（釘提交雜湊）與 .github/model-acceptance/ 的鎖定檔
+.github/dependabot.yml  追蹤 GitHub Actions（釘提交雜湊）與 .github/model-acceptance/ 的鎖定檔；npm 只開安全更新（見第 5 節）
 .github/model-acceptance/  真實模型驗收與 CI real-sdk job 的 SDK 鎖定檔：<平臺>-requirements.in（pip-compile 的輸入）與 <平臺>-requirements.txt（== 加 --hash，建置同步至六個平臺）
 ```
 
@@ -303,6 +303,7 @@ CI 在各平臺鎖定的 Python SDK 環境執行 `tests/python/acceptance_matrix
 | CI 的工作名稱或 matrix（`ci.yml`） | `.github/workflows/ci.yml` 的 job 名稱、matrix 的值 | 同步 `.github/rulesets/main.json` 的 `required_status_checks`（檢查名稱是 `<job>` 或 `<job> (<matrix 值>, …)`，以 PR 上 `gh pr checks` 列出的名稱為準），再照第 3 節重新套用；否則 PR 會一直等一個不存在的檢查，或新的工作沒被要求 |
 | `main` 的 ruleset 與 PR 核准 | `.github/rulesets/main.json`；`scripts/check-policy.mjs` 的 `policyGaps` 檢查的欄位與 `scripts/dependency-audit.test.mjs` 的手寫案例；新增頂層路徑時一併檢查 `.github/CODEOWNERS` 要不要涵蓋 | `node --test scripts/dependency-audit.test.mjs`；合併後由管理員依第 3 節以 `gh api -X PUT` 套用，再以 `dependency-audit.yml` 的手動稽核回讀 |
 | 升級 CI 相依（actions 雜湊、驗收鎖定檔） | Actions 釘選完整提交及版本。SDK 以 .github/model-acceptance/ 下的 .in 為來源，Python 3.12 按鎖定檔頭的 pip-compile 指令重建 .txt。Dependabot 更新後也要執行 npm run build，同步各平臺 requirements.txt、網站與 ZIP | 檢查版本與雜湊、Python 單元測試、六平臺 real-sdk 測試及重建一致性 |
+| Playwright 升級（版本更新由人決定，安全更新見 `.github/dependabot.yml` 的 npm 項目） | `package.json`、`package-lock.json`（版本釘死，兩份一起改；直接相依的安全更新 PR 會同時改兩份）；`docs/agents/workflow.md` 的 Windows 與 WSL 兩列寫了 Playwright 版本，一起改 | CI 的 `browser` 與 `compatibility (firefox)`、`compatibility (webkit)` 會用新版瀏覽器跑，截圖依 `docs/agents/workflow.md` 的「截圖交叉比對」判斷要不要換基準；新版要支援 runner image，Install Playwright 那一步幾秒內就失敗時見同一份文件的處理方式；重跑第 4 節的相依稽核（`npm audit`） |
 | 突變工具 | `scripts/mutate.mjs`、`scripts/mutate.test.mjs`、`scripts/child-process.mjs`；兩支測試檔的卡住的行程用 `scripts/hanging-process.mjs`（以控制通道辨識與結束，不對 pid 送訊號；連著測試行程的看守通道，測試行程被 SIGKILL 時自己結束，#197） | `node --test scripts/mutate.test.mjs scripts/child-process.test.mjs scripts/hanging-process.test.mjs`；完整 JS 測試 |
 | 網站驗證生命週期 | `scripts/verification-run.mjs`、`scripts/website-server.mjs`、`scripts/browser-checks.mjs`、`scripts/verify-report.mjs`、`scripts/verify.mjs`、`.github/workflows/ci.yml` | `node --test scripts/verification-run.test.mjs scripts/website-server.test.mjs scripts/browser-checks.test.mjs scripts/verify-report.test.mjs`（含編碼路徑越界與符號連結逃逸回傳 403）；完整瀏覽器驗證（`node scripts/verify.mjs`）；報告有變更就提交並重建 `data/extra.js` |
 | CI 的截圖比對（只列出，不讓 job 失敗） | `scripts/screenshot-diff.mjs`（PNG 用 `node:zlib` 解碼，只支援 8-bit RGB／RGBA、不交錯）；`.github/workflows/ci.yml` 的 browser job 在完整驗證成功後執行，`continue-on-error` | `node --test scripts/screenshot-diff.test.mjs`；PR 的 browser job summary 會出現比對結果。只在 CI 跑，本機不跑（字型不同） |
