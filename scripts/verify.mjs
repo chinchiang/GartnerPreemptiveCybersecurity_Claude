@@ -519,6 +519,69 @@ const SCENARIOS = [
     ok('topbar：1920px 時搜尋框到了 max-width，右側按鈕仍靠右', widePass,
       widePass ? '' : `右側差 ${Math.round(wideBar.rightGap)}px；搜尋框 ${Math.round(wideBar.searchW)}px，max-width ${wideBar.maxWidth}`);
   } },
+  { name: '語言切換', run: async ({ open, ok }) => {
+    // 預設中文；切到英文後網站外框（頁首、側欄、行動版 dock、頁尾）與首頁不留中文字，
+    // 只有中文內容的區塊要標 lang="zh-Hant"（長篇文件與示範引擎報告維持中文，#420）。不拍新的基準截圖。
+    const page = await open('#/process', DESK);
+    const state = () => page.evaluate(() => ({ lang: document.documentElement.lang, first: document.querySelector('.sidebar nav a')?.textContent.trim(),
+      footer: document.querySelector('.site-footer')?.textContent || '', title: document.title, hash: location.hash, y: Math.round(scrollY) }));
+    // 在指定區塊裡找沒有標 lang="zh-Hant" 的中文字：文字節點，以及 placeholder、aria-label、title 屬性
+    const leaks = (selectors) => page.evaluate(sels => {
+      const CJK = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+      const zhOnly = (el) => el?.closest('[lang="zh-Hant"]');
+      const out = [];
+      for (const sel of sels) for (const root of document.querySelectorAll(sel)) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) if (CJK.test(n.data) && !zhOnly(n.parentElement)) out.push(`${sel}：${n.data.trim().slice(0, 20)}`);
+        for (const el of [root, ...root.querySelectorAll('*')]) for (const attr of ['placeholder', 'aria-label', 'title'])
+          if (CJK.test(el.getAttribute(attr) || '') && !zhOnly(el)) out.push(`${sel} [${attr}]：${el.getAttribute(attr).slice(0, 20)}`);
+      }
+      return out;
+    }, selectors);
+    const SHELL = ['.topbar', '.sidebar', '#mobile-dock', '.site-footer'];
+    const zh = await state();
+    ok('語言切換：預設中文（<html lang="zh-Hant">、側欄第一項是首頁）', zh.lang === 'zh-Hant' && zh.first === '首頁', `${zh.lang}｜${zh.first}`);
+    // 先在中文模式搜尋一次：索引建好之後切到英文，種類標籤也要跟著變
+    await page.fill('#search', '先制'); await page.waitForTimeout(150);
+    const zhKinds = await page.$$eval('#search-results .kind', ns => ns.map(n => n.textContent));
+    ok('語言切換：中文模式下搜尋結果的種類標籤是中文', zhKinds.length > 0 && zhKinds.some(k => /[\u3400-\u9fff]/.test(k)), zhKinds.slice(0, 3).join('、'));
+    await page.fill('#search', '');
+    await page.evaluate(() => scrollTo(0, 400));
+    const before = await state();
+    const btn = await page.$('#lang-btn');
+    ok('語言切換：頁首有 #lang-btn', !!btn);
+    if (!btn) return;
+    const zhLabel = await btn.getAttribute('aria-label');
+    // 用 DOM 的 click()：Playwright 的 click 會先把按鈕捲進畫面，量不到切換本身有沒有保留捲動位置
+    await btn.evaluate(b => b.click()); await page.waitForTimeout(150);
+    const en = await state();
+    ok('語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc.', en.lang === 'en' && en.first === 'Home' && en.footer.includes('Gartner, Inc.'), `${en.lang}｜${en.first}`);
+    ok('語言切換：路由與捲動位置不變，<title> 改成英文', en.hash === before.hash && en.y === before.y && !/[\u3400-\u9fff]/.test(en.title), `${en.hash}｜${before.y}→${en.y}｜${en.title}`);
+    // aria-label 寫出目前語言與切換後的語言；英文模式下用英文寫「Chinese」，頁首才不留未標示的中文
+    const enLabel = await page.$eval('#lang-btn', b => b.getAttribute('aria-label'));
+    ok('語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言', /中文/.test(zhLabel) && /English/.test(zhLabel) && /English/.test(enLabel) && /Chinese/.test(enLabel), `${zhLabel}｜${enLabel}`);
+    const shell = await leaks(SHELL);
+    ok('語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文', !shell.length, shell.slice(0, 3).join('；'));
+    await page.goto('#/'); await page.waitForSelector('h1');
+    const home = await leaks(['main']);
+    ok('語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"）', !home.length, home.slice(0, 3).join('；'));
+    await page.goto('#/no-such-page'); await page.waitForSelector('h1');
+    ok('語言切換：英文模式下找不到頁面是英文', !(await leaks(['main'])).length && (await page.textContent('h1')).includes('not found'));
+    await page.fill('#search', '先制'); await page.waitForTimeout(150);
+    const results = await page.$$eval('#search-results .kind', ns => ns.map(n => n.textContent));
+    const resultLeaks = await leaks(['#search-results']);
+    ok('語言切換：英文模式下中文內容照樣可以用中文搜到，種類標籤是英文，中文的標題與片段標 lang="zh-Hant"',
+      results.length > 0 && results.every(k => !/[\u3400-\u9fff]/.test(k)) && !resultLeaks.length, `${results.slice(0, 3).join('、')}${resultLeaks.length ? `｜${resultLeaks[0]}` : ''}`);
+    await page.fill('#search', 'zzzqqqxxx'); await page.waitForTimeout(150);
+    ok('語言切換：英文模式下沒有結果時顯示英文', (await page.textContent('#search-results')).trim() === 'No results');
+    await page.fill('#search', '');
+    await page.reload(); await page.waitForSelector('h1');
+    const again = await state();
+    ok('語言切換：重新整理後仍是英文', again.lang === 'en' && again.first === 'Home', `${again.lang}｜${again.first}`);
+    await page.click('#lang-btn'); await page.waitForTimeout(150);
+    const back = await state();
+    ok('語言切換：再按一次回到中文', back.lang === 'zh-Hant' && back.first === '首頁' && back.footer.includes('本站與 Gartner 無關'), `${back.lang}｜${back.first}`);
+  } },
 ];
 
 // ---------- 連結檢查（可選） ----------
