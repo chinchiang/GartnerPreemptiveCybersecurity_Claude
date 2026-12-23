@@ -18,22 +18,22 @@
   const PLATFORM_ORDER = ['shared', 'chatgpt', 'claude', 'grok', 'glm', 'deepseek', 'gemini'];
   // 介面字串一律從 assets/i18n.js 的字串表取（tx 回傳純文字，key 以 Html 結尾的除外）
   const tx = (key, vars) => window.I18N.t(key, vars);
-  // 內容標記：還沒翻譯的頁面（#421–#423 之前）照舊用中文的 TAG；已翻譯的頁面（首頁）用 tags() 依目前語言產生
+  // 內容標記：還沒翻譯的頁面照舊用中文的 TAG；已翻譯的頁面（TRANSLATED_VIEWS）用 tags() 依目前語言產生
   const TAG = { fact: '<span class="pill fact">Gartner 明確陳述</span>', third: '<span class="pill">其他來源</span>', infer: '<span class="pill infer">本專案推論</span>', rec: '<span class="pill rec">建議</span>', todo: '<span class="pill todo">待驗證</span>' };
   const pill = (cls, key) => `<span class="pill${cls ? ` ${cls}` : ''}">${esc(tx(key))}</span>`;
   const tags = () => ({ fact: pill('fact', 'tag.fact'), third: pill('', 'tag.third'), infer: pill('infer', 'tag.infer'), rec: pill('rec', 'tag.rec'), todo: pill('todo', 'tag.todo') });
   // 查證等級 → pill 的 class；標籤在 assets/i18n.js 的 verification.<等級>（verLabelOf）
   const VERIFICATION = { full: 'fact', 'snippet-multi': 'fact', 'snippet-single': 'infer', paraphrase: 'infer', github: 'fact', blocked: 'todo', summary: 'infer', 'user-provided': 'todo' };
   const verLabelOf = (v) => tx(`verification.${v}`);
-  // 資料項目依目前語言取欄位：英文模式疊上 i18n.en（四頁資料，#421）；中文模式原樣
-  const L = (item) => (item && window.I18N.getLang() === 'en' && item.i18n?.en ? { ...item, ...item.i18n.en } : item);
-  // 英文模式下，混有中文段落的文件：把含中文的最內層區塊（段落、列表項、表格儲存格、標題、程式碼區塊）標 lang="zh-Hant"
-  const CJK_TEXT = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
-  const BLOCKS = 'summary, p, li, td, th, dt, dd, h1, h2, h3, h4, h5, h6, pre, blockquote';
-  const markChinese = (root) => { for (const n of root.querySelectorAll(BLOCKS)) if (CJK_TEXT.test(n.textContent) && !n.querySelector(BLOCKS)) n.setAttribute('lang', 'zh-Hant'); };
-  // 中文字占一成以上的文件算「只有中文」：整份標 lang 並放「僅中文」標示（docDetails 的 zhOnly）
-  const mostlyChinese = (text) => (text.match(/[\u3400-\u9fff]/g) || []).length >= text.length * 0.1;
-  const localText = (name) => (window.I18N.getLang() === 'en' && window[`${name}_I18N`]?.en) || window[name];
+  // 目前是不是英文介面：語言的判斷都用這一個
+  const isEn = () => window.I18N.getLang() === 'en';
+  // 資料項目依目前語言取欄位：英文模式疊上 i18n.en（四頁資料）；中文模式原樣
+  const localized = (item) => (item && isEn() && item.i18n?.en ? { ...item, ...item.i18n.en } : item);
+  // 英文模式下，混有中文段落的文件內文：把含中文的最內層區塊（段落、列表項、表格儲存格、標題、程式碼區塊）標 lang="zh-Hant"。
+  // 只看 .doc 裡的內文，不碰 summary：標題由 docDetails 處理，介面字串漏翻時語言切換情境才抓得到
+  const BLOCKS = 'p, li, td, th, dt, dd, h1, h2, h3, h4, h5, h6, pre, blockquote';
+  const markChinese = (root) => { for (const n of root.querySelectorAll(BLOCKS)) if (window.I18N.CJK.test(n.textContent) && !n.querySelector(BLOCKS)) n.setAttribute('lang', 'zh-Hant'); };
+  const localText = (name) => (isEn() && window[`${name}_I18N`]?.en) || window[name];
 
   // ---------- 工具 ----------
   function toast(msg) {
@@ -75,7 +75,7 @@
   }
   const srcLink = (id) => {
     const s = D.sources.find(x => x.id === id);
-    return s ? `<a href="#/sources?focus=${encodeURIComponent(id)}" title="${esc(L(s).title)}">[${esc(id)}]</a>` : `[${esc(id)}]`;
+    return s ? `<a href="#/sources?focus=${encodeURIComponent(id)}" title="${esc(localized(s).title)}">[${esc(id)}]</a>` : `[${esc(id)}]`;
   };
   const srcLinks = (ids = []) => ids.map(srcLink).join(' ');
   /** 解析 #/route?a=b#anchor 的查詢字串（先去掉段落錨點） */
@@ -101,10 +101,11 @@
   }
   const tabButton = (id, label, selected, dataKey, panelId) => `<button role="tab" id="tab-${esc(id)}" aria-selected="${selected}" aria-controls="${panelId}" data-${dataKey}="${esc(id)}">${label}</button>`;
   /** 可展開的文件區塊（附錄、證據檔等） */
-  // opts.zhOnly：內容只有中文；英文模式下標 lang="zh-Hant" 並放「僅中文」標示（中文模式輸出不變）
+  // opts.zhOnly：內容只有中文；英文模式下內文標 lang="zh-Hant" 並放「此區塊僅提供中文」標示。
+  // opts.titleFromFile：標題取自文件本身（例如證據檔的第一個標題）而不是字串表；英文模式下標題含中文時標 lang。中文模式輸出不變
   const docDetails = (title, body, opts = {}) => {
-    const zhOnly = opts.zhOnly && window.I18N.getLang() !== 'zh';
-    return `<details class="doc-details"><summary>${esc(title)}</summary>${zhOnly ? window.I18N.chineseOnly() : ''}<div class="doc"${zhOnly ? ' lang="zh-Hant"' : ''}>${md(body, { shift: opts.shift ?? 1 })}</div></details>`;
+    const zhOnly = opts.zhOnly && isEn(), zhTitle = opts.titleFromFile && isEn() && window.I18N.CJK.test(title);
+    return `<details class="doc-details"><summary${zhTitle ? ' lang="zh-Hant"' : ''}>${esc(title)}</summary>${zhOnly ? window.I18N.chineseOnly('section') : ''}<div class="doc"${zhOnly ? ' lang="zh-Hant"' : ''}>${md(body, { shift: opts.shift ?? 1 })}</div></details>`;
   };
 
   // ---------- 路由 ----------
@@ -144,7 +145,7 @@
     const main = $('#main');
     main.innerHTML = '';
     // 英文模式下，還沒翻譯的頁面內文只有中文：整個 main 標 lang="zh-Hant"（螢幕閱讀器才用中文念）；中文模式不加屬性
-    if (window.I18N.getLang() !== 'zh' && !TRANSLATED_VIEWS.has(view)) main.setAttribute('lang', 'zh-Hant'); else main.removeAttribute('lang');
+    if (isEn() && !TRANSLATED_VIEWS.has(view)) main.setAttribute('lang', 'zh-Hant'); else main.removeAttribute('lang');
     lastPath = path;
     const item = navItem(path);
     document.title = `${item ? navName(item[1]) : 'Preemptive Cybersecurity'} · ${tx('site.name')}`;
@@ -246,10 +247,10 @@
 
   // ---------- 可執行流程 ----------
   function viewProcess(el, q) {
-    const zh = window.I18N.getLang() === 'zh', tag = tags();
-    const stages = D.stages.map(L);
+    const zh = !isEn(), tag = tags();
+    const stages = D.stages.map(localized);
     const cur = stages.find(s => s.id === q.stage) || stages[0];
-    const ioById = (id) => L(D.io.find(i => i.id === id));
+    const ioById = (id) => localized(D.io.find(i => i.id === id));
     const stagePill = (id) => { const s = stages.find(x => x.id === id); return s ? `<a href="#/process?stage=${id}" class="pill">S${s.n} ${esc(s.name)}</a>` : esc(id); };
     el.innerHTML = `
       ${heading('/process', `${esc(navName('process'))} <span class="small">${esc(tx('process.titleNote'))}</span>`)}
@@ -278,7 +279,7 @@ ${esc(tx('process.loopEnd'))}</pre>
   // ---------- Inputs / Outputs ----------
   function viewIO(el, q) {
     const state = { kind: q.kind || 'all', stage: q.stage || 'all', necessity: q.necessity || 'all', audience: q.audience || 'all', text: q.text || '' };
-    const items = D.io.map(L), stages = D.stages.map(L), tag = tags(), all = esc(tx('common.all'));
+    const items = D.io.map(localized), stages = D.stages.map(localized), tag = tags(), all = esc(tx('common.all'));
     const audiences = [...new Set(items.flatMap(i => i.audience || []))];
     el.innerHTML = `
       ${heading('/io', esc(navName('io')))}
@@ -336,7 +337,7 @@ ${esc(tx('process.loopEnd'))}</pre>
   function viewPlatforms(el) {
     const ST = { verified: `<span class="pill fact">${esc(tx('platforms.verified'))}</span>`, partial: `<span class="pill infer">${esc(tx('platforms.partial'))}</span>`, unverified: `<span class="pill todo">${esc(tx('platforms.unverified'))}</span>` };
     const rows = ['models', 'hosting', 'mechanism', 'skillFormat', 'tools', 'files', 'limits', 'notes'].map(key => [esc(tx(`platforms.row.${key}`)), key]);
-    const platforms = D.platforms.map(L);
+    const platforms = D.platforms.map(localized);
     el.innerHTML = `
       ${heading('/platforms', esc(navName('platforms')))}
       <p class="lead">${tx('platforms.leadHtml')}</p>
@@ -1095,11 +1096,11 @@ ${esc(tx('process.loopEnd'))}</pre>
   // ---------- 證據與來源 ----------
   function viewSources(el, q) {
     const TYPE = Object.fromEntries(['gartner', 'third-party', 'vendor', 'platform-doc', 'standard'].map(k => [k, esc(tx(`sources.type.${k}`))]));
-    const sources = D.sources.map(L), all = esc(tx('common.all'));
+    const sources = D.sources.map(localized), all = esc(tx('common.all'));
     const state = { type: q.type || 'all', verification: q.verification || 'all', text: '' };
     const evidence = D.extra.evidence || [];
     // 待處理與已完成分開呈現：混在一起時「（已完成）」前綴會被當成還沒做的事。
-    const todo = D.todo.map(L);
+    const todo = D.todo.map(localized);
     const pendingTodo = todo.filter(t => t.status !== 'done');
     const doneTodo = todo.filter(t => t.status === 'done');
     const todoTable = (items, heads, withDate = false) => `<div class="table-wrap"><table><thead><tr>${heads.map(h => `<th>${esc(tx(h))}</th>`).join('')}${withDate ? `<th>${esc(tx('sources.done.date'))}</th>` : ''}</tr></thead><tbody>${items.map(t => `<tr><td>${md(t.item)}</td><td>${md(t.why)}</td><td>${md(t.how)}</td>${withDate ? `<td>${esc(t.resolvedAt || '')}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
@@ -1113,8 +1114,8 @@ ${esc(tx('process.loopEnd'))}</pre>
       ${doneTodo.length ? `<h3>${esc(tx('sources.done'))}</h3>${todoTable(doneTodo, ['sources.todo.item', 'sources.done.result', 'sources.done.followUp'], true)}` : ''}
       ${subheading('LINK CHECK', esc(tx('sources.linkCheck')))}
       <div class="card">${md(localText('LINK_CHECK_NOTE') || tx('sources.linkCheckNone'))}${D.extra.linkCheck ? docDetails(tx('sources.linkCheckTable'), D.extra.linkCheck, { shift: 2, zhOnly: true }) : ''}</div>
-      ${evidence.length ? `${subheading('RAW EVIDENCE', esc(tx('sources.evidence')))}<p class="small">${tx('sources.evidenceNoteHtml')}</p>${evidence.map(e => docDetails(e.title, e.body, { shift: 2, zhOnly: mostlyChinese(e.body) })).join('')}` : ''}`;
-    if (window.I18N.getLang() !== 'zh') $$('.doc-details', el).forEach(markChinese);
+      ${evidence.length ? `${subheading('RAW EVIDENCE', esc(tx('sources.evidence')))}<p class="small">${tx('sources.evidenceNoteHtml')}</p>${evidence.map(e => docDetails(e.title, e.body, { shift: 2, zhOnly: window.I18N.mostlyChinese(e.body), titleFromFile: true })).join('')}` : ''}`;
+    if (isEn()) $$('.doc-details .doc', el).forEach(markChinese);
     const verLabel = (s) => { const v = s.verification || (s.paywalled ? 'summary' : undefined); const c = VERIFICATION[v]; return c ? `<span class="pill ${c}">${esc(verLabelOf(v))}</span>` : `<span class="pill">${esc(tx('sources.notStated'))}</span>`; };
     const searchable = (s) => [s.id, s.title, s.publisher, s.url, s.note, s.date].join(' ').toLowerCase();
     function draw() {

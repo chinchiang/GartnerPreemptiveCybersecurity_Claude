@@ -119,8 +119,8 @@ test('行動版 dock 的短標籤：中英五個字面值（#442）', () => {
 
 // ---------- 四頁資料的英文欄位（#421）：流程、Inputs／Outputs、平臺比較、證據與來源 ----------
 const DATA_FILES = { process: ['PROCESS_STAGES'], io: ['IO_ITEMS'], platforms: ['PLATFORMS'], sources: ['SOURCES', 'TODO_ITEMS'] };
-// 漢字之外也算全形標點（（）：、等）：瀏覽器的「語言切換」情境（leaks()）用同一個範圍，只有全形標點的欄位也要有英文版
-const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+// 中文字元的範圍用字串表的 I18N.CJK（含全形標點，跟瀏覽器情境的 leaks() 同一份）：只有全形標點的欄位也要有英文版
+const { CJK } = load().I18N;
 // 英文值裡允許出現 CJK 的專有名詞：[檔名.陣列, 項目 id 或序號, 欄位, 允許的原文, 理由]。目前沒有；要加時每一項寫出理由
 const CJK_ALLOWED = [];
 function loadData(file) {
@@ -128,45 +128,41 @@ function loadData(file) {
   vm.runInNewContext(readFileSync(new URL(`../data/${file}.js`, import.meta.url), 'utf8'), { window: w });
   return w;
 }
+// 四頁資料的每個項目：callback(item, where)，where 是錯誤訊息用的位置（檔名.陣列[id 或序號]）
+function eachItem(callback) {
+  for (const [file, arrays] of Object.entries(DATA_FILES)) {
+    const w = loadData(file);
+    for (const name of arrays) w[name].forEach((item, i) => callback(item, `${file}.${name}[${item.id ?? i}]`, `${file}.${name}`, item.id ?? i));
+  }
+}
 const hasCjk = (v) => (typeof v === 'string' ? CJK.test(v) : Array.isArray(v) && v.some(x => typeof x === 'string' && CJK.test(x)));
 
 test('四頁資料：每個項目凡有中文的欄位，i18n.en 都有同名、同型別、非空的英文值', () => {
   const problems = [];
-  for (const [file, arrays] of Object.entries(DATA_FILES)) {
-    const w = loadData(file);
-    for (const name of arrays) {
-      w[name].forEach((item, i) => {
-        const where = `${file}.${name}[${item.id ?? i}]`;
-        const en = item.i18n?.en;
-        for (const [key, value] of Object.entries(item)) {
-          if (key === 'i18n' || !hasCjk(value)) continue;
-          const v = en?.[key];
-          if (typeof value === 'string' ? typeof v !== 'string' || !v.trim()
-            : !Array.isArray(v) || v.length !== value.length || v.some(x => typeof x !== 'string' || !x.trim())) problems.push(`${where}.${key}`);
-        }
-        for (const key of Object.keys(en || {})) if (!(key in item)) problems.push(`${where}.i18n.en.${key}（中文沒有這個欄位）`);
-      });
+  eachItem((item, where) => {
+    const en = item.i18n?.en;
+    for (const [key, value] of Object.entries(item)) {
+      if (key === 'i18n' || !hasCjk(value)) continue;
+      const v = en?.[key];
+      if (typeof value === 'string' ? typeof v !== 'string' || !v.trim()
+        : !Array.isArray(v) || v.length !== value.length || v.some(x => typeof x !== 'string' || !x.trim())) problems.push(`${where}.${key}`);
     }
-  }
+    for (const key of Object.keys(en || {})) if (!(key in item)) problems.push(`${where}.i18n.en.${key}（中文沒有這個欄位）`);
+  });
   assert.deepEqual(problems.slice(0, 20), [], `${problems.length} 處缺英文`);
 });
 
 test('四頁資料：英文值不含 CJK（只有 CJK_ALLOWED 列出、寫了理由的專有名詞例外）', () => {
   const problems = [];
-  for (const [file, arrays] of Object.entries(DATA_FILES)) {
-    const w = loadData(file);
-    for (const name of arrays) {
-      w[name].forEach((item, i) => {
-        for (const [key, v] of Object.entries(item.i18n?.en || {})) {
-          for (const s of [v].flat()) {
-            const allowed = CJK_ALLOWED.filter(a => a[0] === `${file}.${name}` && a[1] === (item.id ?? i) && a[2] === key).map(a => a[3]);
-            const rest = allowed.reduce((acc, word) => acc.replaceAll(word, ''), String(s));
-            if (CJK.test(rest)) problems.push(`${file}.${name}[${item.id ?? i}].${key}：${String(s).slice(0, 30)}`);
-          }
-        }
-      });
+  eachItem((item, where, array, id) => {
+    for (const [key, v] of Object.entries(item.i18n?.en || {})) {
+      for (const s of [v].flat()) {
+        const allowed = CJK_ALLOWED.filter(a => a[0] === array && a[1] === id && a[2] === key).map(a => a[3]);
+        const rest = allowed.reduce((acc, word) => acc.replaceAll(word, ''), String(s));
+        if (CJK.test(rest)) problems.push(`${where}.${key}：${String(s).slice(0, 30)}`);
+      }
     }
-  }
+  });
   assert.deepEqual(problems.slice(0, 20), []);
   for (const a of CJK_ALLOWED) assert.ok(a[4] && a[4].trim(), `CJK_ALLOWED ${a.slice(0, 3).join('.')} 要寫理由`);
 });
@@ -193,4 +189,30 @@ test('四頁資料：獨立的說明字串（平臺共通原則、連結檢查�
     // 條列的項目數要跟中文一樣：漏翻一條時抓得到
     assert.equal(en.split('\n').length, w[name].split('\n').length, `${name} 的行數`);
   }
+});
+
+test('I18N.CJK：網站唯一的「中文字元」範圍（漢字、相容漢字、全形標點），app.js、這支測試與瀏覽器情境共用', () => {
+  const { CJK } = load().I18N;
+  for (const ch of ['中', '㐀', '鿿', '豈', '（', '：', '、', '。', '「']) assert.ok(CJK.test(ch), ch);
+  for (const ch of ['a', 'Z', '0', '(', ':', ',', '—', '’', '“', '→', '≤', '×', '…']) assert.ok(!CJK.test(ch), ch);
+});
+
+test('I18N.mostlyChinese：漢字占一成以上才算只有中文；空字串、純英文不算', () => {
+  const { mostlyChinese } = load().I18N;
+  assert.equal(mostlyChinese(''), false);
+  assert.equal(mostlyChinese('English only, with (parentheses).'), false);
+  assert.equal(mostlyChinese('中文說明'), true);
+  assert.equal(mostlyChinese('一' + 'a'.repeat(9)), true);    // 1/10：剛好一成
+  assert.equal(mostlyChinese('一' + 'a'.repeat(10)), false);  // 1/11：不到一成
+});
+
+test('chineseOnly("section")：文件中只有中文的一個區塊，標示說「這個區塊」而不是整頁', () => {
+  assert.equal(load({ saved: { lang: 'en' } }).I18N.chineseOnly('section'), '<p class="callout lang-note" lang="en">This section is available in Chinese only.</p>');
+  assert.equal(load().I18N.chineseOnly('section'), '');
+});
+
+test('內容標記的英文：推論標成本專案的推論，不寫成 Gartner 的主張（手寫字面值）', () => {
+  const { I18N } = load({ saved: { lang: 'en' } });
+  assert.deepEqual(['fact', 'third', 'infer', 'rec', 'todo'].map(k => I18N.t(`tag.${k}`)),
+    ['Stated by Gartner', 'Other sources', 'Project inference', 'Recommendation', 'To be verified']);
 });

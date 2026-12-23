@@ -537,7 +537,7 @@ const SCENARIOS = [
       footer: document.querySelector('.site-footer')?.textContent || '', title: document.title, hash: location.hash, y: Math.round(scrollY) }));
     // 在指定區塊裡找沒有標 lang="zh-Hant" 的中文字：文字節點，以及 placeholder、aria-label、title 屬性
     const leaks = (selectors) => page.evaluate(sels => {
-      const CJK = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+      const CJK = window.I18N.CJK;   // 網站唯一的中文字元範圍（assets/i18n.js），跟 app.js 標 lang 用的是同一份
       const zhOnly = (el) => el?.closest('[lang="zh-Hant"]');
       const out = [];
       for (const sel of sels) for (const root of document.querySelectorAll(sel)) {

@@ -83,6 +83,7 @@
       'notFound.redirectLink': '首頁',
       'notFound.redirectEnd': '。',
       'notice.chineseOnly': '此頁內容僅提供中文。',
+      'notice.chineseOnlySection': '此區塊僅提供中文。',
       'home.heroTitle': '先制型資安 Playbook',
       'home.lede': '從 Gartner 公開資料出發，拆解先制型資安的必要輸入、處理流程與可能輸出；再將可驗證的概念轉為可在 ChatGPT、Claude、Grok、GLM、DeepSeek、Gemini 上執行的 skills 或等效工作流程，並以合成資料示範。',
       'home.ctaMethodology': '閱讀方法論研究',
@@ -301,6 +302,7 @@
       'notFound.redirectLink': 'home page',
       'notFound.redirectEnd': '.',
       'notice.chineseOnly': 'This page is available in Chinese only.',
+      'notice.chineseOnlySection': 'This section is available in Chinese only.',
       'home.heroTitle': 'Research & Skills Playbook',
       'home.lede': 'Starting from Gartner’s public material, this site breaks preemptive cybersecurity down into its required inputs, processing steps and possible outputs, then turns the verifiable concepts into skills or equivalent workflows that run on ChatGPT, Claude, Grok, GLM, DeepSeek and Gemini, demonstrated with synthetic data.',
       'home.ctaMethodology': 'Read the methodology research',
@@ -474,9 +476,19 @@
 
   const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  /** 英文模式下，只有中文內容的頁面放在內文上方的標示（HTML）；中文模式不需要，回傳空字串。 */
-  function chineseOnly() {
-    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${escapeHtml(t('notice.chineseOnly'))}</p>`;
+  /** 英文模式下，只有中文內容的頁面（或 kind 為 'section' 時，頁面中的一個區塊）放在內文上方的標示（HTML）；中文模式不需要，回傳空字串。 */
+  function chineseOnly(kind = 'page') {
+    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${escapeHtml(t(kind === 'section' ? 'notice.chineseOnlySection' : 'notice.chineseOnly'))}</p>`;
+  }
+
+  // 網站唯一的「中文字元」範圍：CJK 漢字、相容漢字，以及 CJK 與全形的標點（（）：、。「」等）。
+  // app.js（標 lang）、scripts/i18n.test.mjs（英文值不含中文）與 scripts/verify.mjs 的語言切換情境（leaks()）都用這一份
+  const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+
+  /** 文件是不是「只有中文」：漢字占全文一成以上。英文證據檔夾的幾段中文說明遠低於一成，中文為主的驗收紀錄約三到四成，一成在兩者之間。空字串不算。 */
+  function mostlyChinese(text) {
+    if (!text) return false;
+    return (text.match(/[\u3400-\u9fff]/g) || []).length >= text.length * 0.1;
   }
 
   /** 把 root 底下標了 data-i18n（文字）與 data-i18n-attr（「屬性:key」以分號分隔）的元素換成目前語言，並更新 <html lang>。
@@ -492,7 +504,7 @@
     }
   }
 
-  window.I18N = { STRINGS, getLang, setLang, htmlLang, t, chineseOnly, apply };
+  window.I18N = { STRINGS, CJK, getLang, setLang, htmlLang, t, chineseOnly, mostlyChinese, apply };
   // 以 defer 載入：執行時文件已解析完，直接套用（404.html 沒有 app.js，也靠這一行）
   if (typeof document !== 'undefined') apply();
 })();
