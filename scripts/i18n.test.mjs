@@ -1,0 +1,87 @@
+// i18n.test.mjs — 介面字串表（assets/i18n.js）：中英 key 一致、沒有空值、缺 key 丟錯、語言的讀寫與「僅中文」標示
+// assets/i18n.js 是瀏覽器用的 IIFE（掛在 window.I18N），這裡以 vm 載入；localStorage 用假的物件代替。
+// 預期值是手寫的字面值（CODING_STANDARDS §2）。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const SOURCE = readFileSync(new URL('../assets/i18n.js', import.meta.url), 'utf8');
+
+/** 每次載入一份新的 I18N；storage 是假的 localStorage（沒給就是空的，給 'throw' 就每個操作都丟錯）。 */
+function load(storage = {}) {
+  const store = { ...storage };
+  const localStorage = storage === 'throw'
+    ? { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } }
+    : { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  const context = { window: {}, localStorage };
+  vm.runInNewContext(SOURCE, context);
+  return { I18N: context.window.I18N, store };
+}
+
+test('zh 與 en 的 key 集合完全相同', () => {
+  const { STRINGS } = load().I18N;
+  assert.deepEqual(Object.keys(STRINGS.en).sort(), Object.keys(STRINGS.zh).sort());
+  assert.ok(Object.keys(STRINGS.zh).length > 0);
+});
+
+test('沒有值是空字串（也不是只有空白）', () => {
+  const { STRINGS } = load().I18N;
+  for (const lang of ['zh', 'en']) {
+    for (const [key, value] of Object.entries(STRINGS[lang])) {
+      assert.equal(typeof value, 'string', `${lang}.${key}`);
+      assert.notEqual(value.trim(), '', `${lang}.${key}`);
+    }
+  }
+});
+
+test('t() 遇到不存在的 key 丟出錯誤，不回傳 key 本身', () => {
+  const { I18N } = load();
+  assert.throws(() => I18N.t('no.such.key'), /no\.such\.key/);
+});
+
+test('預設是中文：沒存過、存的值不認得時都是 zh', () => {
+  assert.equal(load().I18N.getLang(), 'zh');
+  assert.equal(load({ lang: 'fr' }).I18N.getLang(), 'zh');
+  assert.equal(load().I18N.t('nav.home'), '首頁');
+});
+
+test('setLang("en") 存進 localStorage 的 lang，t() 改回英文；重新載入後仍是英文', () => {
+  const { I18N, store } = load();
+  I18N.setLang('en');
+  assert.equal(store.lang, 'en');
+  assert.equal(I18N.getLang(), 'en');
+  assert.equal(I18N.t('nav.home'), 'Home');
+  assert.equal(load({ lang: 'en' }).I18N.t('nav.home'), 'Home');
+  I18N.setLang('zh');
+  assert.equal(store.lang, 'zh');
+  assert.equal(I18N.t('nav.home'), '首頁');
+});
+
+test('setLang 只收 zh 與 en', () => {
+  const { I18N, store } = load();
+  assert.throws(() => I18N.setLang('fr'), /fr/);
+  assert.equal(store.lang, undefined);
+  assert.equal(I18N.getLang(), 'zh');
+});
+
+test('localStorage 讀寫丟錯時照主題切換的作法略過：預設中文，切換仍在這一頁生效', () => {
+  const { I18N } = load('throw');
+  assert.equal(I18N.getLang(), 'zh');
+  I18N.setLang('en');
+  assert.equal(I18N.getLang(), 'en');
+  assert.equal(I18N.t('nav.home'), 'Home');
+});
+
+test('t() 代入 {name} 這類變數，值照原樣放進去', () => {
+  const { I18N } = load({ lang: 'en' });
+  assert.equal(I18N.t('toast.download', { name: 'skills.zip' }), 'Download started: skills.zip');
+  I18N.setLang('zh');
+  assert.equal(I18N.t('toast.download', { name: 'skills.zip' }), '已開始下載 skills.zip');
+});
+
+test('chineseOnly()：中文模式是空字串；英文模式產生標示，標明英文、說明內容僅提供中文', () => {
+  assert.equal(load().I18N.chineseOnly(), '');
+  const html = load({ lang: 'en' }).I18N.chineseOnly();
+  assert.equal(html, '<p class="callout lang-note" lang="en">This page is available in Chinese only.</p>');
+});

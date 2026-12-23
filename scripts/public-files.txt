@@ -6,6 +6,7 @@ assets/fonts/JetBrainsMono-latin-ext.woff2
 assets/fonts/JetBrainsMono-latin.woff2
 assets/fonts/LICENSE-OFL.txt
 assets/fonts/fonts.css
+assets/i18n.js
 assets/last-updated.js
 assets/md.js
 assets/redirect.js
