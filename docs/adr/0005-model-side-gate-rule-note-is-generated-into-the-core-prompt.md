@@ -1,5 +1,7 @@
 # 模型側守門的規則說明由建置從 schema 寫進核心提示詞
 
+> 與選用後端代理相關的部分已由 ADR 0017 取代：否決選項裡「Worker 建置」這個替換點。以下是當時的決定，未改動。
+
 在聊天介面上，授權範圍的檢查由模型依核心提示詞執行（模型側守門，見 `GLOSSARY.md`），模型手上只有提示詞，沒有 `input-schema.json`。所以規則要寫進提示詞，而且只能有一個來源：`skills/shared/input-schema.json` 的 scope 定義。
 
 `assets/scope-gate.js` 的 `scopeRuleNote()` 從 scope 定義產生規則說明，建置把它寫成「- scope 必填欄位的規則：<說明>。」，放進核心提示詞母本（`core-prompt.md` 第 0 節）與五份改寫版（Custom GPT 指示、Project 短版、Codex、Claude 與 Gemini 的 `SKILL.md`；Project 短版自 #160 起）裡以這個開頭辨識的那一行（規則說明行，見 `GLOSSARY.md`）；每個檔案須恰好一行。核心提示詞的其他使用端（各平臺系統提示詞與 `SKILL.md` 的嵌入區塊、選用後端代理、`api-workflow.py`）因此自動帶到同一行。Python 分析工作流程核心的 `scope_rule_note` 是對等的另一份（附在中止訊息後面），兩份對同一個字面字串做斷言。說明必須涵蓋每條規則，寫不出來的就丟出錯誤，不退回比較寬鬆的說明。驗收 8（scope 不合格應拒絕）在對話介面人工判讀。

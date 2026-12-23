@@ -1,12 +1,14 @@
 # 輸出判定由兩份自寫的實作執行，判定順序由共用案例守住
 
+> 與選用後端代理相關的部分已由 ADR 0017 取代：第一段「選用後端代理內嵌」、理由中內嵌進單一檔案 Worker 而不能有 import 的那一句，以及後端代理 502 回應與例外處理的兩條後果。後端代理移除後，`scripts/output-verdict.mjs` 只由 Node 的 ESM import 使用，本身也已經 import `node:util`、`assets/scope-gate.js` 與 `assets/demo.js`，「不能有 import」已沒有其他理由成立。以下是當時的決定，未改動。
+
 模型輸出解析後的輸出判定（見 `GLOSSARY.md`）有兩份實作：Python 分析工作流程核心的 `output_verdict`（API 腳本用），以及 `scripts/output-verdict.mjs` 的 `outputVerdict`（選用後端代理內嵌）。兩份都依序對照 `skills/shared/output-schema.json`、內容一致性與分數表，回傳第一個失敗的種類（`output_schema_invalid`、`output_inconsistent`、`score_table_mismatch`）與問題，全部通過就回傳空值。每一份裡面又各有三對逐步的實作：`output_problems`↔`outputProblems`（自寫的 schema 解讀）、`output_consistency_problems`↔`outputConsistencyProblems`、`score_table_problems`↔`scoreTableProblems`。
 
 判定順序由 `tests/fixtures/verdict-cases.json` 守住，逐步的規則由 `output-cases.json`、`consistency-cases.json`、`score-problems-cases.json` 守住，兩種語言跑同一份案例。
 
 理由：
 
-- 跟 ADR 0004 相同，不能用 JSON Schema 函式庫。Python 核心只能用標準函式庫（ADR 0003、0006）；選用後端代理是單一檔案的 Worker，`scripts/build-worker.mjs` 把 `output-verdict.mjs` 內嵌進去，所以這個檔案不能有 import，只能用 `export function` 宣告。
+- 跟 ADR 0004 相同，不能用 JSON Schema 函式庫。Python 核心只能用標準函式庫（ADR 0003、0006）；選用後端代理是單一檔案的 Worker，建置時把 `output-verdict.mjs` 內嵌進去，所以這個檔案不能有 import，只能用 `export function` 宣告。
 - 兩條路徑各自寫判定順序時，順序已經不一致過：#275 之前，Python 把一致性與分數表的問題合併成一則錯誤，JS 則先回一致性的問題。逐步的共用案例測不到順序，所以要另外一份判定案例。
 - schema 解讀遇到不認得的關鍵字就丟出錯誤，理由同 ADR 0004（防止 #52 那類默默略過）。
 
