@@ -556,15 +556,21 @@ const SCENARIOS = [
     await btn.evaluate(b => b.click()); await page.waitForTimeout(150);
     const en = await state();
     ok('語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc.', en.lang === 'en' && en.first === 'Home' && en.footer.includes('Gartner, Inc.'), `${en.lang}｜${en.first}`);
-    ok('語言切換：路由與捲動位置不變，<title> 改成英文', en.hash === before.hash && en.y === before.y && !/[\u3400-\u9fff]/.test(en.title), `${en.hash}｜${before.y}→${en.y}｜${en.title}`);
+    ok('語言切換：路由與捲動位置不變，<title> 改成英文', before.y > 0 && en.hash === before.hash && en.y === before.y && !/[\u3400-\u9fff]/.test(en.title), `${en.hash}｜${before.y}→${en.y}｜${en.title}`);
     // aria-label 寫出目前語言與切換後的語言；英文模式下用英文寫「Chinese」，頁首才不留未標示的中文
     const enLabel = await page.$eval('#lang-btn', b => b.getAttribute('aria-label'));
     ok('語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言', /中文/.test(zhLabel) && /English/.test(zhLabel) && /English/.test(enLabel) && /Chinese/.test(enLabel), `${zhLabel}｜${enLabel}`);
+    // 還沒翻譯的頁面（#421–#423 之前）：內文照舊中文，整個 main 標 lang="zh-Hant"，內容標記也維持中文
+    const untranslated = await page.evaluate(() => ({ lang: document.querySelector('main').getAttribute('lang'), pills: [...document.querySelectorAll('main .pill')].map(p => p.textContent) }));
+    ok('語言切換：英文模式下還沒翻譯的頁面（#/process）標 lang="zh-Hant"，內容標記維持中文',
+      untranslated.lang === 'zh-Hant' && untranslated.pills.length > 0 && untranslated.pills.every(p => /[\u3400-\u9fff]/.test(p) || /^S\d/.test(p)), `${untranslated.lang}｜${untranslated.pills.slice(0, 3).join('、')}`);
     const shell = await leaks(SHELL);
     ok('語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文', !shell.length, shell.slice(0, 3).join('；'));
     await page.goto('#/'); await page.waitForSelector('h1');
     const home = await leaks(['main']);
-    ok('語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"）', !home.length, home.slice(0, 3).join('；'));
+    // 首頁已翻譯：main 不能整個標成 zh-Hant（那樣 leaks() 會把整頁都當成已標示的中文）
+    const homeLang = await page.$eval('main', m => m.getAttribute('lang'));
+    ok('語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"）', !home.length && homeLang === null, `${homeLang ?? ''}${home.slice(0, 3).join('；')}`);
     await page.goto('#/no-such-page'); await page.waitForSelector('h1');
     ok('語言切換：英文模式下找不到頁面是英文', !(await leaks(['main'])).length && (await page.textContent('h1')).includes('not found'));
     await page.fill('#search', '先制'); await page.waitForTimeout(150);
@@ -578,6 +584,11 @@ const SCENARIOS = [
     await page.reload(); await page.waitForSelector('h1');
     const again = await state();
     ok('語言切換：重新整理後仍是英文', again.lang === 'en' && again.first === 'Home', `${again.lang}｜${again.first}`);
+    // 填了最後更新時間時（?stamped），英文的時區寫成半形括號，外框照樣沒有未標示的中文
+    await page.goto('?stamped#/'); await page.waitForSelector('h1');
+    const stamp = await page.$eval('#last-updated', n => n.textContent.trim()).catch(() => '');
+    const stampLeaks = await leaks(SHELL);
+    ok('語言切換：英文模式下最後更新時間是英文（Last updated、半形括號）', stamp === 'Last updated: 2026-10-18 00:30 (UTC+8)' && !stampLeaks.length, `${stamp}${stampLeaks.length ? `｜${stampLeaks[0]}` : ''}`);
     await page.click('#lang-btn'); await page.waitForTimeout(150);
     const back = await state();
     ok('語言切換：再按一次回到中文', back.lang === 'zh-Hant' && back.first === '首頁' && back.footer.includes('本站與 Gartner 無關'), `${back.lang}｜${back.first}`);

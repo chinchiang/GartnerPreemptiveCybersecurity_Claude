@@ -18,10 +18,10 @@
   const PLATFORM_ORDER = ['shared', 'chatgpt', 'claude', 'grok', 'glm', 'deepseek', 'gemini'];
   // 介面字串一律從 assets/i18n.js 的字串表取（tx 回傳純文字，key 以 Html 結尾的除外）
   const tx = (key, vars) => window.I18N.t(key, vars);
-  // 內容標記：依目前語言產生（getter），呼叫端照舊寫 TAG.fact
+  // 內容標記：還沒翻譯的頁面（#421–#423 之前）照舊用中文的 TAG；已翻譯的頁面（首頁）用 tags() 依目前語言產生
+  const TAG = { fact: '<span class="pill fact">Gartner 明確陳述</span>', third: '<span class="pill">其他來源</span>', infer: '<span class="pill infer">本專案推論</span>', rec: '<span class="pill rec">建議</span>', todo: '<span class="pill todo">待驗證</span>' };
   const pill = (cls, key) => `<span class="pill${cls ? ` ${cls}` : ''}">${esc(tx(key))}</span>`;
-  const TAG = { get fact() { return pill('fact', 'tag.fact'); }, get third() { return pill('', 'tag.third'); }, get infer() { return pill('infer', 'tag.infer'); },
-    get rec() { return pill('rec', 'tag.rec'); }, get todo() { return pill('todo', 'tag.todo'); } };
+  const tags = () => ({ fact: pill('fact', 'tag.fact'), third: pill('', 'tag.third'), infer: pill('infer', 'tag.infer'), rec: pill('rec', 'tag.rec'), todo: pill('todo', 'tag.todo') });
   const VERIFICATION = {
     full: ['已讀全文', 'fact'], 'snippet-multi': ['多來源逐字摘錄', 'fact'], 'snippet-single': ['單一摘錄逐字', 'infer'], paraphrase: ['轉述', 'infer'],
     github: ['官方 GitHub 全文', 'fact'], blocked: ['官方 URL 存在但無法開啟', 'todo'], summary: ['僅公開摘要', 'infer'], 'user-provided': ['使用者提供', 'todo']
@@ -110,6 +110,7 @@
   const DOCK = ['/', '/process', '/skills', '/case', '/sources'];
   const navItem = (path) => NAV.flatMap(g => g[1]).find(r => r[0] === path);
   const navName = (key) => tx(`nav.${key}`);
+  const routeOf = (key) => NAV.flatMap(g => g[1]).find(r => r[1] === key)[0];
   /** 每頁標題上方的 eyebrow 小標（CRW 式區段標題） */
   // 頁面標題（h1）：eyebrow 取自導覽表；note 為右側說明（可省略）
   const heading = (path, h1, note) => `<div class="section-heading"><div><p class="eyebrow">${esc(navItem(path)?.[3] || '')}</p><h1>${h1}</h1></div>${note ? `<p class="section-note">${note}</p>` : ''}</div>`;
@@ -130,6 +131,8 @@
     const view = routes[path] || viewNotFound;
     const main = $('#main');
     main.innerHTML = '';
+    // 英文模式下，還沒翻譯的頁面內文只有中文：整個 main 標 lang="zh-Hant"（螢幕閱讀器才用中文念）；中文模式不加屬性
+    if (window.I18N.getLang() !== 'zh' && !TRANSLATED_VIEWS.has(view)) main.setAttribute('lang', 'zh-Hant'); else main.removeAttribute('lang');
     lastPath = path;
     const item = navItem(path);
     document.title = `${item ? navName(item[1]) : 'Preemptive Cybersecurity'} · ${tx('site.name')}`;
@@ -164,9 +167,10 @@
     const gartnerCount = D.sources.filter(s => s.type === 'gartner').length;
     const inputs = D.io.filter(i => i.kind === 'input').length, outputs = D.io.filter(i => i.kind === 'output').length;
     const dirs = PLATFORM_ORDER.filter(p => D.skills.some(s => s.platform === p)).length;
-    // [路由, 名稱與說明的 key]：名稱沿用導覽（nav.<key>），說明是 home.tile.<key>
+    // 導覽表的 key → [連結, 名稱, 說明]：名稱沿用導覽（nav.<key>），說明是 home.tile.<key>
     const TILES = ['methodology', 'process', 'io', 'platforms', 'skills', 'guides', 'case', 'dataProtection', 'sources']
-      .map(key => [`#${NAV.flatMap(g => g[1]).find(r => r[1] === key)[0]}`, navName(key), tx(`home.tile.${key}`)]);
+      .map(key => [`#${routeOf(key)}`, navName(key), tx(`home.tile.${key}`)]);
+    const tag = tags();
     el.innerHTML = `
       <section class="hero">
         <div class="hero-copy">
@@ -193,16 +197,16 @@
         <a class="metric-card accent-blue" href="#/skills"><div class="metric-topline"><span>Skills</span><span class="metric-icon" aria-hidden="true">✎</span></div><strong>${D.skills.length} <em>${esc(tx('home.metric.skills.unit'))}</em></strong><small>${esc(tx('home.metric.skills.note', { dirs }))}</small></a>
         <a class="metric-card accent-pink" href="#/sources"><div class="metric-topline"><span>Sources</span><span class="metric-icon" aria-hidden="true">≡</span></div><strong>${D.sources.length} <em>${esc(tx('home.metric.sources.unit'))}</em></strong><small>${esc(tx('home.metric.sources.note', { gartner: gartnerCount }))}</small></a>
       </section>
-      <div class="callout warn">${tx('home.disclaimerHtml', { fact: TAG.fact, third: TAG.third, infer: TAG.infer, todo: TAG.todo })}</div>
+      <div class="callout warn">${tx('home.disclaimerHtml', { fact: tag.fact, third: tag.third, infer: tag.infer, todo: tag.todo })}</div>
       <div class="section-heading"><div><p class="eyebrow">Site Map</p><h2 class="flush">${esc(tx('home.siteMap'))}</h2></div><span class="panel-note">${esc(tx('home.siteMapNote'))}</span></div>
       <div class="zone-tiles">
         ${TILES.map(([h, t, d], i) => `<a class="zone-tile c${i + 1}" href="${h}"><span class="scope-number">0${i + 1}</span><span class="zt-label">${esc(t)}</span><p class="zt-desc">${esc(d)}</p><span class="zt-arrow" aria-hidden="true">→</span></a>`).join('')}
       </div>
       <div class="section-heading"><div><p class="eyebrow">Summary</p><h2 class="flush">${esc(tx('home.summary'))}</h2></div></div>
       <div class="card"><ol>
-        <li>${tx('home.summary1Html', { fact: TAG.fact })}</li>
-        <li>${tx('home.summary2Html', { infer: TAG.infer })}</li>
-        <li>${tx('home.summary3Html', { rec: TAG.rec })}</li>
+        <li>${tx('home.summary1Html', { fact: tag.fact })}</li>
+        <li>${tx('home.summary2Html', { infer: tag.infer })}</li>
+        <li>${tx('home.summary3Html', { rec: tag.rec })}</li>
       </ol></div>
       <p class="small">${tx('home.fingerprintHtml', { hash: esc(D.manifest.contentHash || tx('home.unknownHash')) })}</p>`;
   }
@@ -1120,6 +1124,8 @@
       ${D.extra.verifyReport ? docDetails('最近一次驗證報告（verify-report.md）', D.extra.verifyReport, { shift: 2 }) : ''}
       ${D.extra.readme ? docDetails('儲存庫 README', D.extra.readme, { shift: 2 }) : ''}`;
   }
+  // 已經改用字串表的頁面；其他頁面在 #421–#423 之前照舊中文
+  const TRANSLATED_VIEWS = new Set([viewHome, viewNotFound]);
   function viewNotFound(el) { el.innerHTML = `<h1>${esc(tx('notFound.title'))}</h1><p><a href="#/">${esc(tx('notFound.home'))}</a></p>`; }
 
   // ---------- 全站搜尋 ----------
@@ -1194,39 +1200,41 @@
   function init() {
     // 網站外框（側欄、行動版 dock、最後更新時間）：依目前語言產生，切換語言時重跑
     const updatedAt = $('meta[name="last-updated"]')?.content || '';
-    const updatedText = window.LAST_UPDATED?.formatLastUpdated(updatedAt);
     const renderShell = () => {
       $('.sidebar nav').innerHTML = `<div class="side-title">COMMAND CENTER</div>` + NAV.map(([g, items]) => `<div class="group">${esc(tx(`nav.group.${g}`))}</div>${items.map(([h, key, icon]) => `<a href="#${h}" data-icon="${icon}">${esc(navName(key))}</a>`).join('')}`).join('');
       const dock = $('#mobile-dock');
       if (dock) dock.innerHTML = DOCK.map(navItem).filter(Boolean).map(([h, key, icon]) => `<a href="#${h}"><span aria-hidden="true">${icon}</span><small>${esc(tx(`dock.${key}`))}</small></a>`).join('');
-      // 最後更新時間：部署時才寫進 <meta name="last-updated">（repo 裡是空的，空的就維持 hidden），格式見 assets/last-updated.js；
-      // 「（UTC+8）」是格式的一部分（部署工具共用），英文模式改成半形括號
-      const shown = window.I18N.getLang() === 'zh' ? updatedText : updatedText?.replace(/（UTC\+8）$/, ' (UTC+8)');
-      if (updatedText) for (const id of ['#last-updated', '#last-updated-footer']) { const n = $(id); if (n) { n.innerHTML = `${esc(tx('shell.updated'))}<time datetime="${esc(updatedAt)}" title="${esc(updatedAt)}">${esc(shown)}</time>`; n.hidden = false; } }
+      // 最後更新時間：部署時才寫進 <meta name="last-updated">（repo 裡是空的，空的就維持 hidden），中英格式見 assets/last-updated.js
+      const updatedText = window.LAST_UPDATED?.formatLastUpdated(updatedAt, window.I18N.getLang());
+      if (updatedText) for (const id of ['#last-updated', '#last-updated-footer']) { const n = $(id); if (n) { n.innerHTML = `${esc(tx('shell.updated'))}<time datetime="${esc(updatedAt)}" title="${esc(updatedAt)}">${esc(updatedText)}</time>`; n.hidden = false; } }
     };
     renderShell();
     if (!REPO_PUBLIC) for (const id of ['#repo-link', '#repo-footer']) { const n = $(id); if (n) n.hidden = true; }
     $('#menu-btn').addEventListener('click', () => { const s = $('.sidebar'); s.classList.toggle('open'); $('#menu-btn').setAttribute('aria-expanded', s.classList.contains('open')); });
     const themeBtn = $('#theme-btn');
+    // 主題 → [按鈕圖示, 按鈕文字的 key, aria-label 裡「目前」的 key]；null 是跟隨系統
+    const THEME_BUTTON = { dark: ['☀︎', 'theme.button.toLight', 'theme.current.dark'], light: ['☾', 'theme.button.toDark', 'theme.current.light'],
+      system: ['◐', 'theme.button.system', 'theme.current.system'] };
     const applyTheme = (t) => {
       if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
-      const [icon, label] = t === 'dark' ? ['☀︎', 'theme.button.toLight'] : t === 'light' ? ['☾', 'theme.button.toDark'] : ['◐', 'theme.button.system'];
+      const [icon, label, current] = THEME_BUTTON[t] || THEME_BUTTON.system;
       themeBtn.innerHTML = `<span aria-hidden="true">${icon}</span><span class="btn-text"> ${esc(tx(label))}</span>`;
-      themeBtn.setAttribute('aria-label', tx('theme.label', { current: tx(t === 'dark' ? 'theme.current.dark' : t === 'light' ? 'theme.current.light' : 'theme.current.system') }));
+      themeBtn.setAttribute('aria-label', tx('theme.label', { current: tx(current) }));
     };
     let theme = null; try { theme = localStorage.getItem('theme'); } catch { }
     applyTheme(theme);
     themeBtn.addEventListener('click', () => { theme = theme === 'dark' ? 'light' : theme === 'light' ? null : 'dark'; try { theme ? localStorage.setItem('theme', theme) : localStorage.removeItem('theme'); } catch { } applyTheme(theme); });
     // 介面語言：切換後重填靜態文字（I18N.apply）、外框與目前頁面，路由與捲動位置不變
     const langBtn = $('#lang-btn');
+    // 目前語言 → [按下後切換成的語言, 按鈕文字（切換後的語言）的 <span lang>]
+    const LANG_TOGGLE = { zh: ['en', 'en'], en: ['zh', 'zh-Hant'] };
     const applyLangButton = () => {
-      const target = window.I18N.getLang() === 'zh' ? 'en' : 'zh-Hant';
-      langBtn.innerHTML = `<span aria-hidden="true" lang="${target}">${esc(tx('lang.button'))}</span>`;
+      langBtn.innerHTML = `<span aria-hidden="true" lang="${LANG_TOGGLE[window.I18N.getLang()][1]}">${esc(tx('lang.button'))}</span>`;
       langBtn.setAttribute('aria-label', tx('lang.label'));
     };
     applyLangButton();
     langBtn.addEventListener('click', () => {
-      window.I18N.setLang(window.I18N.getLang() === 'zh' ? 'en' : 'zh');
+      window.I18N.setLang(LANG_TOGGLE[window.I18N.getLang()][0]);
       window.I18N.apply();
       renderShell(); applyTheme(theme); applyLangButton();
       // 重新渲染會先清空 main 再回到頂端；之後立刻回到原位（styles.css 的 scroll-behavior: smooth 會讓一般的 scrollTo 慢慢捲）

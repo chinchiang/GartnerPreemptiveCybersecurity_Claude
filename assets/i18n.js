@@ -253,9 +253,11 @@
     });
   }
 
-  /** 英文模式下，只有中文內容的頁面放在內文上方的標示（HTML，字串是常數）；中文模式不需要，回傳空字串。 */
+  const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  /** 英文模式下，只有中文內容的頁面放在內文上方的標示（HTML）；中文模式不需要，回傳空字串。 */
   function chineseOnly() {
-    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${t('notice.chineseOnly')}</p>`;
+    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${escapeHtml(t('notice.chineseOnly'))}</p>`;
   }
 
   /** 把 root 底下標了 data-i18n（文字）與 data-i18n-attr（「屬性:key」以分號分隔）的元素換成目前語言，並更新 <html lang>。
