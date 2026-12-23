@@ -154,7 +154,8 @@ class ProtectionTest(unittest.TestCase):
                 with self.subTest(key=key), patch.dict("os.environ", {key: "/tmp/x"}), \
                         self.assertRaisesRegex(ValueError, "^正式模式不接受代理或憑證覆寫$"):
                     dp.check_policy(policy, "openai")
-        with patch.dict("os.environ", NO_PROXY="localhost", no_proxy="localhost"):
+        # 空值等同沒設（跟端點覆寫的判定一致），NO_PROXY 只縮小代理範圍：兩者都放行。
+        with patch.dict("os.environ", HTTPS_PROXY="", NO_PROXY="localhost", no_proxy="localhost"):
             dp.check_policy(policy, "openai")
         for value in cases["denied"] + [json.loads("[" * 25 + "0" + "]" * 25)]:
             with self.assertRaises(ValueError):
