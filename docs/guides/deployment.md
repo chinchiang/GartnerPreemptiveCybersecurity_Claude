@@ -33,6 +33,7 @@ package.json          npm scripts（建置／驗證的唯一入口）與 Playwri
 robots.txt            允許索引，指向 sitemap
 sitemap.xml           只有一個 URL（hash 路由的 SPA，片段不被索引）
 .nojekyll             關閉 GitHub Pages 的 Jekyll 處理
+SECURITY.md           私下漏洞通報管道、範圍與支援版本（GitHub 從 repo 根目錄讀取；不在 public-files.txt，不發布到網站與下載包）
 .github/workflows/    pages.yml（部署）、ci.yml（分支推送與 PR 驗證）、dependency-audit.yml（相依套件稽核）、site-monitor.yml（正式站監測）、link-check.yml（來源連結檢查）、model-acceptance.yml（真實模型驗收）、quarterly-review.yml（季度查證提醒）
 .github/rulesets/main.json  main 分支的 ruleset：只經 PR 合併、14 個 CI 檢查必須通過、分支要跟上 main（GitHub 不會自動讀它，見第 3 節）
 .github/dependabot.yml  追蹤 GitHub Actions（釘提交雜湊）與 .github/model-acceptance/ 的鎖定檔
