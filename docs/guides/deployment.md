@@ -14,6 +14,7 @@ index.html            單頁應用程式殼
 assets/styles.css     樣式（淺／深色兩套設計 token、行動裝置、列印）
 assets/fonts/         自載字型 Inter 與 JetBrains Mono（woff2 拉丁子集，SIL OFL 1.1；中文用系統字型）。仍無外部請求，CSP font-src 'self' 即可
 assets/md.js          極簡 Markdown 渲染器
+assets/i18n.js        介面字串表（中文／English）與目前語言的讀寫；長篇文件僅中文時的標示
 assets/demo.js        案例互動展示的確定性引擎
 assets/scope-gate.js  授權範圍守門的 JS schema 解讀（示範引擎使用；scope 定義由建置以嵌入區塊寫入）
 assets/last-updated.js  最後更新時間的合法格式與臺北時間的顯示（網站與 scripts/stamp-last-updated.mjs 共用）
