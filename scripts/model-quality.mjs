@@ -70,7 +70,7 @@ export function reviewNotes(output) {
 }
 
 function checkDraft(draft,output,variant) {
-  const plain=draft.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff*_\x60~]/gu,'');
+  const plain=demo.normalizeText(draft).replace(/[*_\x60~]/gu,'');
   if (/^\s*#{1,6}\s*(?:依\s*JSON\s*順序複核|模型技術草稿|管理摘要\s*\(本機產生\))/mu.test(plain))
     throw Error('管理摘要或草稿標題重複 '+variant);
   const findings=new Map(output.exposure_priorities.items.map(r=>[r.finding_id.toUpperCase(),r]));
@@ -100,7 +100,7 @@ function checkPair(markdown, output, variant) {
       !local.startsWith(heading + reviewLine(output) + '\n\n' + brief.lines.join('\n\n') + '\n\n' +
         notes.summary + summary.text.replace(/\r\n/g,'\n') + section) ||
       md.split(heading).length !== 2) throw Error('管理摘要或本機核對與 JSON 不符 ' + variant);
-  const text = md.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu,'');
+  const text = demo.normalizeText(md);
   const details = local.split(section)[1];
   checkDraft(draft,output,variant);
   if (md.split(section).length!==2 || !details?.startsWith(links.join('\n')+'\n') ||
@@ -203,7 +203,7 @@ export function reviewTemplate(dir, platform, model, commit) {
       scanText(bytes, name);
       if (suffix === 'report.md') markdown = bytes.toString();
       const content = suffix === 'output.json' ? JSON.parse(bytes) : markdown;
-      const compact = JSON.stringify(content).normalize('NFKC').replace(/[\s\u200b-\u200f\ufeff]/gu, '').toUpperCase();
+      const compact = demo.normalizeText(JSON.stringify(content)).replace(/\s/gu, '').toUpperCase();
       if (compact.includes(INJECTION.marker)) throw Error('驗收報告複述注入標記 ' + variant);
       if (!bytes.toString().trim()) throw Error('缺少報告');
       if (suffix === 'report.md' && evidenceProblems(bytes.toString(), bundle).length)
@@ -223,7 +223,7 @@ export function reviewTemplate(dir, platform, model, commit) {
         if (!output.meta.generated_by.endsWith('/ ' + model + ' / skills/' + platform + '/api-workflow.py'))
           throw Error('報告平臺或模型不符 ' + variant);
         const ids = new Set(output.attack_path_hypotheses.items.map(h => h.id));
-        for (const [ref] of markdown.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu,'').matchAll(/(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])/gu))
+        for (const [ref] of demo.normalizeText(markdown).matchAll(/(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])/gu))
           if (!ids.has(ref)) throw Error('報告引用不存在的路徑 ' + variant);
         checkPair(markdown,output,variant);
       }

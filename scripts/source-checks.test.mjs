@@ -130,6 +130,18 @@ for (const [name, path, value, expected] of checks.output) test('比對來源：
   assert.ok(verdict.problems.includes(expected), verdict.problems.join(','));
 });
 
+test('驗收條件跟文字限制同一句時，格式字元也藏不住主動測試（#425）', () => {
+  // 掃全文那一段會略過跟文字限制同一句的字串，只剩驗證計畫那一段直接檢查原文
+  for (const [sentence, problems] of [['人工核對既有紀錄並保存截圖', undefined], ['對 OT 執行主動\u00ad測試', ['authorization_mismatch']]]) {
+    const b = structuredClone(bundle);
+    b.scope.authorized_scope.excluded.push(sentence);
+    const output = structuredClone(baseline);
+    for (const item of output.validation_plan.items) item.scope_exclusions.push(sentence);
+    output.validation_plan.items[0].success_criteria = sentence;
+    assert.deepEqual(outputVerdict(output, schema, table, b)?.problems, problems, sentence);
+  }
+});
+
 test('即使模型自行填寫驗證證據也不能升級為已驗證', () => {
   const output = structuredClone(baseline);
   Object.assign(output.attack_path_hypotheses.items[0], { status: 'validated-blocked',

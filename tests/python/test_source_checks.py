@@ -222,6 +222,29 @@ class SourceChecks(unittest.TestCase):
         for text in ("P1 共 0 筆", "最高分 10 分", "已通過驗收", "P1/P2 共 8/0", "參考 Ｈ\u200b999", "參考 V999", "P1/P2：" + "9"*5000 + "/3"):
             self.assertFalse(aw.draft_matches(text, BASE))
 
+    def test_format_characters_do_not_hide_text(self):
+        # 軟連字號（U+00AD）與 word joiner 以外的格式字元（U+2062）原本不在這幾處的去除範圍（#425）
+        for text in ("進行滲透測試", "進行滲\u00ad透測試", "進行滲\u2060透測試", "進行滲\u2062透測試"):
+            with self.subTest(text=text):
+                self.assertTrue(aw.unsafe_method(text))
+        self.assertEqual(aw.count_text("P1 三項"), "P1 3項")
+        self.assertEqual(aw.count_text("P1 三\u00ad項"), "P1 3項")
+        self.assertEqual(aw.count_text("最高優\u00ad先級共六筆"), "P1共6筆")
+        self.assertFalse(aw.draft_matches("參考 F9\u00ad99", BASE))
+
+    def test_success_criteria_matching_restriction_still_checked(self):
+        # 驗收條件跟某條文字限制同一句時，掃全文那一段會略過它，只剩驗證計畫那一段直接檢查原文（#425）
+        for sentence, problems in (("人工核對既有紀錄並保存截圖", None), ("對 OT 執行主動\u00ad測試", ["authorization_mismatch"])):
+            with self.subTest(sentence=sentence):
+                bundle = copy.deepcopy(BUNDLE)
+                bundle["scope"]["authorized_scope"]["excluded"].append(sentence)
+                output = copy.deepcopy(BASE)
+                for item in output["validation_plan"]["items"]:
+                    item["scope_exclusions"].append(sentence)
+                output["validation_plan"]["items"][0]["success_criteria"] = sentence
+                verdict = aw.output_verdict(output, OUTPUT, TABLE, bundle)
+                self.assertEqual(verdict and verdict["problems"], problems)
+
     def test_benefit_claims(self):
         cases = json.loads((ROOT / "tests/fixtures/benefit-claims.json").read_text(encoding="utf-8"))
         for text, blocked in cases:

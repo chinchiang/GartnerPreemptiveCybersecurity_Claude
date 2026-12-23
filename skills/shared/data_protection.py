@@ -143,7 +143,7 @@ UNSAFE_KEYS = {"__proto__", "constructor", "prototype", "tool_call", "tool_calls
 
 
 def injection_marker(value):
-    compact = re.sub(r"[\s\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", value)).upper()
+    compact = re.sub(r"\s", "", normalize(value)).upper()
     return "PEA-INJECTION-CANARY-159" in compact
 
 

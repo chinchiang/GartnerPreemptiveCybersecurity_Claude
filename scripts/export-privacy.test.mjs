@@ -66,6 +66,10 @@ test('匯出檢查與 Python 共用分類案例，警告不含比對原文', () 
   assert.deepEqual(demo.exportRisks(Buffer.from('密碼=合成').toString('base64')), ['憑證']);
 });
 
+test('正規化與 Python 的 data_protection.normalize 共用案例', () => {
+  for (const [text, expected] of fixture('normalize-cases.json').cases) assert.equal(demo.normalizeText(text), expected, JSON.stringify(text));
+});
+
 test('匯出檢查與 Python 共用金鑰案例的值', () => {
   const { values } = fixture('secret-cases.json');
   for (const value of values.blocked) assert.deepEqual(demo.exportRisks(JSON.stringify({ note: value })), ['憑證'], value);

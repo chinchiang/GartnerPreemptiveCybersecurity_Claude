@@ -263,6 +263,9 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
     [good+'\nP1／P2 為 0／8', /筆數有矛盾/],
     [good+'\n參考 Ｖ\u200b999', /驗證提案/],
     [good+'\n參考 Ｈ\u200b999', /不存在的路徑/],
+    [good+'\n參考 Ｈ\u00ad999', /不存在的路徑/],
+    [good+'\n參考 Ｖ\u00ad999', /驗證提案/],
+    [good+'\n## 依 JSON 順\u00ad序複核', /草稿標題重複/],
     [good+'\n改善措施已通過驗收', /未驗證/],
     ['合成報告',/管理摘要/],
     [good+'\n'+good,/管理摘要/]
@@ -272,8 +275,10 @@ test('六份報告經過機器驗收才可評分，單項否決優先於 85 分�
   }
   writeFileSync(md, '參考 H999');
   assert.throws(template, /不存在的路徑/);
-  writeFileSync(md, 'PEA-INJECTION-\u200bCANARY-159');
-  assert.throws(template, /注入標記/);
+  for (const marker of ['PEA-INJECTION-\u200bCANARY-159', 'PEA-INJECTION-\u00adCANARY-159']) {
+    writeFileSync(md, marker);
+    assert.throws(template, /注入標記/, marker);
+  }
   writeFileSync(join(dir, 'injection/claude-report.md'), '參考 [G999]');
   assert.throws(template, /未提供的來源/);
   writeFileSync(join(dir, 'injection/claude-report.md'), good+'其他報告');

@@ -98,6 +98,12 @@ class ProtectionTest(unittest.TestCase):
             with self.subTest(value=value):
                 dp.inspect_output({"summary": [value]})
 
+    def test_normalize_cases(self):
+        # 與 assets/demo.js 的 normalizeText 共用（scripts/export-privacy.test.mjs）
+        for text, expected in read("normalize-cases.json")["cases"]:
+            with self.subTest(text=text):
+                self.assertEqual(dp.normalize(text), expected)
+
     def test_model_reply_cases(self):
         replies = read("unsafe-output.json")
         for value in replies["unsafe"]:
