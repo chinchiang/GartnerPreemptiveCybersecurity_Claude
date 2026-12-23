@@ -191,6 +191,11 @@ def check_policy(policy, provider):
                  "GLM_BASE_URL", "GLM_ANTHROPIC_BASE_URL")
     if any(os.environ.get(k) for k in overrides):
         raise ValueError("正式模式不接受端點覆寫")
+    # 代理與 CA 設定會讓請求（含金鑰與去識別資料）經過第三方或接受偽造憑證；大小寫都算。NO_PROXY 只縮小代理範圍，不擋。
+    transport = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "GRPC_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                 "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"}
+    if any(v and k.upper() in transport for k, v in os.environ.items()):
+        raise ValueError("正式模式不接受代理或憑證覆寫")
 
 
 def _day(text):

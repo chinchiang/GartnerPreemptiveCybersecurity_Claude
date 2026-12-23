@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "179640e3da3f",
+ "contentHash": "09bc9894f785",
  "research": [
   {
    "id": "00-method",
@@ -374,7 +374,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/grok/api-workflow.py",
    "platform": "grok",
-   "bytes": 8931
+   "bytes": 9177
   },
   {
    "path": "skills/grok/requirements.txt",
@@ -414,7 +414,7 @@ window.BUILD_MANIFEST = {
   {
    "path": "skills/shared/data_protection.py",
    "platform": "shared",
-   "bytes": 16676
+   "bytes": 17189
   },
   {
    "path": "skills/shared/input-schema.json",
@@ -468,47 +468,47 @@ window.BUILD_MANIFEST = {
   "downloads/skills-all-platforms.zip",
   "downloads/synthetic-example-data.zip"
  ],
- "version": "2f64b359604a20cdc06c86e616498f05c2eb9b810ca229bd877a4f660cbcddbd",
+ "version": "10a973ee5aac077d92d2a179352ee70e37d7ac238acef187519fd81957c2e002",
  "packages": [
   {
    "name": "skills-chatgpt.zip",
-   "bytes": 533195,
-   "sha256": "06c368a4ff42c0f9945dbbc947c27b2b60970bad47550a6bc067fb7b13fd5cb6"
+   "bytes": 534056,
+   "sha256": "cf38818f5152cff23171b7a46315d747f3b21b2ec92c0bf132195fd17230464b"
   },
   {
    "name": "skills-claude.zip",
-   "bytes": 756779,
-   "sha256": "5baf66156b28f4efd6246e6140d5bf54a859a54d05908f43548ae9c0e5f39afa"
+   "bytes": 757640,
+   "sha256": "696c5ff71917a030f4d26df191d6fc38e2ceb452e495c8742e2e5db37b620ea3"
   },
   {
    "name": "skills-deepseek.zip",
-   "bytes": 522577,
-   "sha256": "3627fed6378677d5b16a756719927213392ec6d2dfed8de3d4c87f8918084c93"
+   "bytes": 523438,
+   "sha256": "e2dbd035a307ede238906aaa12981f8e2b885f2be9af59287cc919a0f7ac6626"
   },
   {
    "name": "skills-gemini.zip",
-   "bytes": 817917,
-   "sha256": "d8ac7d59cc68aed91aef1be7d906aa7470d6d18fc4129f550ae347c8fb7f5610"
+   "bytes": 818778,
+   "sha256": "d36e356654e956978313b8b44fc647a46170839a12fa8da856e6dc0caae5a41b"
   },
   {
    "name": "skills-glm.zip",
-   "bytes": 528140,
-   "sha256": "208f92f557a0f5e2fb5696c4865a756325f57feaf2551e2edff8ae452a2b96e1"
+   "bytes": 529001,
+   "sha256": "2d8b8e802c5088189e10f844810be897b1c93e2d117c46db0888ff2a5f5037ee"
   },
   {
    "name": "skills-grok.zip",
-   "bytes": 523469,
-   "sha256": "18d042f748991fddcba424366ea17b85903f29f59db7d60965d7ad0970f5bbd9"
+   "bytes": 524576,
+   "sha256": "60ec8a54cc91bf7571c756bf4bcb53e4dda426da995c49ab3d4732f2079235a5"
   },
   {
    "name": "skills-shared.zip",
-   "bytes": 419754,
-   "sha256": "0648e65e64f9e259ec6666d2b36a80fd82927fd622a2488f834e75858a16035a"
+   "bytes": 420615,
+   "sha256": "1f1484c2dce2801777fbe97576a5e8b44ad2e3894f8ba12315d19f2f3f455b3b"
   },
   {
    "name": "skills-all-platforms.zip",
-   "bytes": 1810866,
-   "sha256": "f2fbd39a6df05860b12e2eee0dae9c1c4f69243f0d00ca80c27307a724fbf418"
+   "bytes": 1811973,
+   "sha256": "a56f2763551d8fff3106bc129ab13c72866a6ac4514033b99d294d250c8a083b"
   },
   {
    "name": "synthetic-example-data.zip",

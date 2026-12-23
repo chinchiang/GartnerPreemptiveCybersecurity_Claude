@@ -141,11 +141,20 @@ class ProtectionTest(unittest.TestCase):
     @patch.dict("os.environ", {}, clear=True)
     def test_policy(self):
         policy = read("transfer-policy.json")
+        # 裝飾器清空了環境：放行案例不受開發者本機的代理設定影響。
         dp.check_policy(policy, "openai")
         for key in policy:
             with self.assertRaises(ValueError):
                 dp.check_policy({**policy, key: None}, "openai")
         with patch.dict("os.environ", OPENAI_BASE_URL="https://example.org"), self.assertRaises(ValueError):
+            dp.check_policy(policy, "openai")
+        for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "GRPC_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                     "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"]:
+            for key in (name, name.lower()):
+                with self.subTest(key=key), patch.dict("os.environ", {key: "/tmp/x"}), \
+                        self.assertRaisesRegex(ValueError, "^正式模式不接受代理或憑證覆寫$"):
+                    dp.check_policy(policy, "openai")
+        with patch.dict("os.environ", NO_PROXY="localhost", no_proxy="localhost"):
             dp.check_policy(policy, "openai")
         for value in cases["denied"] + [json.loads("[" * 25 + "0" + "]" * 25)]:
             with self.assertRaises(ValueError):

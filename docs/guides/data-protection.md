@@ -138,7 +138,7 @@ node scripts/release-proof.mjs downloads/skills-chatgpt.zip "$FINGERPRINT" "$REP
 
 **舊政策移轉**　上例的地區、天數、契約及日期均為虛構示意。請在舊政策補齊 processing、freshness，再重新預覽及核准。observed_on 必須與本批實際載入的檔名完全一致，排除的檔案也要移除日期。填寫來源真正的觀測日期，勿以複製時間代替。分析日期與各觀測日依 UTC 計算，當天及上限日均可，未來日期或超過 max_age_days 就中止。保存與時效上限均為 0 至 3650 的整數。每次送出前再檢查期限。檔案數及異常數供人工檢視，不代表證據充分。未附政策時仍可本機預覽，不能核准外傳。
 
-Python 平臺代號為 `claude`、`chatgpt`、`grok`、`glm`、`deepseek` 或 `gemini`。請只列入實際核准者。正式模式拒絕自訂端點。請使用原廠 SDK、可信任的網路與受控的執行環境。
+Python 平臺代號為 `claude`、`chatgpt`、`grok`、`glm`、`deepseek` 或 `gemini`。請只列入實際核准者。正式模式拒絕自訂端點，也拒絕代理與 CA 覆寫的環境變數（大小寫都算）：`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`GRPC_PROXY`、`SSL_CERT_FILE`、`SSL_CERT_DIR`、`REQUESTS_CA_BUNDLE`、`CURL_CA_BUNDLE`、`GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`；`NO_PROXY` 不受影響。企業環境須經代理時，請改在受控的執行環境放行原廠端點。請使用原廠 SDK、可信任的網路與受控的執行環境。
 
 ```sh
 python3 skills/chatgpt/api-workflow.py --production --input-dir scratch/input --output-dir scratch/report --transfer-policy scratch/transfer.json --dry-run
