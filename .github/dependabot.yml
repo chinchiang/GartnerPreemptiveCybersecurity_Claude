@@ -31,7 +31,7 @@ updates:
       - dependencies
     open-pull-requests-limit: 3
 
-  # 只開安全更新：open-pull-requests-limit: 0 關掉版本更新，安全更新不受這個上限影響
+  # 只開安全更新：open-pull-requests-limit: 0 關掉版本更新
   # （GitHub 文件 configuring-dependabot-security-updates）。directory 要指向 manifest 所在的目錄，
   # 不設 target-branch，否則安全更新不會套用這個設定。安全更新要先在 repo 設定開啟（#415）。
   # 收到安全更新 PR 後的處理見部署指南第 5 節「Playwright 升級」一列。
