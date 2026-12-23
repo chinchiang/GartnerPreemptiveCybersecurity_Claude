@@ -2,6 +2,8 @@
 title: 7. 六個平臺的查證摘要與等效方案
 order: 7
 summary: 區分「模型」與「承載模型的應用程式或執行框架」，說明各平臺現況、自訂機制、查證狀態與本專案採用的等效方案。
+title_en: 7. Verification summary and equivalent approaches for the six platforms
+summary_en: Separates "models" from "the apps or runtimes that host them", and covers each platform's current state, customization mechanism, verification status and the equivalent approach this project uses.
 ---
 
 > 查證日期 2026-09-09。完整證據檔：`docs/evidence/ai-platform-skills-evidence.md`。ChatGPT 的模型在 2026-10-21 更新，證據檔為 `docs/evidence/openai-gpt-6-models-evidence.md`（當時 developers.openai.com 已可開啟）。Gemini 在 2026-10-22 新增，官方頁面都能開啟，來源見證據檔第 6 節與 `skills/gemini/README.md`。2026-09-09 時研究環境可直接開啟的官方站台僅 platform.claude.com、code.claude.com 與 GitHub；其餘以官方 URL 的搜尋摘錄為「部分查證」，只有第三方資訊者為「待驗證」。2026-11-11 重新查證六個平臺的模型與公開 API 文件（#289）：除了 help.openai.com 與 x.ai 首頁仍回應 403，其餘官方文件都能開啟，下文已依讀到的內容更新。

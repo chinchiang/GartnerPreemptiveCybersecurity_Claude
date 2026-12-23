@@ -216,3 +216,23 @@ test('內容標記的英文：推論標成本專案的推論，不寫成 Gartner
   assert.deepEqual(['fact', 'third', 'infer', 'rec', 'todo'].map(k => I18N.t(`tag.${k}`)),
     ['Stated by Gartner', 'Other sources', 'Project inference', 'Recommendation', 'To be verified']);
 });
+
+// ---------- 研究 8 章的英文章節名稱（#422）：frontmatter 的 title_en、summary_en ----------
+test('研究 8 章：frontmatter 都有非空、不含中文字元的 title_en 與 summary_en（內文維持中文）', async () => {
+  const { parseFrontmatter } = await import('./frontmatter.mjs');
+  const { readdirSync } = await import('node:fs');
+  const { CJK } = load().I18N;
+  const chapters = readdirSync(new URL('../docs/research/', import.meta.url)).filter(f => /^0\d-.+\.md$/.test(f)).sort();
+  assert.equal(chapters.length, 8);
+  const problems = [];
+  for (const f of chapters) {
+    const { meta } = parseFrontmatter(readFileSync(new URL(`../docs/research/${f}`, import.meta.url), 'utf8'));
+    for (const key of ['title_en', 'summary_en']) {
+      if (!meta[key] || !meta[key].trim()) problems.push(`${f}：缺 ${key}`);
+      else if (CJK.test(meta[key])) problems.push(`${f}：${key} 含中文字元`);
+    }
+  }
+  assert.deepEqual(problems, []);
+  const method = parseFrontmatter(readFileSync(new URL('../docs/research/00-method.md', import.meta.url), 'utf8')).meta;
+  assert.equal(method.title_en, '0. Research method, evidence grading and limitations');
+});

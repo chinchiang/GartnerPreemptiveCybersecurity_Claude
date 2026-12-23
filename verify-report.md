@@ -1,8 +1,8 @@
 # 驗證報告
 
-執行時間：2026-12-23T21:31:19.189Z
+執行時間：2026-12-23T21:54:19.561Z
 模式：full
-結果：144/144 通過
+結果：151/151 通過
 
 | 檢查 | 結果 | 說明 |
 |---|---|---|
@@ -136,17 +136,24 @@
 | 語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc. | ✅ | en｜Home |
 | 語言切換：路由與捲動位置不變，<title> 改成英文 | ✅ | #/process｜400→400｜Executable process · Preemptive Cybersecurity Playbook |
 | 語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言 | ✅ | 切換介面語言（目前：中文，按下切換為 English）｜Switch interface language (current: English; switch to Chinese) |
-| 語言切換：英文模式下還沒翻譯的頁面（#/methodology）標 lang="zh-Hant"，內容標記維持中文 | ✅ | zh-Hant｜Gartner 明確陳述、其他來源、本專案推論 |
+| 語言切換：英文模式下還沒翻譯的頁面（#/case）照舊中文，整個 main 標 lang="zh-Hant" | ✅ | zh-Hant｜案例互動展示：Northwind Pre |
 | 語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文 | ✅ |  |
 | 語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"） | ✅ |  |
 | 語言切換：英文模式下 #/process 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Executable process Project inference fra |
 | 語言切換：英文模式下 #/io 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Inputs / Outputs |
 | 語言切換：英文模式下 #/platforms 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Platform comparison |
 | 語言切換：英文模式下 #/sources 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Evidence & sources |
+| 語言切換：英文模式下方法論的章節選單是英文（title_en） | ✅ | 0. Research method, evidence grading and limitations |
+| 語言切換：英文模式下 #/methodology 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Methodology｜標示 1 |
+| 語言切換：英文模式下 #/skills 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Skills library｜標示 1 |
+| 語言切換：英文模式下 #/guides 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Setup guides｜標示 1 |
+| 語言切換：英文模式下 #/data-protection 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Data protection｜標示 1 |
+| 語言切換：英文模式下 #/deploy 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Deployment｜標示 3 |
 | 語言切換：英文模式下找不到頁面是英文 | ✅ |  |
 | 語言切換：英文模式下中文內容照樣可以用中文搜到，種類標籤是英文，中文的標題與片段標 lang="zh-Hant" | ✅ | Source、Research、Research |
 | 語言切換：英文模式下沒有結果時顯示英文 | ✅ |  |
 | 語言切換：重新整理後仍是英文 | ✅ | en｜Home |
 | 語言切換：英文模式下最後更新時間是英文（Last updated、半形括號） | ✅ | Last updated: 2026-10-18 00:30 (UTC+8) |
+| 語言切換：英文模式下 Skills 專區的「複製」照樣複製原檔內容 | ✅ | Copy contents｜5797 / 5797 字元 |
 | 語言切換：再按一次回到中文 | ✅ | zh-Hant｜首頁 |
 | 無 JS 執行錯誤 | ✅ |  |

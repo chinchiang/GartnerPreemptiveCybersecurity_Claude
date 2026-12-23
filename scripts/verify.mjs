@@ -570,11 +570,11 @@ const SCENARIOS = [
     // aria-label 寫出目前語言與切換後的語言；英文模式下用英文寫「Chinese」，頁首才不留未標示的中文
     const enLabel = await page.$eval('#lang-btn', b => b.getAttribute('aria-label'));
     ok('語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言', /中文/.test(zhLabel) && /English/.test(zhLabel) && /English/.test(enLabel) && /Chinese/.test(enLabel), `${zhLabel}｜${enLabel}`);
-    // 還沒翻譯的頁面（方法論等，中英雙語的後續議題完成前）：內文照舊中文，整個 main 標 lang="zh-Hant"，內容標記也維持中文
-    await page.goto('#/methodology'); await page.waitForSelector('h1'); await page.waitForTimeout(100);
-    const untranslated = await page.evaluate(() => ({ lang: document.querySelector('main').getAttribute('lang'), pills: [...document.querySelectorAll('main .pill')].map(p => p.textContent) }));
-    ok('語言切換：英文模式下還沒翻譯的頁面（#/methodology）標 lang="zh-Hant"，內容標記維持中文',
-      untranslated.lang === 'zh-Hant' && untranslated.pills.length > 0 && untranslated.pills.every(p => /[\u3400-\u9fff]/.test(p) || /^S\d/.test(p)), `${untranslated.lang}｜${untranslated.pills.slice(0, 3).join('、')}`);
+    // 還沒翻譯的頁面（案例頁，中英雙語的後續議題完成前）：內文照舊中文，整個 main 標 lang="zh-Hant"
+    await page.goto('#/case'); await page.waitForSelector('h1'); await page.waitForTimeout(100);
+    const untranslated = await page.evaluate(() => ({ lang: document.querySelector('main').getAttribute('lang'), text: document.querySelector('main h1')?.textContent || '' }));
+    ok('語言切換：英文模式下還沒翻譯的頁面（#/case）照舊中文，整個 main 標 lang="zh-Hant"',
+      untranslated.lang === 'zh-Hant' && /[\u3400-\u9fff]/.test(untranslated.text), `${untranslated.lang}｜${untranslated.text.slice(0, 20)}`);
     const shell = await leaks(SHELL);
     ok('語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文', !shell.length, shell.slice(0, 3).join('；'));
     await page.goto('#/'); await page.waitForSelector('h1');
@@ -592,6 +592,22 @@ const SCENARIOS = [
       ok(`語言切換：英文模式下 ${route} 的標題與內容標記是英文，沒有未標示的中文`,
         view.h1.includes(title) && view.pills.includes(marker) && view.lang === null && !pageLeaks.length,
         `${view.h1.slice(0, 40)}${view.lang ? `｜lang=${view.lang}` : ''}${pageLeaks.length ? `｜${pageLeaks.length} 處：${pageLeaks.slice(0, 2).join('；')}` : ''}`);
+    }
+    // 文件類五頁（#422）：外框是英文，長篇內文維持中文並標 lang="zh-Hant"，上方有「僅中文」標示；main 不標 zh-Hant，整頁沒有未標示的中文
+    for (const [route, title] of [['#/methodology', 'Methodology'], ['#/skills', 'Skills library'], ['#/guides', 'Setup guides'],
+      ['#/data-protection', 'Data protection'], ['#/deploy', 'Deployment']]) {
+      await page.goto(route); await page.waitForSelector('h1'); await page.waitForTimeout(100);
+      const view = await page.evaluate(() => ({ h1: document.querySelector('main h1')?.textContent || '', lang: document.querySelector('main').getAttribute('lang'),
+        notice: document.querySelectorAll('main .lang-note').length }));
+      const pageLeaks = await leaks(['main']);
+      // 方法論的章節選單取 frontmatter 的 title_en（退回中文時也會標 lang，leaks() 看不出來，所以另外比對字面值）
+      if (route === '#/methodology') {
+        const firstTab = (await page.textContent('[role="tablist"] [role="tab"]'))?.trim();
+        ok('語言切換：英文模式下方法論的章節選單是英文（title_en）', firstTab === '0. Research method, evidence grading and limitations', firstTab);
+      }
+      ok(`語言切換：英文模式下 ${route} 的標題是英文、有「僅中文」標示，沒有未標示的中文`,
+        view.h1.includes(title) && view.notice > 0 && view.lang === null && !pageLeaks.length,
+        `${view.h1.slice(0, 40)}｜標示 ${view.notice}${view.lang ? `｜lang=${view.lang}` : ''}${pageLeaks.length ? `｜${pageLeaks.length} 處：${pageLeaks.slice(0, 2).join('；')}` : ''}`);
     }
     await page.goto('#/no-such-page'); await page.waitForSelector('h1');
     ok('語言切換：英文模式下找不到頁面是英文', !(await leaks(['main'])).length && (await page.textContent('h1')).includes('not found'));
@@ -611,6 +627,13 @@ const SCENARIOS = [
     const stamp = await page.$eval('#last-updated', n => n.textContent.trim()).catch(() => '');
     const stampLeaks = await leaks(SHELL);
     ok('語言切換：英文模式下最後更新時間是英文（Last updated、半形括號）', stamp === 'Last updated: 2026-10-18 00:30 (UTC+8)' && !stampLeaks.length, `${stamp}${stampLeaks.length ? `｜${stampLeaks[0]}` : ''}`);
+    const skills = await open('#/skills?platform=claude', { ...DESK, clipboard: true });
+    await skills.click('#lang-btn'); await skills.waitForTimeout(150);
+    await skills.click('#copy-file');
+    const clip = (await skills.evaluate(() => navigator.clipboard.readText()).catch(() => '')).replace(/\r\n/g, '\n');
+    const original = await skills.evaluate(() => window.SKILL_FILES.find(f => f.path === 'skills/claude/preemptive-exposure-analysis/SKILL.md').content);
+    ok('語言切換：英文模式下 Skills 專區的「複製」照樣複製原檔內容', (await skills.textContent('#copy-file')).trim() === 'Copy contents' && clip === original,
+      `${(await skills.textContent('#copy-file')).trim()}｜${clip.length} / ${original.length} 字元`);
     await page.click('#lang-btn'); await page.waitForTimeout(150);
     const back = await state();
     ok('語言切換：再按一次回到中文', back.lang === 'zh-Hant' && back.first === '首頁' && back.footer.includes('本站與 Gartner 無關'), `${back.lang}｜${back.first}`);
