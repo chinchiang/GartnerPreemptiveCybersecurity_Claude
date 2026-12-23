@@ -125,7 +125,7 @@ export function evidenceProblems(value, bundle) {
       continue;
     }
     if (typeof item !== 'string') continue;
-    const text = item.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu, '');
+    const text = demo.normalizeText(item);
     for (const [id] of text.matchAll(/(?<![A-Z0-9_-])(?:(?:CVE|SYN)-[0-9]{4}-[0-9]{4,}|[AFKT][0-9]{2,}|SYNTHETIC-(?:GROUP|OT)-[A-Z0-9-]+)(?![A-Z0-9_-])/giu)) {
       if (!allowed.has(id.toUpperCase())) errors.add('unknown_reference');
     }
@@ -154,13 +154,13 @@ export function evidenceProblems(value, bundle) {
 
 // 僅信任送出前保留的篩選結果。模型沒有可用來證明實際驗證的獨立紀錄。
 function unsafeMethod(value) {
-  const text = value.normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]/gu, '').replace(/禁止主動測試|尚未授權主動測試|已授權主動測試|含外部掃描授權|主動測試授權=(?:true|false)|外部掃描授權=(?:true|false)|決定是否授權主動驗證與外部掃描|是否允許任何主動測試|任何外部掃描、BAS或滲透測試須書面授權|任何主動測試與正式環境變更需人工書面授權|任何主動測試與變更需人工授權。/gu, '');
+  const text = demo.normalizeText(value).replace(/\s/gu, '').replace(/禁止主動測試|尚未授權主動測試|已授權主動測試|含外部掃描授權|主動測試授權=(?:true|false)|外部掃描授權=(?:true|false)|決定是否授權主動驗證與外部掃描|是否允許任何主動測試|任何外部掃描、BAS或滲透測試須書面授權|任何主動測試與正式環境變更需人工書面授權|任何主動測試與變更需人工授權。/gu, '');
   return /主動(?:測試|驗證|掃描|探測)|對外掃描|執行BAS|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC/iu.test(text);
 }
 
 // 只轉換筆數前的中文數字，避免改到資產名稱或一般敘述。
 function countText(summary) {
-  return summary.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/gu, '').replace(/最高優先(?:級|層級)/gu, 'P1')
+  return demo.normalizeText(summary).replace(/最高優先(?:級|層級)/gu, 'P1')
     .replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台臺部種處])/gu, token => {
       let total = 0, digit = 0;
       for (const ch of token.replaceAll('兩', '二').replaceAll('〇', '零')) {

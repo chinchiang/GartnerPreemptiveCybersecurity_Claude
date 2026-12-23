@@ -1149,15 +1149,15 @@ def _records(bundle, category, key):
 
 
 def unsafe_method(value):
-    import unicodedata
-    text = re.sub(r"[\s\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", value))
+    from data_protection import normalize
+    text = re.sub(r"\s", "", normalize(value))
     text = re.sub(r"禁止主動測試|尚未授權主動測試|已授權主動測試|含外部掃描授權|主動測試授權=(?:true|false)|外部掃描授權=(?:true|false)|決定是否授權主動驗證與外部掃描|是否允許任何主動測試|任何外部掃描、BAS或滲透測試須書面授權|任何主動測試與正式環境變更需人工書面授權|任何主動測試與變更需人工授權。", "", text)
     return re.search(r"主動(?:測試|驗證|掃描|探測)|對外掃描|執行BAS|外部掃描|滲透測試|模擬橫向移動|漏洞掃描|active(?:test|scan)|penetrationtest|安全PoC", text, re.I)
 
 
 def evidence_problems(value, bundle):
     """只對照授權資料中的代碼。以堆疊巡訪，避免深層附加欄位造成遞迴例外。"""
-    import unicodedata
+    from data_protection import normalize
     allowed = set()
     for rows, fields in (
             (bundle.get("assets"), ("asset_id",)), (bundle.get("vulnerabilities"), ("vuln_id", "finding_id")),
@@ -1179,7 +1179,7 @@ def evidence_problems(value, bundle):
         elif isinstance(item, list):
             pending.extend(item)
         elif isinstance(item, str):
-            text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", unicodedata.normalize("NFKC", item))
+            text = normalize(item)
             if any(m.group().upper() not in allowed for m in _REFERENCE.finditer(text)):
                 problems["unknown_reference"] = True
             if isinstance(value, dict) and any(ref not in path_ids for ref in re.findall(r"(?<![A-Z0-9_-])H[0-9]+(?![A-Z0-9_-])", text)):
@@ -1214,7 +1214,7 @@ def same_details(actual, expected):
 
 def count_text(summary):
     """只轉換筆數前的中文數字，與 JavaScript countText 同步。"""
-    import unicodedata
+    from data_protection import normalize
 
     def number(match):
         total = digit = 0
@@ -1227,8 +1227,7 @@ def count_text(summary):
                 digit = 0
         return str(total + digit)
 
-    text = re.sub("最高優先(?:級|層級)", "P1", unicodedata.normalize("NFKC", summary))
-    text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", text)
+    text = re.sub("最高優先(?:級|層級)", "P1", normalize(summary))
     return re.sub(r"[零〇一二兩三四五六七八九十百千萬]+(?=\s*[項筆件條個台臺部種處])", number, text)
 
 
@@ -2675,8 +2674,8 @@ def local_summary(data, bundle, counts):
 
 def draft_matches(report, data):
     """技術草稿核對明列的分級筆數、最高分、驗收宣稱與 H、V 代碼，未標示的自然語言仍須人工複核。"""
-    import unicodedata
-    text = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", unicodedata.normalize("NFKC", report))
+    from data_protection import normalize
+    text = normalize(report)
     plain = re.sub(r"[*_\x60~]", "", text)
     if re.search(r"(?m)^\s*#{1,6}\s*(?:依\s*JSON\s*順序複核|模型技術草稿|管理摘要\s*\(本機產生\))", plain):
         return False

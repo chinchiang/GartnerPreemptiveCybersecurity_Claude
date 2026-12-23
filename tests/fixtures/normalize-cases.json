@@ -1,0 +1,85 @@
+{
+  "_note": "data_protection.normalize（Python）與 assets/demo.js 的 normalizeText（JS）都要把 input 轉成 expected：NFKC，再去除同一組零寬與格式字元。每一段字元取頭尾，最後幾筆是 NFKC 的例子與應保留的字元。",
+  "cases": [
+    [
+      "A\u00adB",
+      "AB"
+    ],
+    [
+      "A\u034fB",
+      "AB"
+    ],
+    [
+      "A\u061cB",
+      "AB"
+    ],
+    [
+      "A\u200bB",
+      "AB"
+    ],
+    [
+      "A\u200fB",
+      "AB"
+    ],
+    [
+      "A\u202aB",
+      "AB"
+    ],
+    [
+      "A\u202eB",
+      "AB"
+    ],
+    [
+      "A\u2060B",
+      "AB"
+    ],
+    [
+      "A\u206fB",
+      "AB"
+    ],
+    [
+      "A\ufe00B",
+      "AB"
+    ],
+    [
+      "A\ufe0fB",
+      "AB"
+    ],
+    [
+      "A\ufeffB",
+      "AB"
+    ],
+    [
+      "Ｆ００１",
+      "F001"
+    ],
+    [
+      "ﬁx",
+      "fix"
+    ],
+    [
+      "①號",
+      "1號"
+    ],
+    [
+      "Ｐ１\u3000高",
+      "P1 高"
+    ],
+    [
+      "A\u180eB",
+      "A\u180eB"
+    ],
+    [
+      "A\u200aB",
+      "A B"
+    ],
+    [
+      "A\u2028B",
+      "A\u2028B"
+    ],
+    [
+      "一般文字 F001",
+      "一般文字 F001"
+    ]
+  ]
+}

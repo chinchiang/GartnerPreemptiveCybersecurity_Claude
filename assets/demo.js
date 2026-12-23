@@ -2144,9 +2144,12 @@
     return new Blob([pretty]).size > exportLimit ? compact : pretty;
   }
 
+  // NFKC 並去除零寬與格式字元；與 Python 的 data_protection.normalize 同一組字元（共用案例 tests/fixtures/normalize-cases.json），
+  // 匯出檢查、output-verdict.mjs 與 model-quality.mjs 共用
+  const normalizeText = s => s.normalize('NFKC').replace(/[\u00ad\u034f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g, '');
+
   function exportRisks(text) {
     const risks = new Set();
-    const normalize = s => s.normalize('NFKC').replace(/[\u00ad\u034f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g, '');
     function scan(s) {
       if (/\b[a-f\d]{1,4}(?::[a-f\d]{1,4}){0,6}::(?![:\w])/i.test(s)) risks.add('網路或雲端識別資訊');
       if (/(?:https?|ftps?):\/\/[^:/?#@\s]*:[^/?#@\s]+@/i.test(s)) risks.add('憑證');
@@ -2162,11 +2165,11 @@
       if (/\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\b|::[a-f\d]|(?:[a-f\d]{1,4}:){4}|\.(?:internal|intranet|corp|lan|local|home|private|localhost)\b|arn:aws[a-z-]*:|\/subscriptions\/|projects\/[^/\s]+\/(?:zones|locations|regions|global|datasets)\/|i-[a-f0-9]{17}(?![a-f0-9])/i.test(s)) risks.add('網路或雲端識別資訊');
       if (/(?:customer|vendor|client|supplier|客戶|廠商|供應商)[_ -]?(?:id|編號|代碼)|(?:cust|vendor|vnd)[-_][a-z0-9]{3,}|VND-\d/i.test(s)) risks.add('客戶或廠商識別資訊');
     }
-    const plain = normalize(text);
+    const plain = normalizeText(text);
     scan(plain);
     // 最多兩輪解碼，只供比對。UTF-8 多位元組必須一起處理，不能逐位元組轉成字元。
     const decoder = new TextDecoder();
-    const decodeLayer = value => normalize(value.replace(/(?:%[a-f\d]{2})+/ig, word =>
+    const decodeLayer = value => normalizeText(value.replace(/(?:%[a-f\d]{2})+/ig, word =>
       decoder.decode(Uint8Array.from(word.slice(1).split('%'), byte => parseInt(byte, 16))))
       .replace(/&#(?:x([a-f\d]{1,6})|(\d{1,7}));/ig, (original, hex, dec) => {
         const point = hex ? parseInt(hex, 16) : Number(dec);
@@ -2187,7 +2190,7 @@
       if (word.length % 4 === 1) continue;
       try {
         const raw = atob(word.replaceAll('-', '+').replaceAll('_', '/'));
-        const inner = normalize(decoder.decode(Uint8Array.from(raw, c => c.charCodeAt(0))));
+        const inner = normalizeText(decoder.decode(Uint8Array.from(raw, c => c.charCodeAt(0))));
         scan(inner);
         if (/[&%\\]/.test(inner)) scan(decodeLayer(inner));
       } catch { /* 非 Base64 */ }
@@ -2195,7 +2198,7 @@
     return [...risks];
   }
 
-  const api = { reportTrace, rankingLines, pathReviewNotes, rankingDiagnostics, dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
+  const api = { normalizeText, reportTrace, rankingLines, pathReviewNotes, rankingDiagnostics, dateProblems, walkPaths, prerequisites, rankingNote, impactPoint, impactIndexes, decisionCounts, reportBrief, briefLinks, assessmentLine, budgetDecisionNote, budgetReview, precisionReview, SCORE_VERSION, pathScorer, soloRank, pathAssurance, stabilityReview, decisionLines, applyDecision, decisionBrief, planRemediation, shareReport, exportLimit, exportJSON, exportRisks, weightStability, compareRemediation, inventoryView, METRIC_TARGETS, metricStatus, analyze, approvalFor, reportCounts, pathAnnotations, supportedEdge, indexPathEdges, sourcePathScorer, toSchema, recordCount, round1, format1, scoringRows, ROW_SHAPES, scoreFacts, scoreDetails, scoreTable, scoreTableSection, scopeProblems, rulesSummary, RULES, DEFAULTS };
   if (typeof window !== 'undefined') window.DEMO = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
