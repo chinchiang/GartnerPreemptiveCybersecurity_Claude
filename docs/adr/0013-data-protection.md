@@ -4,4 +4,4 @@
 
 正式外傳須有獨立政策、供應商允許清單及與本批資料綁定的確認碼。部署者控制政策及執行環境。摘要避免預覽後錯送，不能驗證核准人身分或防止同批重送。限制模式不允許外傳。
 
-代碼關聯只在記憶體中建立，輸出保留代碼供人工核對。犧牲業務脈絡、改善責任人及具體限制原文的可讀性，降低資料揭露風險。兩套實作共用 tests/fixtures/data-protection-cases.json。請參閱[操作指引](../guides/data-protection.md)。
+代碼關聯只在記憶體中建立，輸出保留代碼供人工核對。犧牲業務脈絡、改善責任人及具體限制原文的可讀性，降低資料揭露風險。兩套實作共用 tests/fixtures/data-protection-cases.json。金鑰與機敏字串樣式在 Python 核心、網站匯出與發布檢查各有一份手寫實作，由 tests/fixtures/secret-cases.json 守住。請參閱[操作指引](../guides/data-protection.md)。

@@ -2150,7 +2150,7 @@
     function scan(s) {
       if (/\b[a-f\d]{1,4}(?::[a-f\d]{1,4}){0,6}::(?![:\w])/i.test(s)) risks.add('網路或雲端識別資訊');
       if (/(?:https?|ftps?):\/\/[^:/?#@\s]*:[^/?#@\s]+@/i.test(s)) risks.add('憑證');
-      if (/-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{12,}|\bbearer\s+\S{6,}|eyJ[\w-]{6,}\.[\w-]+\.[\w-]+|(?:password|passwd|passphrase|pwd|api[_-]?key|token|secret|session[_-]?id|cookie|authorization|private[_-]?key|密碼|金鑰|權杖)[\\"']*\s*[:=]\s*\S|(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|amqps?|mssql|sqlserver):\/\//i.test(s))
+      if (/-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{12,}|\bxai-[a-z\d]{20,}|\bAIza[\w-]{30,}|\b(?:[sr]k|sk_org)_live_\w{16,}|\b(?:xox[abepr]|xapp)-[a-z\d-]{10,}|(?<![a-z\d])[\da-f]{32}\.[a-z\d]{16,}|\bbearer\s+\S{6,}|eyJ[\w-]{6,}\.[\w-]+\.[\w-]+|(?:password|passwd|passphrase|pwd|(?:api|access|secret|private)[_-]?key|token|secret|session[_-]?id|cookie|authorization|密碼|金鑰|權杖)[\\"']*\s*[:=]\s*\S|(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|amqps?|mssql|sqlserver):\/\//i.test(s))
         risks.add('憑證');
       if (/@[\w.-]+\.[a-z]{2,}|(?:^|\D)(?:0|\+?886[ .-]?)(?:9\d{2}[ .-]?\d{3}[ .-]?\d{3}|[2-8]\)?[ .-]?\d{3,4}[ .-]?\d{4})(?!\d)/i.test(s)) risks.add('聯絡資訊');
       for (const [, letter, digits] of s.matchAll(/\b([a-z])([1289]\d{8})\b/ig)) {

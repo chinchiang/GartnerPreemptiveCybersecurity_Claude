@@ -18,6 +18,7 @@ def read(name):
 
 
 cases = read("data-protection-cases.json")
+secrets = read("secret-cases.json")
 
 
 class ProtectionTest(unittest.TestCase):
@@ -80,6 +81,30 @@ class ProtectionTest(unittest.TestCase):
                     else:
                         dp.inspect_data(sample)
         self.assertRaises(ValueError, dp.check_policy, dict(read("transfer-policy.json"), blocked_categories=["other"]), "fake")
+
+    def test_secret_values(self):
+        for value in secrets["values"]["blocked"]:
+            with self.subTest(value=value):
+                self.assertRaises(ValueError, dp.inspect_data, {"note": value})
+        for value in secrets["values"]["allowed"]:
+            with self.subTest(value=value):
+                dp.inspect_data({"note": value})
+
+    def test_secret_values_in_model_reply(self):
+        for value in secrets["values"]["blocked"]:
+            with self.subTest(value=value):
+                self.assertRaises(ValueError, dp.inspect_output, {"summary": [value]})
+        for value in secrets["values"]["allowed"]:
+            with self.subTest(value=value):
+                dp.inspect_output({"summary": [value]})
+
+    def test_secret_field_names(self):
+        for field in secrets["fields"]["blocked"]:
+            with self.subTest(field=field):
+                self.assertRaises(ValueError, dp.inspect_data, {field: "x"})
+        for field in secrets["fields"]["allowed"]:
+            with self.subTest(field=field):
+                dp.inspect_data({field: "x"})
 
     def test_projection_requires_explicit_boolean(self):
         for value in (None, "", "false", 0, 1):

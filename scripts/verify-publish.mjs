@@ -22,11 +22,14 @@ const names = ['chatgpt', 'claude', 'deepseek', 'gemini', 'glm', 'grok', 'shared
   .map(p => 'skills-' + p + '.zip').concat('synthetic-example-data.zip');
 const paths = [...site, ...[...names, 'manifest.json', 'SHA256SUMS.txt'].map(n => 'downloads/' + n)];
 const hash = data => createHash('sha256').update(data).digest('hex');
-const secret = /\b(?:sk-|xai-|gh[pousr]_|github_pat_|AKIA|AIza)[a-z0-9_-]{16,}|-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----|(?:password|api[_-]?key|access[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["']?[a-z0-9_+/.-]{16,}|\bbearer\s+[a-z0-9_+./=-]{20,}/i;
+const secret = /\b(?:sk-|gh[pousr]_|github_pat_|AKIA)[a-z0-9_-]{16,}|\bxai-[a-z0-9]{20,}|\bAIza[a-z0-9_-]{30,}|\b(?:[sr]k|sk_org)_live_[a-z0-9_]{16,}|\b(?:xox[abepr]|xapp)-[a-z0-9-]{10,}|(?<![a-z0-9])[0-9a-f]{32}\.[a-z0-9]{16,}|-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----|(?:password|(?:api|access|secret|private)[_-]?key|access[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["']?[a-z0-9_+/.-]{16,}|\bbearer\s+[a-z0-9_+./=-]{20,}/i;
+
+// 金鑰樣式的判定；scanText 與 verify.mjs 的靜態檢查共用這一份
+export const hasSecret = text => secret.test(text.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g, ''));
 
 export function scanText(bytes, path) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  if (text.includes('\0') || secret.test(text.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g, '')))
+  if (text.includes('\0') || hasSecret(text))
     throw Error('疑似機敏內容或非文字檔，停止發布：' + path);
 }
 

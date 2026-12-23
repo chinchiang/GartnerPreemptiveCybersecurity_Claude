@@ -15,10 +15,14 @@ MAX_INPUT = 512 * 1024
 MAX_REPLY = 1024 * 1024
 SECRET = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[a-z0-9_-]{12,}"
-    r"""|\bbearer\s+\S{6,}|(?:password|passwd|passphrase|api[_-]?key|token|secret|密碼|金鑰|權杖)["']?\s*[:=：]\s*\S+""",
+    r"|\bxai-[a-z0-9]{20,}|\bAIza[a-z0-9_-]{30,}|\b(?:[sr]k|sk_org)_live_[a-z0-9_]{16,}|\b(?:xox[abepr]|xapp)-[a-z0-9-]{10,}"
+    r"|(?<![a-z0-9])[0-9a-f]{32}\.[a-z0-9]{16,}"
+    r"""|\bbearer\s+\S{6,}|(?:password|passwd|passphrase|(?:api|access|secret|private)[_-]?key|token|secret|密碼|金鑰|權杖)["']?\s*[:=：]\s*\S+""",
     re.I)
-SECRET_KEY = re.compile(r"^(?:password|passwd|passphrase|api[_-]?key|(?:access|refresh|auth)?[_-]?token|"
-                        r"secret|client[_-]?secret|private[_-]?key|authorization|密碼|金鑰|權杖)$", re.I)
+# 欄位名看結尾。key 只擋列舉的前綴：單獨的 key 是報告的 weight_changes[].key，sort_key、primary_key 也不是機敏資料。
+# tokens 多是用量計數（max_tokens），不算。
+SECRET_KEY = re.compile(r"^(?:password|passwd|passphrase|authorization|密碼|金鑰|權杖"
+                        r"|.*token|.*(?:secret|credential)s?|.*(?:api|access|secret|private|signing|client|auth|pass)[_-]?keys?)$", re.I | re.S)
 
 
 def digest(text):

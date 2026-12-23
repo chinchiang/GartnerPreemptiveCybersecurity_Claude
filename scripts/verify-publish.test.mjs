@@ -23,6 +23,12 @@ test('拒絕未核准或含有機敏內容的 ZIP 項目及額外資料', () => 
   assert.throws(() => scanText(Buffer.from('api_key=' + 'a'.repeat(32)), 'test'), /機敏/);
 });
 
+test('發布檔掃描與 Python 共用金鑰案例的值', () => {
+  const { values } = JSON.parse(readFileSync(new URL('../tests/fixtures/secret-cases.json', import.meta.url), 'utf8'));
+  for (const value of values.blocked) assert.throws(() => scanText(Buffer.from(value), 'test'), /機敏/, value);
+  for (const value of values.allowed) scanText(Buffer.from(value), 'test');
+});
+
 test('發布清單逐一核對九包大小與 SHA-256，子目錄路徑正確，異動即中止', t => {
   const temp = mkdtempSync(join(tmpdir(), 'publish-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
