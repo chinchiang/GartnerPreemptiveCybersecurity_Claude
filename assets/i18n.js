@@ -54,7 +54,8 @@
       'nav.dataProtection': '資料保護與安全使用',
       'nav.sources': '證據與來源',
       'nav.deploy': '部署與維護',
-      // 行動版 dock 的短標籤：每個都是 2 個中文字（或對應的英文單字），是導覽名稱的完整縮寫，不截斷；dock 五格平分 320px 也放得下
+      // 行動版 dock 的短標籤：每個都是 2 個中文字（或對應的英文單字）的完整詞，不截斷導覽名稱。
+      // 400px 以下 dock 只顯示圖示（assets/styles.css）；401–900px 才顯示標籤，「行動裝置」情境在最窄的 401px 檢查中英標籤都只占一行
       'dock.home': '首頁',
       'dock.process': '流程',
       'dock.skills': 'Skills',
