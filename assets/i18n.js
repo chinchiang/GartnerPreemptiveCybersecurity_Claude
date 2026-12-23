@@ -234,7 +234,7 @@
       'methodology.copy': '複製本章 Markdown',
       'methodology.download': '下載 {name}',
       'methodology.toc': '本章目錄',
-      'notice.researchHtml': '研究內文以正體中文撰寫。內容標記的英文對照：{pairs}。查證等級見<a href="#/sources">證據與來源</a>。',
+      'methodology.noticeHtml': '此頁內容僅提供中文：研究內文以正體中文撰寫。內容標記的英文對照：{pairs}。查證等級見<a href="#/sources">證據與來源</a>。',
       'skills.lead': '先閱讀「共用規格」，再選擇平臺。所有檔案可一鍵複製或下載；ZIP 下載包由建置腳本產生。',
       'skills.calloutHtml': '下載前請先閱讀<a href="#/data-protection">資料保護與安全使用</a>。聊天平臺只使用核准合成資料，請勿上傳企業清冊或金鑰。',
       'skills.dlAll': '下載全部 Skills + 合成資料（ZIP）',
@@ -493,7 +493,7 @@
       'methodology.copy': 'Copy this chapter (Markdown)',
       'methodology.download': 'Download {name}',
       'methodology.toc': 'Contents of this chapter',
-      'notice.researchHtml': 'The research text is written in Traditional Chinese. English equivalents of its content labels: {pairs}. Verification levels are explained on <a href="#/sources">Evidence &amp; sources</a>.',
+      'methodology.noticeHtml': 'This page is available in Chinese only: the research text is written in Traditional Chinese. English equivalents of its content labels: {pairs}. Verification levels are explained on <a href="#/sources">Evidence &amp; sources</a>.',
       'skills.lead': 'Read the “Shared spec” first, then choose a platform. Every file can be copied or downloaded in one click; the ZIP packages are produced by the build script.',
       'skills.calloutHtml': 'Before downloading, read <a href="#/data-protection">Data protection</a>. Use only approved synthetic data on chat platforms; do not upload enterprise inventories or keys.',
       'skills.dlAll': 'Download all Skills + synthetic data (ZIP)',
@@ -556,9 +556,14 @@
 
   const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  /** 英文模式下，只有中文內容的頁面（或 kind 為 'section' 時，頁面中的一個區塊）放在內文上方的標示（HTML）；中文模式不需要，回傳空字串。 */
+  /** 英文模式的語言標示元件（只有這一份）：html 是呼叫端組好的內容（字串表的 Html key，或跳脫過的文字）；中文模式不需要，回傳空字串。 */
+  function notice(html) {
+    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${html}</p>`;
+  }
+
+  /** 只有中文內容的頁面（或 kind 為 'section' 時，頁面中的一個區塊）放在內文上方的標示。 */
   function chineseOnly(kind = 'page') {
-    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${escapeHtml(t(kind === 'section' ? 'notice.chineseOnlySection' : 'notice.chineseOnly'))}</p>`;
+    return notice(escapeHtml(t(kind === 'section' ? 'notice.chineseOnlySection' : 'notice.chineseOnly')));
   }
 
   // 網站唯一的「中文字元」範圍：CJK 漢字、相容漢字，以及 CJK 與全形的標點（（）：、。「」等）。
@@ -584,7 +589,7 @@
     }
   }
 
-  window.I18N = { STRINGS, CJK, getLang, setLang, htmlLang, t, chineseOnly, mostlyChinese, apply };
+  window.I18N = { STRINGS, CJK, getLang, setLang, htmlLang, t, notice, chineseOnly, mostlyChinese, apply };
   // 以 defer 載入：執行時文件已解析完，直接套用（404.html 沒有 app.js，也靠這一行）
   if (typeof document !== 'undefined') apply();
 })();

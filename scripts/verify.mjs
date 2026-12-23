@@ -115,6 +115,10 @@ const lum = (c) => { const [r, g, b] = c.match(/\d+/g).map(Number).map(v => { v 
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const colorsOf = (pg, selectors) => pg.evaluate(sels => sels.map(sel => { const cs = getComputedStyle(document.querySelector(sel)); return { color: cs.color, bg: cs.backgroundColor }; }), selectors);
 
+// 語言切換情境判斷「文字裡有沒有漢字」（標題是不是中文、種類標籤是不是英文）只看漢字，用這一份；
+// 「有沒有未標示的中文」（leaks()）連全形標點也算，用網站的 window.I18N.CJK
+const HAN = /[\u3400-\u9fff]/;
+
 const SCENARIOS = [
   { name: '導覽', run: async ({ open, ok, shot }) => {
     const page = await open('#/', DESK);
@@ -554,7 +558,7 @@ const SCENARIOS = [
     // 先在中文模式搜尋一次：索引建好之後切到英文，種類標籤也要跟著變
     await page.fill('#search', '先制'); await page.waitForTimeout(150);
     const zhKinds = await page.$$eval('#search-results .kind', ns => ns.map(n => n.textContent));
-    ok('語言切換：中文模式下搜尋結果的種類標籤是中文', zhKinds.length > 0 && zhKinds.some(k => /[\u3400-\u9fff]/.test(k)), zhKinds.slice(0, 3).join('、'));
+    ok('語言切換：中文模式下搜尋結果的種類標籤是中文', zhKinds.length > 0 && zhKinds.some(k => HAN.test(k)), zhKinds.slice(0, 3).join('、'));
     await page.fill('#search', '');
     await page.evaluate(() => scrollTo(0, 400));
     const before = await state();
@@ -566,7 +570,7 @@ const SCENARIOS = [
     await btn.evaluate(b => b.click()); await page.waitForTimeout(150);
     const en = await state();
     ok('語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc.', en.lang === 'en' && en.first === 'Home' && en.footer.includes('Gartner, Inc.'), `${en.lang}｜${en.first}`);
-    ok('語言切換：路由與捲動位置不變，<title> 改成英文', before.y > 0 && en.hash === before.hash && en.y === before.y && !/[\u3400-\u9fff]/.test(en.title), `${en.hash}｜${before.y}→${en.y}｜${en.title}`);
+    ok('語言切換：路由與捲動位置不變，<title> 改成英文', before.y > 0 && en.hash === before.hash && en.y === before.y && !HAN.test(en.title), `${en.hash}｜${before.y}→${en.y}｜${en.title}`);
     // aria-label 寫出目前語言與切換後的語言；英文模式下用英文寫「Chinese」，頁首才不留未標示的中文
     const enLabel = await page.$eval('#lang-btn', b => b.getAttribute('aria-label'));
     ok('語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言', /中文/.test(zhLabel) && /English/.test(zhLabel) && /English/.test(enLabel) && /Chinese/.test(enLabel), `${zhLabel}｜${enLabel}`);
@@ -574,7 +578,7 @@ const SCENARIOS = [
     await page.goto('#/case'); await page.waitForSelector('h1'); await page.waitForTimeout(100);
     const untranslated = await page.evaluate(() => ({ lang: document.querySelector('main').getAttribute('lang'), text: document.querySelector('main h1')?.textContent || '' }));
     ok('語言切換：英文模式下還沒翻譯的頁面（#/case）照舊中文，整個 main 標 lang="zh-Hant"',
-      untranslated.lang === 'zh-Hant' && /[\u3400-\u9fff]/.test(untranslated.text), `${untranslated.lang}｜${untranslated.text.slice(0, 20)}`);
+      untranslated.lang === 'zh-Hant' && HAN.test(untranslated.text), `${untranslated.lang}｜${untranslated.text.slice(0, 20)}`);
     const shell = await leaks(SHELL);
     ok('語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文', !shell.length, shell.slice(0, 3).join('；'));
     await page.goto('#/'); await page.waitForSelector('h1');
@@ -615,7 +619,7 @@ const SCENARIOS = [
     const results = await page.$$eval('#search-results .kind', ns => ns.map(n => n.textContent));
     const resultLeaks = await leaks(['#search-results']);
     ok('語言切換：英文模式下中文內容照樣可以用中文搜到，種類標籤是英文，中文的標題與片段標 lang="zh-Hant"',
-      results.length > 0 && results.every(k => !/[\u3400-\u9fff]/.test(k)) && !resultLeaks.length, `${results.slice(0, 3).join('、')}${resultLeaks.length ? `｜${resultLeaks[0]}` : ''}`);
+      results.length > 0 && results.every(k => !HAN.test(k)) && !resultLeaks.length, `${results.slice(0, 3).join('、')}${resultLeaks.length ? `｜${resultLeaks[0]}` : ''}`);
     await page.fill('#search', 'zzzqqqxxx'); await page.waitForTimeout(150);
     ok('語言切換：英文模式下沒有結果時顯示英文', (await page.textContent('#search-results')).trim() === 'No results');
     await page.fill('#search', '');
@@ -631,7 +635,8 @@ const SCENARIOS = [
     await skills.click('#lang-btn'); await skills.waitForTimeout(150);
     await skills.click('#copy-file');
     const clip = (await skills.evaluate(() => navigator.clipboard.readText()).catch(() => '')).replace(/\r\n/g, '\n');
-    const original = await skills.evaluate(() => window.SKILL_FILES.find(f => f.path === 'skills/claude/preemptive-exposure-analysis/SKILL.md').content);
+    // 預期值是磁碟上的原檔（不是頁面複製時讀的 SKILL_FILES），換行比照剪貼簿正規化成 LF
+    const original = readFileSync(join(ROOT, 'skills/claude/preemptive-exposure-analysis/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
     ok('語言切換：英文模式下 Skills 專區的「複製」照樣複製原檔內容', (await skills.textContent('#copy-file')).trim() === 'Copy contents' && clip === original,
       `${(await skills.textContent('#copy-file')).trim()}｜${clip.length} / ${original.length} 字元`);
     await page.click('#lang-btn'); await page.waitForTimeout(150);

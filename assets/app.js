@@ -36,8 +36,12 @@
   const markChinese = (root) => { for (const n of root.querySelectorAll(BLOCKS)) if (window.I18N.CJK.test(n.textContent) && !n.querySelector(BLOCKS)) n.setAttribute('lang', 'zh-Hant'); };
   // 英文模式下只有中文的長篇內文：包一層 lang="zh-Hant"（中文模式原樣輸出，不多包）
   const zhDoc = (html) => (isEn() ? `<div lang="zh-Hant">${html}</div>` : html);
-  // 英文模式下的目錄連結（章節標題是中文）：加 lang="zh-Hant"；中文模式不加屬性
+  // 英文模式下只有中文的元素（目錄連結的章節標題、技能包檔案）：加 lang="zh-Hant"；中文模式不加屬性
   const zhAttr = () => (isEn() ? ' lang="zh-Hant"' : '');
+  // 整頁只有中文的長篇內文：英文模式下上方放「僅中文」標示、內文標 lang（中文模式原樣）
+  const zhOnlyDoc = (html) => window.I18N.chineseOnly() + zhDoc(html);
+  // 有英文版就用英文；英文模式下沒有英文版時退回中文並標 lang；中文模式用中文。回傳跳脫過的 HTML
+  const enOrZh = (zh, en) => (!isEn() ? esc(zh) : en ? esc(en) : `<span lang="zh-Hant">${esc(zh)}</span>`);
   const localText = (name) => (isEn() && window[`${name}_I18N`]?.en) || window[name];
 
   // ---------- 工具 ----------
@@ -232,18 +236,18 @@
   // ---------- 方法論（研究文件） ----------
   function viewMethodology(el, q) {
     // 英文模式的章節名稱與摘要取 frontmatter 的 title_en、summary_en（建置帶進 data/research.js）；沒寫時退回中文並標 lang
-    const title = (d) => (isEn() && d.title_en ? esc(d.title_en) : isEn() ? `<span lang="zh-Hant">${esc(d.title)}</span>` : esc(d.title));
-    const summary = (d) => (isEn() && d.summary_en ? esc(d.summary_en) : isEn() && d.summary ? `<span lang="zh-Hant">${esc(d.summary)}</span>` : esc(d.summary));
+    const title = (d) => enOrZh(d.title, d.title_en);
+    const summary = (d) => enOrZh(d.summary, d.summary_en);
     const docs = D.research;
     const cur = docs.find(d => d.id === q.doc) || docs[0];
     if (!cur) { el.innerHTML = `<p>${esc(tx('methodology.empty'))}</p>`; return; }
     const r = window.MD.render(cur.body, { shift: 1 });
     const tag = tags();
     // 英文模式的「僅中文」標示：內文是正體中文，並列出內容標記的中英對照，連到證據與來源頁
-    const notice = isEn() ? `<p class="callout lang-note" lang="en">${tx('notice.researchHtml', { pairs: ['fact', 'third', 'infer', 'rec', 'todo'].map(k => `<span lang="zh-Hant">${TAG[k]}</span> = ${tag[k]}`).join(', ') })}</p>` : '';
+    const notice = isEn() ? window.I18N.notice(tx('methodology.noticeHtml', { pairs: Object.keys(TAG).map(k => `<span lang="zh-Hant">${TAG[k]}</span> = ${tag[k]}`).join(', ') })) : '';
     el.innerHTML = `
       ${heading('/methodology', esc(navName('methodology')))}
-      <p class="lead">${tx('methodology.leadHtml', { tags: `${tag.fact}${tag.third}${tag.infer}${tag.rec}${tag.todo}` })}</p>
+      <p class="lead">${tx('methodology.leadHtml', { tags: Object.keys(TAG).map(k => tag[k]).join('') })}</p>
       <div class="tabs" role="tablist" aria-label="${esc(tx('methodology.tabs'))}">${docs.map(d => tabButton(d.id, title(d), d.id === cur.id, 'doc', 'doc-panel')).join('')}</div>
       <div class="two-col">
         <article class="doc card" id="doc-panel" role="tabpanel" aria-labelledby="tab-${esc(cur.id)}"><h2 class="flush plain-title">${title(cur)}</h2>${cur.summary ? `<p class="lead">${summary(cur)}</p>` : ''}${notice}${zhDoc(r.html)}
@@ -371,7 +375,7 @@ ${esc(tx('process.loopEnd'))}</pre>
     const curFile = files.find(f => f.path === q.file) || files.find(f => /^SKILL\.md$/i.test(f.name)) || files.find(f => /task-spec\.md$|README\.md$/i.test(f.name)) || files[0];
     const dl = (D.manifest.downloads || []);
     // 檔案內容照原檔顯示（交給模型讀的文字，不翻譯）：英文模式下內容有中文時標 lang="zh-Hant"
-    const fileLang = isEn() && curFile && window.I18N.CJK.test(curFile.content) ? ' lang="zh-Hant"' : '';
+    const fileLang = curFile && window.I18N.CJK.test(curFile.content) ? zhAttr() : '';
     el.innerHTML = `
       ${heading('/skills', esc(navName('skills')))}
       <p class="lead">${esc(tx('skills.lead'))}</p>
@@ -398,7 +402,7 @@ ${esc(tx('process.loopEnd'))}</pre>
               ${dl.includes(`downloads/skills-${cur}.zip`) ? `<a class="btn small secondary" href="downloads/skills-${cur}.zip" download>${esc(tx('skills.zip', { platform: PLATFORM_META[cur] }))}</a>` : ''}
               <button class="btn small secondary" id="toggle-view" aria-pressed="false">${esc(tx('skills.toggle'))}</button>
             </div>
-            ${isEn() ? `<p class="callout lang-note" lang="en">${esc(tx('skills.filesNote'))}</p>` : ''}
+            ${window.I18N.notice(esc(tx('skills.filesNote')))}
             <div id="file-rendered" class="doc" hidden${fileLang}>${curFile && curFile.ext === 'md' ? md(curFile.content.slice(curFile.bodyStart || 0), { shift: 1 }) : ''}</div>
             <pre id="file-raw"${fileLang}><code>${esc(curFile?.content || '')}</code></pre>
           </div>
@@ -430,7 +434,7 @@ ${esc(tx('process.loopEnd'))}</pre>
       <p class="lead">${tx('guides.leadHtml')}</p>
       <div class="tabs" role="tablist" aria-label="${esc(tx('common.platform'))}">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'guide-panel')).join('')}</div>
       <div class="two-col">
-        <article class="doc card" id="guide-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">${g ? window.I18N.chineseOnly() : ''}${g ? zhDoc(r.html) : r.html}<div class="btn-row"><button class="btn small secondary" id="copy-guide">${esc(tx('guides.copy'))}</button></div></article>
+        <article class="doc card" id="guide-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">${g ? zhOnlyDoc(r.html) : r.html}<div class="btn-row"><button class="btn small secondary" id="copy-guide">${esc(tx('guides.copy'))}</button></div></article>
         <aside><nav class="card doc-toc" aria-label="${esc(tx('common.toc'))}"><strong>${esc(tx('common.toc'))}</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/guides?platform=${cur}#${encodeURIComponent(t.id)}"${zhAttr()}>${esc(t.text)}</a>`).join('')}</nav></aside>
       </div>`;
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/guides?platform=${t.dataset.platform}`; });
@@ -1150,11 +1154,11 @@ ${esc(tx('process.loopEnd'))}</pre>
   function viewProtection(el) {
     const guide = D.guides.find(g => g.id === 'data-protection');
     // 英文模式的標題用導覽名稱（指南本身的標題是中文）
-    el.innerHTML = heading('/data-protection', isEn() ? esc(navName('dataProtection')) : guide.title) + '<article id="protection" class="doc card">' + window.I18N.chineseOnly() + zhDoc(md(guide.body)) + '</article>';
+    el.innerHTML = heading('/data-protection', isEn() ? esc(navName('dataProtection')) : guide.title) + '<article id="protection" class="doc card">' + zhOnlyDoc(md(guide.body)) + '</article>';
   }
   function viewDeploy(el) {
     const g = D.guides.find(x => x.id === 'deployment') || D.guides.find(x => x.platform === '' && /deploy/i.test(x.id));
-    el.innerHTML = `${heading('/deploy', esc(navName('deploy')))}<p><a href="#/data-protection">${esc(navName('dataProtection'))}</a></p><article class="doc card">${g ? window.I18N.chineseOnly() + zhDoc(md(g.body, { shift: 0 })) : `<p>${esc(tx('deploy.empty'))}</p>`}</article>
+    el.innerHTML = `${heading('/deploy', esc(navName('deploy')))}<p><a href="#/data-protection">${esc(navName('dataProtection'))}</a></p><article class="doc card">${g ? zhOnlyDoc(md(g.body, { shift: 0 })) : `<p>${esc(tx('deploy.empty'))}</p>`}</article>
       ${subheading('APPENDIX', esc(tx('deploy.appendix')))}
       ${D.extra.verifyReport ? docDetails(tx('deploy.verifyReport'), D.extra.verifyReport, { shift: 2, zhOnly: true }) : ''}
       ${D.extra.readme ? docDetails(tx('deploy.readme'), D.extra.readme, { shift: 2, zhOnly: true }) : ''}`;
