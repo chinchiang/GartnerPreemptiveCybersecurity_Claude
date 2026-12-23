@@ -71,10 +71,15 @@ def _address(text):
     return False
 
 
-def _check(text, blocked, key=False):
-    def normalize(s):
-        return re.sub(r"[\u00ad\u034f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]", "", unicodedata.normalize("NFKC", s))
+FORMAT_CHARS = re.compile(r"[\u00ad\u034f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]")
 
+
+def normalize(s):
+    """NFKC 並去除零寬與格式字元；輸入檢查與模型回覆檢查共用。"""
+    return FORMAT_CHARS.sub("", unicodedata.normalize("NFKC", s))
+
+
+def _check(text, blocked, key=False):
     def scan(s):
         if (SECRET.search(s) or RULES["credential"].search(s)
                 or re.search(r"(?:https?|ftps?)://[^:/?#@\s]*:[^/?#@\s]+@", s, re.I)
@@ -127,8 +132,13 @@ def inspect_data(value, blocked=(), depth=0):
         _check(value, blocked)
 
 
-UNSAFE_TEXT = re.compile(r"<[!/?a-z]|(?:https?|javascript|data|file|vbscript):|!\s*\[|\]\s*\("
-                         r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]", re.I)
+# 模型回覆的三組規則。控制字元只看原文：normalize 會刪掉雙向控制字元。
+UNSAFE_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
+# 標記符號不做 NFKC，只去掉零寬字元：半形跟半形、全形跟全形成對才擋，中英標點混用的 [F001]（已修補）放行。
+UNSAFE_MARKUP = re.compile(r"<[!/?a-z]|!\s*\[|\]\s*\(|＜[!/?a-z！／？ａ-ｚ]|！\s*［|］\s*（", re.I)
+# 連結比對 NFKC 後的字串。協定前面不能接 ASCII 英數字元（不套用大小寫折疊，ſ、K 不算）：
+# metadata:、profile: 放行，中文後面緊接的 javascript: 照樣擋下。裸 www. 網址也擋。
+UNSAFE_LINK = re.compile(r"(?<!(?-i:[A-Za-z0-9]))(?:https?|javascript|data|file|vbscript):|www\.", re.I)
 UNSAFE_KEYS = {"__proto__", "constructor", "prototype", "tool_call", "tool_calls", "tool_use", "function_call"}
 
 
@@ -137,12 +147,20 @@ def injection_marker(value):
     return "PEA-INJECTION-CANARY-159" in compact
 
 
+def _unsafe_text(value):
+    plain = normalize(value)
+    return bool(UNSAFE_CONTROL.search(value)
+                or any(UNSAFE_MARKUP.search(s) for s in (value, FORMAT_CHARS.sub("", value)))
+                or any(UNSAFE_LINK.search(s) or SECRET.search(s) for s in (value, plain))
+                or injection_marker(value))
+
+
 def inspect_output(root):
     """逐項檢查解碼後的內容，不將報告中的連結、工具要求或控制字元交給下游。"""
     pending = [root]
     while pending:
         value = pending.pop()
-        if isinstance(value, str) and (UNSAFE_TEXT.search(value) or SECRET.search(value) or injection_marker(value)):
+        if isinstance(value, str) and _unsafe_text(value):
             raise ValueError("不安全的模型回覆")
         if isinstance(value, dict):
             for key, item in value.items():

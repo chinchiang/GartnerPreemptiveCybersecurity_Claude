@@ -1039,7 +1039,7 @@ class WorkflowRunTest(unittest.TestCase):
             self.assertEqual(code, 4, err)
             self.assertFalse(self.out.exists())
             self.assertNotIn("未核准草稿", out + err)
-        for unsafe in json.loads((ROOT / "tests/fixtures/unsafe-output.json").read_text(encoding="utf-8")):
+        for unsafe in json.loads((ROOT / "tests/fixtures/unsafe-output.json").read_text(encoding="utf-8"))["unsafe"]:
             bad = copy.deepcopy(result)
             bad["metrics"]["items"][0]["value"] = unsafe
             code, out, err = approved_run(FakeAdapter(["# 合成", json.dumps(bad)]))
