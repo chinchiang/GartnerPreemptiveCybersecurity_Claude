@@ -216,3 +216,29 @@ test('內容標記的英文：推論標成本專案的推論，不寫成 Gartner
   assert.deepEqual(['fact', 'third', 'infer', 'rec', 'todo'].map(k => I18N.t(`tag.${k}`)),
     ['Stated by Gartner', 'Other sources', 'Project inference', 'Recommendation', 'To be verified']);
 });
+
+// ---------- 研究 8 章的英文章節名稱（#422）：frontmatter 的 title_en、summary_en ----------
+test('研究 8 章：frontmatter 都有非空、不含中文字元的 title_en 與 summary_en（內文維持中文）', async () => {
+  const { parseFrontmatter } = await import('./frontmatter.mjs');
+  const { readdirSync } = await import('node:fs');
+  const { CJK } = load().I18N;
+  const chapters = readdirSync(new URL('../docs/research/', import.meta.url)).filter(f => /^\d{2}-.+\.md$/.test(f)).sort();
+  assert.equal(chapters.length, 8);
+  const problems = [], metaOf = {};
+  for (const f of chapters) {
+    const { meta } = parseFrontmatter(readFileSync(new URL(`../docs/research/${f}`, import.meta.url), 'utf8'));
+    metaOf[f] = meta;
+    for (const key of ['title_en', 'summary_en']) {
+      if (!meta[key] || !meta[key].trim()) problems.push(`${f}：缺 ${key}`);
+      else if (CJK.test(meta[key])) problems.push(`${f}：${key} 含中文字元`);
+    }
+  }
+  assert.deepEqual(problems, []);
+  assert.equal(metaOf['00-method.md'].title_en, '0. Research method, evidence grading and limitations');
+});
+
+test('I18N.notice(html)：英文模式的語言標示元件只有這一份（chineseOnly 與各頁的說明都用它）；中文模式是空字串', () => {
+  const en = load({ saved: { lang: 'en' } }).I18N;
+  assert.equal(en.notice('Read <a href="#/x">this</a>.'), '<p class="callout lang-note" lang="en">Read <a href="#/x">this</a>.</p>');
+  assert.equal(load().I18N.notice('Read this.'), '');
+});

@@ -2,6 +2,8 @@
 title: 6. 完整案例：Northwind Precision（合成資料）
 order: 6
 summary: 從輸入資料一路展示分析、輸出、人工審查與後續追蹤。所有資料皆為合成。
+title_en: 6. Full case study: Northwind Precision (synthetic data)
+summary_en: Walks from the input data through the analysis, outputs, human review and follow-up. All data is synthetic.
 ---
 
 > **合成資料聲明**：Northwind Precision 是虛構的製造業公司。主機、IP（TEST-NET）、帳號、弱點編號（`SYN-*`）、威脅行為者皆虛構。評分規則是本專案示範規則，非 Gartner 公式。網站「案例互動展示」頁可即時切換輸入觀察輸出變化。

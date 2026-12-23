@@ -14,7 +14,8 @@
   // 若改回 private，把這裡改成 false 即會隱藏——Pages 站點是公開的，指向 private 儲存庫的
   // 連結對訪客一律是 404。預設值放在 HTML（可見），JS 只負責隱藏，這樣 JS 失效時連結仍在。
   const REPO_PUBLIC = true;
-  const PLATFORM_META = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok', glm: 'GLM', deepseek: 'DeepSeek', gemini: 'Gemini', shared: '共用規格' };
+  // 平臺名稱照舊；「共用規格」依語言（字串表的 skills.shared）
+  const PLATFORM_META = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok', glm: 'GLM', deepseek: 'DeepSeek', gemini: 'Gemini', get shared() { return tx('skills.shared'); } };
   const PLATFORM_ORDER = ['shared', 'chatgpt', 'claude', 'grok', 'glm', 'deepseek', 'gemini'];
   // 介面字串一律從 assets/i18n.js 的字串表取（tx 回傳純文字，key 以 Html 結尾的除外）
   const tx = (key, vars) => window.I18N.t(key, vars);
@@ -33,6 +34,14 @@
   // 只看 .doc 裡的內文，不碰 summary：標題由 docDetails 處理，介面字串漏翻時語言切換情境才抓得到
   const BLOCKS = 'p, li, td, th, dt, dd, h1, h2, h3, h4, h5, h6, pre, blockquote';
   const markChinese = (root) => { for (const n of root.querySelectorAll(BLOCKS)) if (window.I18N.CJK.test(n.textContent) && !n.querySelector(BLOCKS)) n.setAttribute('lang', 'zh-Hant'); };
+  // 英文模式下只有中文的長篇內文：包一層 lang="zh-Hant"（中文模式原樣輸出，不多包）
+  const zhDoc = (html) => (isEn() ? `<div lang="zh-Hant">${html}</div>` : html);
+  // 英文模式下只有中文的元素（目錄連結的章節標題、技能包檔案）：加 lang="zh-Hant"；中文模式不加屬性
+  const zhAttr = () => (isEn() ? ' lang="zh-Hant"' : '');
+  // 整頁只有中文的長篇內文：英文模式下上方放「僅中文」標示、內文標 lang（中文模式原樣）
+  const zhOnlyDoc = (html) => window.I18N.chineseOnly() + zhDoc(html);
+  // 有英文版就用英文；英文模式下沒有英文版時退回中文並標 lang；中文模式用中文。回傳跳脫過的 HTML
+  const enOrZh = (zh, en) => (!isEn() ? esc(zh) : en ? esc(en) : `<span lang="zh-Hant">${esc(zh)}</span>`);
   const localText = (name) => (isEn() && window[`${name}_I18N`]?.en) || window[name];
 
   // ---------- 工具 ----------
@@ -226,19 +235,25 @@
 
   // ---------- 方法論（研究文件） ----------
   function viewMethodology(el, q) {
+    // 英文模式的章節名稱與摘要取 frontmatter 的 title_en、summary_en（建置帶進 data/research.js）；沒寫時退回中文並標 lang
+    const title = (d) => enOrZh(d.title, d.title_en);
+    const summary = (d) => enOrZh(d.summary, d.summary_en);
     const docs = D.research;
     const cur = docs.find(d => d.id === q.doc) || docs[0];
-    if (!cur) { el.innerHTML = '<p>尚無研究文件。</p>'; return; }
+    if (!cur) { el.innerHTML = `<p>${esc(tx('methodology.empty'))}</p>`; return; }
     const r = window.MD.render(cur.body, { shift: 1 });
+    const tag = tags();
+    // 英文模式的「僅中文」標示：內文是正體中文，並列出內容標記的中英對照，連到證據與來源頁
+    const notice = isEn() ? window.I18N.notice(tx('methodology.noticeHtml', { pairs: Object.keys(TAG).map(k => `<span lang="zh-Hant">${TAG[k]}</span> = ${tag[k]}`).join(', ') })) : '';
     el.innerHTML = `
-      ${heading('/methodology', '方法論導覽')}
-      <p class="lead">研究文件完整呈現於本站。內容標記：${TAG.fact}${TAG.third}${TAG.infer}${TAG.rec}${TAG.todo}</p>
-      <div class="tabs" role="tablist" aria-label="研究章節">${docs.map(d => tabButton(d.id, esc(d.title), d.id === cur.id, 'doc', 'doc-panel')).join('')}</div>
+      ${heading('/methodology', esc(navName('methodology')))}
+      <p class="lead">${tx('methodology.leadHtml', { tags: Object.keys(TAG).map(k => tag[k]).join('') })}</p>
+      <div class="tabs" role="tablist" aria-label="${esc(tx('methodology.tabs'))}">${docs.map(d => tabButton(d.id, title(d), d.id === cur.id, 'doc', 'doc-panel')).join('')}</div>
       <div class="two-col">
-        <article class="doc card" id="doc-panel" role="tabpanel" aria-labelledby="tab-${esc(cur.id)}"><h2 class="flush plain-title">${esc(cur.title)}</h2>${cur.summary ? `<p class="lead">${esc(cur.summary)}</p>` : ''}${r.html}
-          <div class="btn-row"><button class="btn small secondary" id="copy-doc">複製本章 Markdown</button><button class="btn small secondary" id="dl-doc">下載 ${esc(cur.id)}.md</button></div>
+        <article class="doc card" id="doc-panel" role="tabpanel" aria-labelledby="tab-${esc(cur.id)}"><h2 class="flush plain-title">${title(cur)}</h2>${cur.summary ? `<p class="lead">${summary(cur)}</p>` : ''}${notice}${zhDoc(r.html)}
+          <div class="btn-row"><button class="btn small secondary" id="copy-doc">${esc(tx('methodology.copy'))}</button><button class="btn small secondary" id="dl-doc">${esc(tx('methodology.download', { name: `${cur.id}.md` }))}</button></div>
         </article>
-        <aside><nav class="card doc-toc" aria-label="本章目錄"><strong>本章目錄</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/methodology?doc=${cur.id}#${encodeURIComponent(t.id)}">${esc(t.text)}</a>`).join('')}</nav></aside>
+        <aside><nav class="card doc-toc" aria-label="${esc(tx('methodology.toc'))}"><strong>${esc(tx('methodology.toc'))}</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/methodology?doc=${cur.id}#${encodeURIComponent(t.id)}"${zhAttr()}>${esc(t.text)}</a>`).join('')}</nav></aside>
       </div>`;
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/methodology?doc=${t.dataset.doc}`; });
     $('#copy-doc', el).addEventListener('click', () => copyText(cur.body));
@@ -359,37 +374,40 @@ ${esc(tx('process.loopEnd'))}</pre>
     const files = D.skills.filter(s => s.platform === cur);
     const curFile = files.find(f => f.path === q.file) || files.find(f => /^SKILL\.md$/i.test(f.name)) || files.find(f => /task-spec\.md$|README\.md$/i.test(f.name)) || files[0];
     const dl = (D.manifest.downloads || []);
+    // 檔案內容照原檔顯示（交給模型讀的文字，不翻譯）：英文模式下內容有中文時標 lang="zh-Hant"
+    const fileLang = curFile && window.I18N.CJK.test(curFile.content) ? zhAttr() : '';
     el.innerHTML = `
-      ${heading('/skills', 'Skills 專區')}
-      <p class="lead">先閱讀「共用規格」，再選擇平臺。所有檔案可一鍵複製或下載；ZIP 下載包由建置腳本產生。</p>
-      <p class="callout">下載前請先閱讀<a href="#/data-protection">資料保護與安全使用</a>。聊天平臺只使用核准合成資料，請勿上傳企業清冊或金鑰。</p>
+      ${heading('/skills', esc(navName('skills')))}
+      <p class="lead">${esc(tx('skills.lead'))}</p>
+      <p class="callout">${tx('skills.calloutHtml')}</p>
       <div class="btn-row">
-        ${dl.includes('downloads/skills-all-platforms.zip') ? '<a class="btn" href="downloads/skills-all-platforms.zip" download>下載全部 Skills + 合成資料（ZIP）</a>' : ''}
-        ${dl.includes('downloads/synthetic-example-data.zip') ? '<a class="btn secondary" href="downloads/synthetic-example-data.zip" download>下載合成資料（ZIP）</a>' : ''}
-        <a class="btn secondary" href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/tree/main/skills" target="_blank" rel="noopener">在 GitHub 檢視 skills/</a>
+        ${dl.includes('downloads/skills-all-platforms.zip') ? `<a class="btn" href="downloads/skills-all-platforms.zip" download>${esc(tx('skills.dlAll'))}</a>` : ''}
+        ${dl.includes('downloads/synthetic-example-data.zip') ? `<a class="btn secondary" href="downloads/synthetic-example-data.zip" download>${esc(tx('skills.dlSynthetic'))}</a>` : ''}
+        <a class="btn secondary" href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/tree/main/skills" target="_blank" rel="noopener">${esc(tx('skills.github'))}</a>
       </div>
       <details class="card integrity">
-        <summary>核對下載檔案（SHA-256）</summary>
-        <p>版本 <code>${esc(D.manifest.version?.slice(0, 12) || '')}</code> · <a download href="downloads/SHA256SUMS.txt">下載摘要清單</a> · <a download href="downloads/manifest.json">下載 JSON 清單</a>${document.querySelector('meta[name="release-proof"]') ? ' · <a download href="downloads/provenance.json">下載簽章與建置來源</a> · <a download href="downloads/sbom.cdx.json">下載軟體物料清單</a>' : ''}</p>
-        <p>比對完整摘要，確認檔案與這一版相符。若不一致，請勿執行。<a href="#/data-protection">查看核對方式</a></p>
-        ${(D.manifest.packages || []).map(p => `<div class="checksum"><strong>${esc(p.name)}</strong> · ${p.bytes.toLocaleString('zh-TW')} 位元組
-          <code>${esc(p.sha256)}</code><button type="button" class="btn small secondary" data-hash="${esc(p.sha256)}" aria-label="複製 ${esc(p.name)} 的 SHA-256">複製摘要</button></div>`).join('')}
+        <summary>${esc(tx('skills.integrity'))}</summary>
+        <p>${esc(tx('skills.version'))} <code>${esc(D.manifest.version?.slice(0, 12) || '')}</code> · <a download href="downloads/SHA256SUMS.txt">${esc(tx('skills.sums'))}</a> · <a download href="downloads/manifest.json">${esc(tx('skills.manifest'))}</a>${document.querySelector('meta[name="release-proof"]') ? ` · <a download href="downloads/provenance.json">${esc(tx('skills.provenance'))}</a> · <a download href="downloads/sbom.cdx.json">${esc(tx('skills.sbom'))}</a>` : ''}</p>
+        <p>${tx('skills.compareHtml')}</p>
+        ${(D.manifest.packages || []).map(p => `<div class="checksum"><strong>${esc(p.name)}</strong> · ${esc(tx('skills.bytes', { n: p.bytes.toLocaleString(isEn() ? 'en-US' : 'zh-TW') }))}
+          <code>${esc(p.sha256)}</code><button type="button" class="btn small secondary" data-hash="${esc(p.sha256)}" aria-label="${esc(tx('skills.copyHashLabel', { name: p.name }))}">${esc(tx('skills.copyHash'))}</button></div>`).join('')}
       </details>
-      <div class="tabs" role="tablist" aria-label="平臺">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'skills-panel')).join('')}</div>
+      <div class="tabs" role="tablist" aria-label="${esc(tx('common.platform'))}">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'skills-panel')).join('')}</div>
       <div class="two-col">
         <div id="skills-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">
           <div class="card">
             <div class="btn-row"><strong class="file-path">${esc(curFile?.path || '')}</strong>
-              <button class="btn small" id="copy-file">複製內容</button>
-              <button class="btn small secondary" id="dl-file">下載檔案</button>
-              ${dl.includes(`downloads/skills-${cur}.zip`) ? `<a class="btn small secondary" href="downloads/skills-${cur}.zip" download>下載 ${PLATFORM_META[cur]} ZIP</a>` : ''}
-              <button class="btn small secondary" id="toggle-view" aria-pressed="false">切換：原始／渲染</button>
+              <button class="btn small" id="copy-file">${esc(tx('skills.copy'))}</button>
+              <button class="btn small secondary" id="dl-file">${esc(tx('skills.download'))}</button>
+              ${dl.includes(`downloads/skills-${cur}.zip`) ? `<a class="btn small secondary" href="downloads/skills-${cur}.zip" download>${esc(tx('skills.zip', { platform: PLATFORM_META[cur] }))}</a>` : ''}
+              <button class="btn small secondary" id="toggle-view" aria-pressed="false">${esc(tx('skills.toggle'))}</button>
             </div>
-            <div id="file-rendered" class="doc" hidden>${curFile && curFile.ext === 'md' ? md(curFile.content.slice(curFile.bodyStart || 0), { shift: 1 }) : ''}</div>
-            <pre id="file-raw"><code>${esc(curFile?.content || '')}</code></pre>
+            ${window.I18N.notice(esc(tx('skills.filesNote')))}
+            <div id="file-rendered" class="doc" hidden${fileLang}>${curFile && curFile.ext === 'md' ? md(curFile.content.slice(curFile.bodyStart || 0), { shift: 1 }) : ''}</div>
+            <pre id="file-raw"${fileLang}><code>${esc(curFile?.content || '')}</code></pre>
           </div>
         </div>
-        <aside><nav class="card file-list" aria-label="${PLATFORM_META[cur]} 檔案清單"><strong>${PLATFORM_META[cur]} 檔案（${files.length}）</strong><div class="doc-toc">${files.map(f => `<a href="#/skills?platform=${cur}&file=${encodeURIComponent(f.path)}" aria-current="${f === curFile}">${esc(f.path.replace(`skills/${cur}/`, ''))}</a>`).join('')}</div></nav></aside>
+        <aside><nav class="card file-list" aria-label="${esc(tx('skills.fileListLabel', { platform: PLATFORM_META[cur] }))}"><strong>${esc(tx('skills.fileListTitle', { platform: PLATFORM_META[cur], n: files.length }))}</strong><div class="doc-toc">${files.map(f => `<a href="#/skills?platform=${cur}&file=${encodeURIComponent(f.path)}" aria-current="${f === curFile}">${esc(f.path.replace(`skills/${cur}/`, ''))}</a>`).join('')}</div></nav></aside>
       </div>`;
     $$('[data-hash]', el).forEach(b => b.addEventListener('click', () => copyText(b.dataset.hash)));
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/skills?platform=${t.dataset.platform}`; });
@@ -410,14 +428,14 @@ ${esc(tx('process.loopEnd'))}</pre>
     const platforms = PLATFORM_ORDER.filter(p => D.guides.some(g => g.platform === p));
     const cur = platforms.includes(q.platform) ? q.platform : platforms[0];
     const g = D.guides.find(x => x.platform === cur);
-    const r = g ? window.MD.render(g.body, { shift: 0 }) : { html: '<p>尚無教學。</p>', toc: [] };
+    const r = g ? window.MD.render(g.body, { shift: 0 }) : { html: `<p>${esc(tx('guides.empty'))}</p>`, toc: [] };
     el.innerHTML = `
-      ${heading('/guides', '安裝與使用教學')}
-      <p class="lead">切換平臺查看逐步設定、輸入格式、使用範例、預期結果、驗收方式、常見問題與機敏資料邊界。 <a href="#/data-protection">資料保護與安全使用</a></p>
-      <div class="tabs" role="tablist" aria-label="平臺">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'guide-panel')).join('')}</div>
+      ${heading('/guides', esc(navName('guides')))}
+      <p class="lead">${tx('guides.leadHtml')}</p>
+      <div class="tabs" role="tablist" aria-label="${esc(tx('common.platform'))}">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'guide-panel')).join('')}</div>
       <div class="two-col">
-        <article class="doc card" id="guide-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">${r.html}<div class="btn-row"><button class="btn small secondary" id="copy-guide">複製本教學 Markdown</button></div></article>
-        <aside><nav class="card doc-toc" aria-label="目錄"><strong>目錄</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/guides?platform=${cur}#${encodeURIComponent(t.id)}">${esc(t.text)}</a>`).join('')}</nav></aside>
+        <article class="doc card" id="guide-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">${g ? zhOnlyDoc(r.html) : r.html}<div class="btn-row"><button class="btn small secondary" id="copy-guide">${esc(tx('guides.copy'))}</button></div></article>
+        <aside><nav class="card doc-toc" aria-label="${esc(tx('common.toc'))}"><strong>${esc(tx('common.toc'))}</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/guides?platform=${cur}#${encodeURIComponent(t.id)}"${zhAttr()}>${esc(t.text)}</a>`).join('')}</nav></aside>
       </div>`;
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/guides?platform=${t.dataset.platform}`; });
     if (g) $('#copy-guide').addEventListener('click', () => copyText(g.body));
@@ -1135,17 +1153,18 @@ ${esc(tx('process.loopEnd'))}</pre>
   // ---------- 部署 ----------
   function viewProtection(el) {
     const guide = D.guides.find(g => g.id === 'data-protection');
-    el.innerHTML = heading('/data-protection', guide.title) + '<article id="protection" class="doc card">' + md(guide.body) + '</article>';
+    // 英文模式的標題用導覽名稱（指南本身的標題是中文）
+    el.innerHTML = heading('/data-protection', isEn() ? esc(navName('dataProtection')) : guide.title) + '<article id="protection" class="doc card">' + zhOnlyDoc(md(guide.body)) + '</article>';
   }
   function viewDeploy(el) {
     const g = D.guides.find(x => x.id === 'deployment') || D.guides.find(x => x.platform === '' && /deploy/i.test(x.id));
-    el.innerHTML = `${heading('/deploy', '部署與維護')}<p><a href="#/data-protection">資料保護與安全使用</a></p><article class="doc card">${g ? md(g.body, { shift: 0 }) : '<p>尚無部署文件。</p>'}</article>
-      ${subheading('APPENDIX', '附錄')}
-      ${D.extra.verifyReport ? docDetails('最近一次驗證報告（verify-report.md）', D.extra.verifyReport, { shift: 2 }) : ''}
-      ${D.extra.readme ? docDetails('儲存庫 README', D.extra.readme, { shift: 2 }) : ''}`;
+    el.innerHTML = `${heading('/deploy', esc(navName('deploy')))}<p><a href="#/data-protection">${esc(navName('dataProtection'))}</a></p><article class="doc card">${g ? zhOnlyDoc(md(g.body, { shift: 0 })) : `<p>${esc(tx('deploy.empty'))}</p>`}</article>
+      ${subheading('APPENDIX', esc(tx('deploy.appendix')))}
+      ${D.extra.verifyReport ? docDetails(tx('deploy.verifyReport'), D.extra.verifyReport, { shift: 2, zhOnly: true }) : ''}
+      ${D.extra.readme ? docDetails(tx('deploy.readme'), D.extra.readme, { shift: 2, zhOnly: true }) : ''}`;
   }
   // 已經改用字串表的頁面；其他頁面在中英雙語的後續議題完成前照舊中文
-  const TRANSLATED_VIEWS = new Set([viewHome, viewNotFound, viewProcess, viewIO, viewPlatforms, viewSources]);
+  const TRANSLATED_VIEWS = new Set([viewHome, viewNotFound, viewProcess, viewIO, viewPlatforms, viewSources, viewMethodology, viewSkills, viewGuides, viewProtection, viewDeploy]);
   function viewNotFound(el) { el.innerHTML = `<h1>${esc(tx('notFound.title'))}</h1><p><a href="#/">${esc(tx('notFound.home'))}</a></p>`; }
 
   // ---------- 全站搜尋 ----------

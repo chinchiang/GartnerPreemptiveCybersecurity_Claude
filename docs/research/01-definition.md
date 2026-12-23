@@ -2,6 +2,8 @@
 title: 1. 定義、目標、適用範圍與傳統偵測回應的關係
 order: 1
 summary: Gartner 明確提出的定義、能力類別、數字預測與「取代獨立偵測回應」的主張；並區分本專案的解讀。
+title_en: 1. Definition, goals, scope, and relation to traditional detection and response
+summary_en: The definition, capability categories and numeric forecasts that Gartner states explicitly, and its claim of "replacing standalone detection and response", kept apart from this project's interpretation.
 ---
 
 ## 1.1 Gartner 的定義（Gartner 明確陳述）

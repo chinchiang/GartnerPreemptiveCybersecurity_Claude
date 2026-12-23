@@ -253,3 +253,13 @@ test('已提交的建置產物（data/、downloads/、部署指南的 scripts/ �
   assert.deepEqual(stale, [],
     '建置產物與來源不一致：請勿手動編輯產物（複本、嵌入區塊、規則說明行、部署指南的 scripts/ 那一行、data/、downloads/），改來源後執行 node scripts/build-data.mjs 並提交（下方列出不一致的檔案）');
 });
+
+test('研究文件：frontmatter 的 title_en、summary_en 帶進 data/research.js；沒寫時是空字串（#422）', () => {
+  const outputs = buildOutputs(inputs({
+    'docs/research/r.md': '---\ntitle: 研究\norder: 2\nsummary: 中文摘要\ntitle_en: Research\nsummary_en: English summary\n---\n\n研究內文\n',
+    'docs/research/s.md': '---\ntitle: 另一章\norder: 3\n---\n\n內文\n',
+  }));
+  const docs = data(outputs, 'data/research.js', 'RESEARCH_DOCS');
+  assert.deepEqual(docs.map(d => [d.id, d.title, d.title_en, d.summary, d.summary_en]),
+    [['r', '研究', 'Research', '中文摘要', 'English summary'], ['s', '另一章', '', '', '']]);
+});

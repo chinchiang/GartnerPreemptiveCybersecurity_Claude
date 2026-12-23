@@ -2,6 +2,8 @@
 title: 2. 與 CTEM、威脅情資、攻擊面管理、曝險管理、攻擊路徑分析、安全驗證及欺敵技術的關聯
 order: 2
 summary: 逐項說明每個關聯的證據來源；Gartner 有說的標為明確陳述，沒有說的標為推論。
+title_en: 2. Relations to CTEM, threat intelligence, attack surface management, exposure management, attack path analysis, security validation and deception
+summary_en: The evidence for each relation, item by item: what Gartner says is labelled as stated, and what it does not say is labelled as inference.
 ---
 
 ## 2.1 概念關係總覽（本專案推論，依據下列各節證據）

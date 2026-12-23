@@ -225,6 +225,46 @@
       'verification.blocked': '官方 URL 存在但無法開啟',
       'verification.summary': '僅公開摘要',
       'verification.user-provided': '使用者提供',
+      // 文件類五頁的介面字串（#422）：方法論、Skills、教學、資料保護、部署
+      'common.platform': '平臺',
+      'common.toc': '目錄',
+      'methodology.empty': '尚無研究文件。',
+      'methodology.leadHtml': '研究文件完整呈現於本站。內容標記：{tags}',
+      'methodology.tabs': '研究章節',
+      'methodology.copy': '複製本章 Markdown',
+      'methodology.download': '下載 {name}',
+      'methodology.toc': '本章目錄',
+      'methodology.noticeHtml': '此頁內容僅提供中文：研究內文以正體中文撰寫。內容標記的英文對照：{pairs}。查證等級見<a href="#/sources">證據與來源</a>。',
+      'skills.lead': '先閱讀「共用規格」，再選擇平臺。所有檔案可一鍵複製或下載；ZIP 下載包由建置腳本產生。',
+      'skills.calloutHtml': '下載前請先閱讀<a href="#/data-protection">資料保護與安全使用</a>。聊天平臺只使用核准合成資料，請勿上傳企業清冊或金鑰。',
+      'skills.dlAll': '下載全部 Skills + 合成資料（ZIP）',
+      'skills.dlSynthetic': '下載合成資料（ZIP）',
+      'skills.github': '在 GitHub 檢視 skills/',
+      'skills.integrity': '核對下載檔案（SHA-256）',
+      'skills.version': '版本',
+      'skills.sums': '下載摘要清單',
+      'skills.manifest': '下載 JSON 清單',
+      'skills.provenance': '下載簽章與建置來源',
+      'skills.sbom': '下載軟體物料清單',
+      'skills.compareHtml': '比對完整摘要，確認檔案與這一版相符。若不一致，請勿執行。<a href="#/data-protection">查看核對方式</a>',
+      'skills.bytes': '{n} 位元組',
+      'skills.copyHashLabel': '複製 {name} 的 SHA-256',
+      'skills.copyHash': '複製摘要',
+      'skills.shared': '共用規格',
+      'skills.copy': '複製內容',
+      'skills.download': '下載檔案',
+      'skills.zip': '下載 {platform} ZIP',
+      'skills.toggle': '切換：原始／渲染',
+      'skills.fileListLabel': '{platform} 檔案清單',
+      'skills.fileListTitle': '{platform} 檔案（{n}）',
+      'skills.filesNote': '檔名與內容照原檔顯示，不翻譯（多數以正體中文撰寫）。',
+      'guides.empty': '尚無教學。',
+      'guides.leadHtml': '切換平臺查看逐步設定、輸入格式、使用範例、預期結果、驗收方式、常見問題與機敏資料邊界。 <a href="#/data-protection">資料保護與安全使用</a>',
+      'guides.copy': '複製本教學 Markdown',
+      'deploy.empty': '尚無部署文件。',
+      'deploy.appendix': '附錄',
+      'deploy.verifyReport': '最近一次驗證報告（verify-report.md）',
+      'deploy.readme': '儲存庫 README',
     }),
     en: Object.freeze({
       'site.name': 'Preemptive Cybersecurity Playbook',
@@ -444,6 +484,46 @@
       'verification.blocked': 'Official URL exists but could not be opened',
       'verification.summary': 'Public summary only',
       'verification.user-provided': 'Provided by the user',
+      // 文件類五頁的介面字串（#422）
+      'common.platform': 'Platform',
+      'common.toc': 'Contents',
+      'methodology.empty': 'No research documents yet.',
+      'methodology.leadHtml': 'The research documents are shown in full on this site. Content labels: {tags}',
+      'methodology.tabs': 'Research chapters',
+      'methodology.copy': 'Copy this chapter (Markdown)',
+      'methodology.download': 'Download {name}',
+      'methodology.toc': 'Contents of this chapter',
+      'methodology.noticeHtml': 'This page is available in Chinese only: the research text is written in Traditional Chinese. English equivalents of its content labels: {pairs}. Verification levels are explained on <a href="#/sources">Evidence &amp; sources</a>.',
+      'skills.lead': 'Read the “Shared spec” first, then choose a platform. Every file can be copied or downloaded in one click; the ZIP packages are produced by the build script.',
+      'skills.calloutHtml': 'Before downloading, read <a href="#/data-protection">Data protection</a>. Use only approved synthetic data on chat platforms; do not upload enterprise inventories or keys.',
+      'skills.dlAll': 'Download all Skills + synthetic data (ZIP)',
+      'skills.dlSynthetic': 'Download synthetic data (ZIP)',
+      'skills.github': 'View skills/ on GitHub',
+      'skills.integrity': 'Verify downloads (SHA-256)',
+      'skills.version': 'Version',
+      'skills.sums': 'Download checksum list',
+      'skills.manifest': 'Download JSON manifest',
+      'skills.provenance': 'Download signature and build provenance',
+      'skills.sbom': 'Download software bill of materials',
+      'skills.compareHtml': 'Compare the full digests to confirm the files match this version. If they do not match, do not run them. <a href="#/data-protection">How to verify</a>',
+      'skills.bytes': '{n} bytes',
+      'skills.copyHashLabel': 'Copy the SHA-256 of {name}',
+      'skills.copyHash': 'Copy digest',
+      'skills.shared': 'Shared spec',
+      'skills.copy': 'Copy contents',
+      'skills.download': 'Download file',
+      'skills.zip': 'Download {platform} ZIP',
+      'skills.toggle': 'Toggle: raw / rendered',
+      'skills.fileListLabel': '{platform} file list',
+      'skills.fileListTitle': '{platform} files ({n})',
+      'skills.filesNote': 'File names and contents are shown as they are and are not translated (most are written in Traditional Chinese).',
+      'guides.empty': 'No guide yet.',
+      'guides.leadHtml': 'Switch platforms to see step-by-step setup, input formats, usage examples, expected results, acceptance checks, FAQs and the sensitive-data boundary. <a href="#/data-protection">Data protection</a>',
+      'guides.copy': 'Copy this guide (Markdown)',
+      'deploy.empty': 'No deployment document yet.',
+      'deploy.appendix': 'Appendix',
+      'deploy.verifyReport': 'Latest verification report (verify-report.md)',
+      'deploy.readme': 'Repository README',
     }),
   });
   // <html lang> 的值：介面的 zh 是正體中文
@@ -476,9 +556,14 @@
 
   const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  /** 英文模式下，只有中文內容的頁面（或 kind 為 'section' 時，頁面中的一個區塊）放在內文上方的標示（HTML）；中文模式不需要，回傳空字串。 */
+  /** 英文模式的語言標示元件（只有這一份）：html 是呼叫端組好的內容（字串表的 Html key，或跳脫過的文字）；中文模式不需要，回傳空字串。 */
+  function notice(html) {
+    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${html}</p>`;
+  }
+
+  /** 只有中文內容的頁面（或 kind 為 'section' 時，頁面中的一個區塊）放在內文上方的標示。 */
   function chineseOnly(kind = 'page') {
-    return lang === 'zh' ? '' : `<p class="callout lang-note" lang="en">${escapeHtml(t(kind === 'section' ? 'notice.chineseOnlySection' : 'notice.chineseOnly'))}</p>`;
+    return notice(escapeHtml(t(kind === 'section' ? 'notice.chineseOnlySection' : 'notice.chineseOnly')));
   }
 
   // 網站唯一的「中文字元」範圍：CJK 漢字、相容漢字，以及 CJK 與全形的標點（（）：、。「」等）。
@@ -504,7 +589,7 @@
     }
   }
 
-  window.I18N = { STRINGS, CJK, getLang, setLang, htmlLang, t, chineseOnly, mostlyChinese, apply };
+  window.I18N = { STRINGS, CJK, getLang, setLang, htmlLang, t, notice, chineseOnly, mostlyChinese, apply };
   // 以 defer 載入：執行時文件已解析完，直接套用（404.html 沒有 app.js，也靠這一行）
   if (typeof document !== 'undefined') apply();
 })();
