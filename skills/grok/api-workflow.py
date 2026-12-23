@@ -117,7 +117,9 @@ class GrokAdapter:
                 from xai_sdk.chat import assistant, system, user  # type: ignore
             except ImportError as exc:
                 raise analysis_workflow.Abort("[錯誤] 未安裝 xai_sdk。請執行：pip install --require-hashes --only-binary=:all: -r skills/grok/requirements.txt") from exc
-            self._clients["xai_sdk"] = (Client(api_key=_api_key(), **({"channel_options": [("grpc.enable_retries", 0)]} if protected else {})), {"system": system, "user": user, "assistant": assistant})
+            # 正式模式只試一次、不走代理（gRPC 預設會讀 grpc_proxy／https_proxy／http_proxy），逾時與 single_attempt 的 600 秒一致。
+            protection = {"channel_options": [("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0)], "timeout": 600}
+            self._clients["xai_sdk"] = (Client(api_key=_api_key(), **(protection if protected else {})), {"system": system, "user": user, "assistant": assistant})
         return self._clients["xai_sdk"]
 
     def _openai_client(self):
