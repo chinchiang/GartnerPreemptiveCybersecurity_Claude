@@ -116,3 +116,81 @@ test('行動版 dock 的短標籤：中英五個字面值（#442）', () => {
   assert.deepEqual(dock('zh'), ['首頁', '流程', 'Skills', '案例', '來源']);
   assert.deepEqual(dock('en'), ['Home', 'Process', 'Skills', 'Case', 'Sources']);
 });
+
+// ---------- 四頁資料的英文欄位（#421）：流程、Inputs／Outputs、平臺比較、證據與來源 ----------
+const DATA_FILES = { process: ['PROCESS_STAGES'], io: ['IO_ITEMS'], platforms: ['PLATFORMS'], sources: ['SOURCES', 'TODO_ITEMS'] };
+// 漢字之外也算全形標點（（）：、等）：瀏覽器的「語言切換」情境（leaks()）用同一個範圍，只有全形標點的欄位也要有英文版
+const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+// 英文值裡允許出現 CJK 的專有名詞：[檔名.陣列, 項目 id 或序號, 欄位, 允許的原文, 理由]。目前沒有；要加時每一項寫出理由
+const CJK_ALLOWED = [];
+function loadData(file) {
+  const w = {};
+  vm.runInNewContext(readFileSync(new URL(`../data/${file}.js`, import.meta.url), 'utf8'), { window: w });
+  return w;
+}
+const hasCjk = (v) => (typeof v === 'string' ? CJK.test(v) : Array.isArray(v) && v.some(x => typeof x === 'string' && CJK.test(x)));
+
+test('四頁資料：每個項目凡有中文的欄位，i18n.en 都有同名、同型別、非空的英文值', () => {
+  const problems = [];
+  for (const [file, arrays] of Object.entries(DATA_FILES)) {
+    const w = loadData(file);
+    for (const name of arrays) {
+      w[name].forEach((item, i) => {
+        const where = `${file}.${name}[${item.id ?? i}]`;
+        const en = item.i18n?.en;
+        for (const [key, value] of Object.entries(item)) {
+          if (key === 'i18n' || !hasCjk(value)) continue;
+          const v = en?.[key];
+          if (typeof value === 'string' ? typeof v !== 'string' || !v.trim()
+            : !Array.isArray(v) || v.length !== value.length || v.some(x => typeof x !== 'string' || !x.trim())) problems.push(`${where}.${key}`);
+        }
+        for (const key of Object.keys(en || {})) if (!(key in item)) problems.push(`${where}.i18n.en.${key}（中文沒有這個欄位）`);
+      });
+    }
+  }
+  assert.deepEqual(problems.slice(0, 20), [], `${problems.length} 處缺英文`);
+});
+
+test('四頁資料：英文值不含 CJK（只有 CJK_ALLOWED 列出、寫了理由的專有名詞例外）', () => {
+  const problems = [];
+  for (const [file, arrays] of Object.entries(DATA_FILES)) {
+    const w = loadData(file);
+    for (const name of arrays) {
+      w[name].forEach((item, i) => {
+        for (const [key, v] of Object.entries(item.i18n?.en || {})) {
+          for (const s of [v].flat()) {
+            const allowed = CJK_ALLOWED.filter(a => a[0] === `${file}.${name}` && a[1] === (item.id ?? i) && a[2] === key).map(a => a[3]);
+            const rest = allowed.reduce((acc, word) => acc.replaceAll(word, ''), String(s));
+            if (CJK.test(rest)) problems.push(`${file}.${name}[${item.id ?? i}].${key}：${String(s).slice(0, 30)}`);
+          }
+        }
+      });
+    }
+  }
+  assert.deepEqual(problems.slice(0, 20), []);
+  for (const a of CJK_ALLOWED) assert.ok(a[4] && a[4].trim(), `CJK_ALLOWED ${a.slice(0, 3).join('.')} 要寫理由`);
+});
+
+test('四頁資料與查證等級：抽樣的英文值是手寫的字面值', () => {
+  const stage = loadData('process').PROCESS_STAGES.find(s => s.id === 's1');
+  assert.equal(stage.i18n.en.name, 'Scoping');
+  const scope = loadData('io').IO_ITEMS.find(x => x.id === 'i1');
+  assert.equal(scope.i18n.en.name, 'Authorized scope and analysis parameters');
+  const g1 = loadData('sources').SOURCES.find(s => s.id === 'G1');
+  assert.equal(g1.i18n.en.title, 'Gartner Says that in the Age of GenAI, Preemptive Capabilities, not Detection and Response, are the Future of Cybersecurity (press release)');
+  const { I18N } = load({ saved: { lang: 'en' } });
+  assert.equal(I18N.t('verification.snippet-multi'), 'Verbatim excerpts from multiple sources');
+  assert.equal(I18N.t('verification.full'), 'Full text read');
+});
+
+test('四頁資料：獨立的說明字串（平臺共通原則、連結檢查說明）也有英文版，而且不含 CJK', () => {
+  for (const [file, name] of [['platforms', 'PLATFORM_COMMON'], ['sources', 'LINK_CHECK_NOTE']]) {
+    const w = loadData(file);
+    const en = w[`${name}_I18N`]?.en;
+    assert.equal(typeof en, 'string', `${name}_I18N.en`);
+    assert.ok(en.trim(), `${name}_I18N.en 是空的`);
+    assert.ok(!CJK.test(en), `${name}_I18N.en 含 CJK`);
+    // 條列的項目數要跟中文一樣：漏翻一條時抓得到
+    assert.equal(en.split('\n').length, w[name].split('\n').length, `${name} 的行數`);
+  }
+});
