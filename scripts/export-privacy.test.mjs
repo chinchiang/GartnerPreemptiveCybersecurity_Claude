@@ -66,6 +66,12 @@ test('匯出檢查與 Python 共用分類案例，警告不含比對原文', () 
   assert.deepEqual(demo.exportRisks(Buffer.from('密碼=合成').toString('base64')), ['憑證']);
 });
 
+test('匯出檢查與 Python 共用金鑰案例的值', () => {
+  const { values } = fixture('secret-cases.json');
+  for (const value of values.blocked) assert.deepEqual(demo.exportRisks(JSON.stringify({ note: value })), ['憑證'], value);
+  for (const value of values.allowed) assert.deepEqual(demo.exportRisks(JSON.stringify({ note: value })), [], value);
+});
+
 test('分享內容拒絕異常決策數值，忽略完整報告的識別資訊與效益明細', () => {
   const {data} = prepare(scenarios[0]);
   const r = demo.analyze(data);

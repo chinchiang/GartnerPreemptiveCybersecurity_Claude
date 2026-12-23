@@ -17,6 +17,7 @@ import { stampLastUpdated } from './stamp-last-updated.mjs';
 import { runVerification } from './verification-run.mjs';
 import { STAMPED_AT } from './website-server.mjs';
 import { runBrowserChecks, anchorInViewport } from './browser-checks.mjs';
+import { hasSecret } from './verify-publish.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -90,10 +91,9 @@ function staticChecks(ok) {
     && readFileSync(join(ROOT, 'robots.txt'), 'utf8').includes(`${SITE}sitemap.xml`));
   // 下載檔案
   for (const d of w.BUILD_MANIFEST.downloads) ok(`下載檔存在 ${d}`, existsSync(join(ROOT, d)));
-  // 機敏字串掃描
-  const secretPatterns = [/sk-[A-Za-z0-9]{20,}/, /xai-[A-Za-z0-9]{20,}/, /AKIA[0-9A-Z]{16}/, /ghp_[A-Za-z0-9]{36}/];
+  // 機敏字串掃描：與發布檢查共用同一份判定
   const allText = (w.SKILL_FILES || []).map(s => s.content).join('\n') + (w.GUIDE_DOCS || []).map(g => g.body).join('\n');
-  ok('無 API 金鑰樣式字串', !secretPatterns.some(p => p.test(allText)));
+  ok('無 API 金鑰樣式字串', !hasSecret(allText));
 }
 
 // ---------- 瀏覽器檢查 ----------
