@@ -1,10 +1,12 @@
 // issue-start.mjs — 開工：確認議題還沒做、工作樹乾淨，檢查都通過才用 --no-track 從 origin/main 開 <n>-<slug> 分支
-// 用法：node scripts/issue-start.mjs --issue <n> --slug <slug> [--dry-run]
+// 用法：node scripts/issue-start.mjs --issue <n> --slug <slug> [--acknowledge <短 SHA>[,<短 SHA>…]] [--dry-run]
 //
 // 照 docs/agents/workflow.md 的「Commit 與 PR」的開工：依序檢查工作樹乾淨、git fetch origin、議題是 OPEN、
 // 議題沒有連到 OPEN 或 MERGED 的 PR（GraphQL 的 closedByPullRequestsReferences，含已關閉的 PR）、origin/main 上沒有提到 #<n> 的 commit、
 // <n>-<slug> 分支在本機與 origin 都還不存在；每一項都印出結果。都通過才執行 git switch -c <n>-<slug> --no-track origin/main，
 // 上游留空，第一次 push 用 git push -u origin <n>-<slug>。--dry-run 照樣檢查（含 git fetch），只印出會執行的那一行。
+// --acknowledge：人讀過、確認只是提到 #<n>（不是實作）的 commit，列出的不算進「提到 #<n> 的 commit」，其他照樣擋；
+// 列出的 SHA 不是提到 #<n> 的 commit 時以 2 結束（打錯字或拿舊的 SHA 不會放行）。其他檢查不受影響。
 // 這支程式不 push、不開 PR。
 // 結束碼：0 開好分支（或 --dry-run 時全部通過）；3 有檢查不通過，一個分支都不開；1 gh 或 git 失敗；2 參數有誤。
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -24,10 +26,18 @@ export function issueCommits(n, log) {
 const branchName = (issue, slug) => `${issue}-${slug}`;
 const prList = (prs) => prs.map(p => `#${p.number}（${p.state}）`).join('、');
 
-// ctx：各項查詢的結果。回傳 { problems, notes, command, push }：problems 是不通過的原因，空的時候 command 是開分支的指令
-export function startPlan({ issue, slug, dirty, state, linkedPrs, mainCommits, branchExists }) {
+// 放行清單的一筆是不是這個 commit：不分大小寫，工具列出的短 SHA 與較長的前綴都算
+const sameCommit = (sha, ack) => { const a = sha.toLowerCase(), b = ack.toLowerCase(); return a.startsWith(b) || b.startsWith(a); };
+
+// ctx：各項查詢的結果，acknowledged 是 --acknowledge 的 SHA（沒給就是空的）。回傳 { problems, notes, command, push }：
+// problems 是不通過的原因，空的時候 command 是開分支的指令；放行清單有不認得的 SHA 時另有 error（參數有誤）
+export function startPlan({ issue, slug, dirty, state, linkedPrs, mainCommits, branchExists, acknowledged = [] }) {
   const branch = branchName(issue, slug);
   const problems = [], notes = [];
+  const unknown = acknowledged.filter(a => !mainCommits.some(c => sameCommit(c.sha, a)));
+  if (unknown.length) return { problems, notes, command: null, push: null, error: `--acknowledge 的 SHA 不是 origin/main 上提到 #${issue} 的 commit：${unknown.join('、')}` };
+  const passed = mainCommits.filter(c => acknowledged.some(a => sameCommit(c.sha, a)));
+  mainCommits = mainCommits.filter(c => !passed.includes(c));
   if (dirty) problems.push('工作樹有未提交的修改（git status --porcelain 有輸出）：先提交或還原');
   if (state !== 'OPEN') problems.push(`議題 #${issue} 的 state 是 ${state}，不是 OPEN`);
   // 沒合併就關閉的 PR（例如 #164 的 #305）不代表做過，只列出來
@@ -37,18 +47,22 @@ export function startPlan({ issue, slug, dirty, state, linkedPrs, mainCommits, b
   const where = [branchExists.local && '本機', branchExists.remote && 'origin'].filter(Boolean);
   if (where.length) problems.push(`分支 ${branch} 已經存在：${where.join('、')}`);
   if (closed.length) notes.push(`連到議題 #${issue}、已關閉沒合併的 PR：${prList(closed)}`);
+  if (passed.length) notes.push(`已放行（--acknowledge）提到 #${issue} 的 commit：${passed.map(c => `${c.sha} ${c.subject}`).join('；')}`);
   if (problems.length) return { problems, notes, command: null, push: null };
   return { problems, notes, command: ['git', 'switch', '-c', branch, '--no-track', 'origin/main'], push: `git push -u origin ${branch}` };
 }
 
 // ---------- CLI：gh 與 git 的呼叫都在這裡 ----------
-const USAGE = `用法：node scripts/issue-start.mjs --issue <n> --slug <slug> [--dry-run]
-  --issue <n>     議題編號（正整數）
-  --slug <slug>   分支名稱 <n>-<slug> 的後半：小寫英數字與 -，開頭與結尾不能是 -
-  --dry-run       照樣檢查（含 git fetch），只印出會執行的那一行，不開分支
-檢查：工作樹乾淨 → git fetch origin → 議題是 OPEN → 沒有連到 OPEN 或 MERGED 的 PR → origin/main 上沒有提到 #<n> 的 commit → 分支還不存在`;
+const USAGE = `用法：node scripts/issue-start.mjs --issue <n> --slug <slug> [--acknowledge <短 SHA>[,<短 SHA>…]] [--dry-run]
+  --issue <n>        議題編號（正整數）
+  --slug <slug>      分支名稱 <n>-<slug> 的後半：小寫英數字與 -，開頭與結尾不能是 -
+  --acknowledge <SHA>  讀過、確認只是提到 #<n>（不是實作）的 commit，以逗號分隔；用工具列出的短 SHA。
+                     列出的不算進「提到 #<n> 的 commit」，其他照樣擋；不是提到 #<n> 的 SHA 以 2 結束
+  --dry-run          照樣檢查（含 git fetch），只印出會執行的那一行，不開分支
+檢查：工作樹乾淨 → git fetch origin → 議題是 OPEN → 沒有連到 OPEN 或 MERGED 的 PR → origin/main 上沒有提到 #<n> 的 commit（--acknowledge 放行的除外） → 分支還不存在`;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SHA = /^[0-9a-f]{4,40}$/i;
 
 function parseArgs(argv) {
   if (argv.includes('--help') || argv.includes('-h')) return { help: true };
@@ -56,7 +70,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const [flag, value] = [argv[i], argv[i + 1]];
     if (flag === '--dry-run') opts.dryRun = true;
-    else if (['--issue', '--slug'].includes(flag) && value !== undefined && !value.startsWith('--')) { opts[flag.slice(2)] = value; i++; }
+    else if (['--issue', '--slug', '--acknowledge'].includes(flag) && value !== undefined && !value.startsWith('--')) { opts[flag.slice(2)] = value; i++; }
     else return { error: `不認得的參數或缺少值：${flag}` };
   }
   if (opts.issue === undefined) return { error: '缺少 --issue' };
@@ -64,7 +78,9 @@ function parseArgs(argv) {
   if (issue === null) return { error: `--issue 要是正整數：${opts.issue}` };
   if (opts.slug === undefined) return { error: '缺少 --slug' };
   if (!SLUG.test(opts.slug)) return { error: `--slug 只收小寫英數字與 -，開頭與結尾不能是 -：${opts.slug}` };
-  return { issue, slug: opts.slug, dryRun: opts.dryRun };
+  const acknowledged = opts.acknowledge === undefined ? [] : opts.acknowledge.split(',');
+  if (acknowledged.some(a => !SHA.test(a))) return { error: `--acknowledge 要是以逗號分隔、4 到 40 碼的十六進位 SHA：${opts.acknowledge}` };
+  return { issue, slug: opts.slug, dryRun: opts.dryRun, acknowledged };
 }
 
 const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -73,7 +89,7 @@ function cli(argv) {
   const args = parseArgs(argv);
   if (args.help) { console.log(USAGE); return 0; }
   if (args.error) { console.error(`${args.error}\n${USAGE}`); return 2; }
-  const { issue, slug } = args, branch = branchName(issue, slug);
+  const { issue, slug, acknowledged } = args, branch = branchName(issue, slug);
 
   const dirty = run('git', ['status', '--porcelain']).trim() !== '';
   run('git', ['fetch', 'origin']);
@@ -84,7 +100,7 @@ function cli(argv) {
   const log = run('git', ['log', 'origin/main', `--grep=#${issue}`, '--format=%h%x00%B%x1e']).split('\x1e').map(x => x.trim()).filter(Boolean)
     .map(x => { const [sha, message] = x.split('\0'); return { sha, message }; });
   const ctx = {
-    issue, slug, dirty, state: data.state, linkedPrs: data.closedByPullRequestsReferences.nodes, mainCommits: issueCommits(issue, log),
+    issue, slug, dirty, state: data.state, linkedPrs: data.closedByPullRequestsReferences.nodes, mainCommits: issueCommits(issue, log), acknowledged,
     branchExists: {
       local: spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).status === 0,
       remote: run('git', ['ls-remote', '--heads', 'origin', branch]).trim() !== '',
@@ -101,6 +117,7 @@ function cli(argv) {
     `- 分支 ${branch}：${ctx.branchExists.local || ctx.branchExists.remote ? '已經存在' : '還不存在'}`,
     ...plan.notes.map(n => `- 注意：${n}`),
   ].join('\n'));
+  if (plan.error) { console.error(`${plan.error}\n${USAGE}`); return 2; }
   if (plan.problems.length) { console.log(`不通過，不開分支：\n${plan.problems.map(p => `  - ${p}`).join('\n')}`); return 3; }
   const shown = plan.command.join(' ');
   if (args.dryRun) { console.log(`會執行：${shown}\n（--dry-run：沒有開分支）`); return 0; }
