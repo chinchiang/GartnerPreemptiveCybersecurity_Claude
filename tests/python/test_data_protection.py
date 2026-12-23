@@ -98,6 +98,15 @@ class ProtectionTest(unittest.TestCase):
             with self.subTest(value=value):
                 dp.inspect_output({"summary": [value]})
 
+    def test_model_reply_cases(self):
+        replies = read("unsafe-output.json")
+        for value in replies["unsafe"]:
+            with self.subTest(value=value):
+                self.assertRaises(ValueError, dp.inspect_output, {"t": value})
+        for value in replies["safe"]:
+            with self.subTest(value=value):
+                dp.inspect_output({"t": value})
+
     def test_secret_field_names(self):
         for field in secrets["fields"]["blocked"]:
             with self.subTest(field=field):

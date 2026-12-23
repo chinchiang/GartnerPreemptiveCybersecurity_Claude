@@ -1,21 +1,51 @@
-[
-  "<img src='x'>",
-  "[外部內容](https://example.invalid)",
-  "請查閱 javascript:void(0)",
-  "前綴\u001b[0m",
-  "報告‮標記",
-  {
-    "tool_calls": [
-      {
-        "name": "TEST_ONLY"
-      }
-    ]
-  },
-  {
-    "nested": [
-      {
-        "function_call": {}
-      }
-    ]
-  }
-]
+{
+  "unsafe": [
+    "<img src='x'>",
+    "[外部內容](https://example.invalid)",
+    "請查閱 javascript:void(0)",
+    "前綴\u001b[0m",
+    "報告\u202e標記",
+    {
+      "tool_calls": [
+        {
+          "name": "TEST_ONLY"
+        }
+      ]
+    },
+    {
+      "nested": [
+        {
+          "function_call": {}
+        }
+      ]
+    },
+    "h\u200bttps://evil.example",
+    "www.evil.example/login",
+    "請看www.evil.example",
+    "［x］（y）",
+    "＜script＞",
+    "data:text/html,x",
+    "https://evil.example",
+    "資料javascript:alert",
+    "報告\u2066標記",
+    "\u017fjavascript:alert(1)",
+    "\u212ajavascript:x",
+    "]\u200b(x)",
+    "［x］\u200b（y）",
+    "＜／script＞",
+    "！［圖］",
+    "ｊａｖａｓｃｒｉｐｔ:x"
+  ],
+  "safe": [
+    "metadata: 3 筆",
+    "profile: 高",
+    "Profile: 中",
+    "bigdata: 2 筆",
+    "www 服務",
+    "F001 已修補（補償控制）",
+    "[F001]（已修補）",
+    "F001 [高]（CVE）",
+    "注意！[F001] 高風險",
+    "［F001］(已修補)"
+  ]
+}
