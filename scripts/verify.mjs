@@ -458,6 +458,16 @@ const SCENARIOS = [
     await mp.click('#menu-btn'); await mp.waitForTimeout(100);
     ok('行動裝置：漢堡選單開啟', await mp.$eval('.sidebar', s => s.classList.contains('open')));
     await shot(mp, 'mobile-platforms');
+    // dock 的標籤只在 401–900px 顯示（400px 以下只有圖示，見 assets/styles.css）：最窄的 401px 時，中英每個標籤都只占一行、不超出自己的格子（#442）
+    const dockFit = async (pg) => pg.$$eval('#mobile-dock a', links => links.map(a => {
+      const label = a.querySelector('small'), range = document.createRange(); range.selectNodeContents(label);
+      return { text: label.textContent, lines: range.getClientRects().length, fits: label.scrollWidth <= a.clientWidth };
+    }).filter(d => d.lines !== 1 || !d.fits).map(d => `${d.text}（${d.lines} 行${d.fits ? '' : '、超出格子'}）`));
+    const narrow = await open('#/', { width: 401, height: 844 });
+    const zhBad = await dockFit(narrow);
+    await narrow.click('#lang-btn'); await narrow.waitForTimeout(150);
+    const enBad = await dockFit(narrow);
+    ok('行動裝置 401px：dock 的中英標籤都只占一行、不超出格子', !zhBad.length && !enBad.length, [...zhBad, ...enBad].join('、'));
   } },
   { name: '無障礙', run: async ({ open, ok }) => {
     const page = await open('#/', DESK); await page.waitForTimeout(100);

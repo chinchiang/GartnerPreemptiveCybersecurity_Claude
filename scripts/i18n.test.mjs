@@ -1,4 +1,4 @@
-// i18n.test.mjs — 介面字串表（assets/i18n.js）：中英 key 一致、沒有空值、缺 key 丟錯、語言的讀寫與「僅中文」標示
+// i18n.test.mjs — 介面字串表（assets/i18n.js）：中英 key 一致、沒有空值、缺 key 丟錯、語言的讀寫、「僅中文」標示與 dock 短標籤
 // assets/i18n.js 是瀏覽器用的 IIFE（掛在 window.I18N），這裡以 vm 載入；localStorage 用假的物件代替。
 // 預期值是手寫的字面值（CODING_STANDARDS §2）。
 import { test } from 'node:test';
@@ -108,4 +108,11 @@ test('htmlLang()：<html lang> 用的語言代碼，中文是 zh-Hant、英文�
   assert.equal(I18N.htmlLang(), 'zh-Hant');
   I18N.setLang('en');
   assert.equal(I18N.htmlLang(), 'en');
+});
+
+test('行動版 dock 的短標籤：中英五個字面值（#442）', () => {
+  const { STRINGS } = load().I18N;
+  const dock = (lang) => ['home', 'process', 'skills', 'case', 'sources'].map(k => STRINGS[lang][`dock.${k}`]);
+  assert.deepEqual(dock('zh'), ['首頁', '流程', 'Skills', '案例', '來源']);
+  assert.deepEqual(dock('en'), ['Home', 'Process', 'Skills', 'Case', 'Sources']);
 });
