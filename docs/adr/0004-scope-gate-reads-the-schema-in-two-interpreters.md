@@ -1,5 +1,7 @@
 # 授權範圍守門由兩份自寫的 schema 解讀執行，不用 JSON Schema 函式庫
 
+> 與選用後端代理相關的部分已由 ADR 0017 取代：第一段「示範引擎與選用後端代理共用」、理由中「部署的 Worker」這種執行環境，以及否決選項裡的後端代理。以下是當時的決定，未改動。
+
 授權範圍守門的規則只寫在 `skills/shared/input-schema.json` 的 scope 定義裡。執行規則的有兩份自寫的「schema 解讀」：Python 分析工作流程核心的 `_check`，以及 `assets/scope-gate.js`（示範引擎與選用後端代理共用）。兩份只認得同一組關鍵字：`type`、`required`、`properties`、`minLength`、`minItems`、`format`（只支援 `date`）、`pattern`、`items`；遇到其他關鍵字就丟出錯誤，`default`、`description`、`title`、`$comment` 這類註記關鍵字放行。`scope-gate.js` 讀的 scope 定義由建置以嵌入區塊寫入（比照 ADR 0001，提交進 git）。兩份解讀由 `tests/fixtures/scope-cases.json` 的共用案例守住一致。
 
 理由：

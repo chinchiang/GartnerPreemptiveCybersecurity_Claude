@@ -1,5 +1,7 @@
 # API 路徑由腳本先算出曝險分數，模型只負責解讀
 
+> 與選用後端代理相關的部分已由 ADR 0017 取代：最後一條後果（網站經後端代理送出時附上分數、回 502）。以下是當時的決定，未改動。
+
 曝險分數（likelihood、impact、score、priority、factors）原本全部交給模型照規則計算。Gemini 真實模型驗收（#153、#209，紀錄見 `docs/evidence/model-acceptance-gemini-2026-11-06.md`）顯示這樣不可靠：
 
 - 模型照抄了 `meta.scoring_rules` 的公式，算出來卻和公式對不上。例如 EASM 按項數加分（公式是有無判斷），也多算了不存在的控制缺口。
@@ -8,7 +10,7 @@
 
 決定（#208，A 案）：
 
-- **API 路徑由腳本先算出分數。** 五支 `api-workflow.py` 在送出前，依示範規則算出每一項發現的 likelihood、impact、score、priority 與 factors，以結構化區塊放進第 1 段的提示詞。模型照用這些數字，負責排序說明、改善建議與管理摘要，不重新計算。
+- **API 路徑由腳本先算出分數。** 各平臺的 `api-workflow.py` 在送出前，依示範規則算出每一項發現的 likelihood、impact、score、priority 與 factors，以結構化區塊放進第 1 段的提示詞。模型照用這些數字，負責排序說明、改善建議與管理摘要，不重新計算。
 - **模型照用的程度由程式檢查。** 第 2 段的 JSON 輸出中，`exposure_priorities` 的 priority 與 score 跟腳本算出的不一致時，視為輸出不合格（比照內容一致性檢查，結束碼 4）。
 - **規則數值的唯一來源不變**，仍是示範引擎的 `RULES`（`scoring-rules.mjs` 的一致性檢查照舊比對母本散文）。Python 讀的規則數值由建置從 `RULES` 產生，提交進 git（比照 ADR 0001），Python 不另外寫一份數值。
 - **算法有兩份實作**：示範引擎的 `analyze()` 與 Python 分析工作流程核心的新函式。這是同一條規則的兩份實作，由共用案例（輸入與預期分數）守住一致，合成資料另外比對示範快照 `examples/demo-snapshot.txt`（比照 ADR 0004、ADR 0007 的做法）。
