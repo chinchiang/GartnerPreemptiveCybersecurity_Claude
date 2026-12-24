@@ -884,9 +884,11 @@
   }
 
   /** 取目前語言的字串，{name} 代入 vars 自己的屬性。回傳純文字：放進 HTML 前由呼叫端跳脫（key 以 Html 結尾的除外）。
-      缺 key 或缺變數都丟錯，漏翻、漏傳才會被測出來，不會把 key 或 {name} 顯示在畫面上。 */
-  function t(key, vars = {}) {
-    const value = STRINGS[lang][key];
+      as 指定語言時不管目前語言（例如維持中文的報告句子用 'zh'）。
+      缺 key、缺變數或不支援的語言都丟錯，漏翻、漏傳才會被測出來，不會把 key 或 {name} 顯示在畫面上。 */
+  function t(key, vars = {}, as = lang) {
+    if (!isLang(as)) throw new Error(`不支援的語言：${as}`);
+    const value = STRINGS[as][key];
     if (value === undefined) throw new Error(`缺少介面字串：${key}`);
     return value.replace(/\{(\w+)\}/g, (placeholder, name) => {
       if (!Object.hasOwn(vars, name)) throw new Error(`介面字串 ${key} 缺少變數：${name}`);

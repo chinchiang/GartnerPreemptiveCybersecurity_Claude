@@ -841,8 +841,8 @@ ${esc(tx('process.loopEnd'))}</pre>
     const optional = { identities: 'identities', controls: 'controls', exposures: 'exposures',
       threatIntel: 'threatIntel', misconfig: 'misconfigurations', topology: 'topology' };
     for (const [toggle, key] of Object.entries(optional)) params.inputs[toggle] = data[key] != null;
-    // 權重名稱一律取字串表的 case.weight.<key>：滑桿標籤依目前語言；報告句子（權重敏感、穩定度）維持中文，取 zh 的值
-    const weightZh = (key) => window.I18N.STRINGS.zh[`case.weight.${key}`];
+    // 權重名稱一律取字串表的 case.weight.<key>：滑桿標籤依目前語言；報告句子（權重敏感、穩定度）維持中文，指定取 zh
+    const weightZh = (key) => window.I18N.t(`case.weight.${key}`, {}, 'zh');
     const yesNo = (v) => esc(tx(v ? 'case.yes' : 'case.no'));
     el.innerHTML = `
       ${heading('/case', esc(tx('case.titlePrefix')) + esc(typeof data.scope?.organization === 'string' ? data.scope.organization.replace(/（虛構）$/, '') : tx('case.noOrg')) + ` <span class="small">${esc(tx('case.synthetic'))}</span>`)}
