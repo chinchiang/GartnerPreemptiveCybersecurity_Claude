@@ -5,7 +5,7 @@
     "pass": ["stop", "tool_calls", "function_call", null, "not_a_known_reason"]
   },
   "anthropic": {
-    "incomplete": ["max_tokens", "model_context_window_exceeded", "refusal"],
+    "incomplete": ["max_tokens", "model_context_window_exceeded", "refusal", "schema_enforcement_failed"],
     "pass": ["end_turn", "stop_sequence", "tool_use", "pause_turn", null, "not_a_known_reason"]
   }
 }

@@ -577,12 +577,13 @@ class PromptTest(unittest.TestCase):
 class IncompleteReplyTableTest(unittest.TestCase):
     def test_table_lists_every_known_incomplete_finish_of_each_api(self):
         # 預期值來自讀已安裝 SDK 的型別（#161 調查：openai 3.41.0、anthropic 2.3.0、xai-sdk 1.21.0、google-genai 2.34.0）；
+        # anthropic 2.25.0 新增 schema_enforcement_failed（輸出不符 schema，SDK 說明要丟掉回覆），歸為 other（PR #433）；
         # output_limit＝因輸出上限、maybe_output_limit＝介面沒有原因欄位（可能是輸出上限）、other＝其他不完整。
         # 正常結束與缺值不在表裡（放行）；interactions 除了 completed 以外的已知狀態都列入。
         L, M, O = "output_limit", "maybe_output_limit", "other"
         self.assertEqual(aw.INCOMPLETE, {
             "chat_completions": {"length": L, "content_filter": O},
-            "anthropic": {"max_tokens": L, "model_context_window_exceeded": O, "refusal": O},
+            "anthropic": {"max_tokens": L, "model_context_window_exceeded": O, "refusal": O, "schema_enforcement_failed": O},
             "responses": {"max_output_tokens": L, "content_filter": O, "max_messages": O, "steered": O,
                           "incomplete": O, "failed": O, "cancelled": O},
             "xai": {"REASON_MAX_LEN": L, "REASON_MAX_CONTEXT": O, "REASON_TIME_LIMIT": O},
