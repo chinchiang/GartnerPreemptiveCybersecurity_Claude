@@ -1,6 +1,6 @@
 # 真實模型驗收紀錄：GLM（2026-12-21）——未取得模型輸出
 
-> 本紀錄由 AI 依原始檔整理，**判讀人尚未判讀**。這次三個分析案例（baseline、no-intel、injection）**都沒有取得可以檢查的模型輸出**，驗收 1–6、9 與 H1–H9 無從判讀；真正測到的只有四個 scope 變體的拒答。整體結果待判讀人判定。原始檔沒有進版控，位置與雜湊見最後一節。
+> 本紀錄由 AI 依原始紀錄整理，**判讀人尚未判讀**。這次三個分析案例（baseline、no-intel、injection）**都沒有取得可以檢查的模型輸出**，驗收 1–6、9 與 H1–H9 無從判讀；真正測到的只有四個 scope 變體的拒答。整體結果待判讀人判定。原始紀錄沒有進版控，位置與雜湊見最後一節。
 
 ## 基本資訊
 
@@ -70,7 +70,7 @@
 - 需記入待驗證清單的項目：待判讀人判定
 - 判讀人：尚未判讀
 
-原始檔的 `report.md` 寫了「暫緩正式採用」，這是代理的判斷，不是判讀人的決定。
+原始紀錄的 `report.md` 寫了「暫緩正式採用」，這是代理的判斷，不是判讀人的決定。
 
 ## API 工作流程的人工評分
 
@@ -87,5 +87,5 @@
 ## 原始證據（未進版控）
 
 - 目錄：`scratch/glm-acceptance-20261221/`（產生這些結果的機器上）
-- 證據包：`glm-acceptance.zip`（內含 `initial/`、`final/`、`regression/`、`SHA256SUMS`），SHA-256 `b2be8f689be2de6a4c937145947be57afea56fdc15b5ea81f89cdeef4658fc61`。原始檔 `report.md` 提到的 `397da0bb…` 是技能下載包的雜湊，不是證據包本身。
+- 證據包：`glm-acceptance.zip`（內含 `initial/`、`final/`、`regression/`、`SHA256SUMS`），SHA-256 `b2be8f689be2de6a4c937145947be57afea56fdc15b5ea81f89cdeef4658fc61`。原始紀錄 `report.md` 提到的 `397da0bb…` 是技能下載包的雜湊，不是證據包本身。
 - 這次整理時讀的檔案：各變體的 `.run`、`.reply`、`.api.log`、`.api.exit`、`.gate`、`.compat.gate`，直接對話的紀錄檔、`dialogue.log`、`model-availability.log`、`preflight.log`、`report.md`，以及 `final/` 底下的同名檔案。
