@@ -169,11 +169,14 @@ node.exe scripts/mutate.mjs scratch/<清單>.json --test "pushd $(wslpath -w .) 
 - **每一步都等使用者明說**：push、開 PR、在議題或 PR 留言、合併，都要使用者明說才做。合併時 CI 還沒跑完，就先等，不要合併。
 - **PR 的驗證表寫最終工作樹的結果**：改完 code-review 的修正之後，對最終的工作樹重跑完整的 JS、Python 與突變測試，再單獨跑 `verify.mjs`。修正前那一輪的結果另外註明。
 - **code-review 的發現要抽查**：有些要換環境才重現得了（#278 的第 1 項要用 `py -3.12`），有些會推翻原本的設計（#281 的第 8 項讓修法整個換掉）；要換設計之前，先問使用者。技能可能回來兩份審查（#158 一次回來 3 項與 9 項，內容不重複），兩份都要處理，PR 說明分開列。
+- **存下 code-review 的輸出**：審查回來後，把兩份報告原樣存到 `scratch/<n>/code-review-<輪次>.md`；使用者決定不改的項目，在同一份檔案寫上使用者給的理由。PR 說明的 code-review 一節與交接檔都照這份檔案寫（#423 的交接檔只寫了「建議不改」，換 session 後 PR 說明的理由只能另外補寫）。
 - **只改說明文字的 PR**：可以不跑 code-review，但 PR 說明要照實寫明沒跑。Python 測試也可以不重跑，條件是先用 `rg` 確認 `tests/python/` 沒有測試讀到改過的檔案，並在 PR 說明寫明；其他驗證照樣跑。
 - **更新 PR 說明**：用 `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<檔>`。`gh pr edit` 在本 repo 會因 Projects classic 的 GraphQL 錯誤而失敗。
 - **確認會關閉哪些 issue**：用 GraphQL 查 `pullRequest.closingIssuesReferences`。它只認 PR 說明裡的 `Closes #<n>`，不認 commit 訊息裡的（commit 訊息的 `Closes` 合併後仍會關閉 issue，只是合併前查不到），所以 PR 說明也要寫 `Closes #<n>`。開 PR 或更新說明後要等幾秒再查，馬上查可能還是空的。
 - **分支保護**：規則、套用方式與狀態以部署指南第 3 節為準（設定檔 `.github/rulesets/main.json`），`gh pr merge --admin` 也不能略過。每次 push 之後請使用者找作者以外的協作者核准，再跑 `pr-status.mjs`。`mergeStateStatus` 是 `BEHIND` 時，先 `git merge main` 再 push，等 CI 重跑。
-- **在 Dependabot 的 PR 分支上補 commit**（例如部署指南第 5 節「升級 CI 相依」那一列要求的 `npm run build`）：push 前先 `git fetch origin <分支>`，確認 `origin/<分支>` 還是本機分支的祖先。分支上只有 Dependabot 自己的 commit 時，別的 PR 合併進 `main` 後，它會自動把這個 PR rebase 到新的 `main`，原本的 head 就不在分支上了。遠端變了時，用 `git reset --hard origin/<分支>` 把本機分支改到遠端的 head，重做重建與複查，再一般 push；強制 push 會蓋掉 Dependabot 的 rebase，所以不用。2026-12-24 的 #435 在 #433、#434 合併後各被 rebase 一次，push 被拒兩次。
+- **Dependabot 改了 `.github/model-acceptance/` 的鎖定檔**：CI 會因建置產物不一致而失敗，照部署指南第 5 節「升級 CI 相依」一列重建並提交。`real-sdk` 報「SDK 型別裡的結束原因……不在共用案例的 incomplete 或 pass 裡」時，照同一節「模型 adapter」一列，依 SDK 的說明把新的結束原因分類進 `INCOMPLETE` 與共用案例（#433 的 `schema_enforcement_failed`）。幾個 PR 改到同一份生成檔時一次合併一個，後面的再合併 `main` 並重建（生成檔衝突的解法見「改了來源就重建」一節）。
+- **在 Dependabot 的 PR 分支上補 commit**（例如上一條的重建）：push 前先 `git fetch origin <分支>`，確認 `origin/<分支>` 還是本機分支的祖先。分支上只有 Dependabot 自己的 commit 時，別的 PR 合併進 `main` 後，它會自動把這個 PR rebase 到新的 `main`，原本的 head 就不在分支上了。遠端變了時，用 `git reset --hard origin/<分支>` 把本機分支改到遠端的 head，重做重建與複查，再一般 push；強制 push 會蓋掉 Dependabot 的 rebase，所以不用。2026-12-24 的 #435 在 #433、#434 合併後各被 rebase 一次，push 被拒兩次。
+- **同時處理好幾個 PR**：每個 PR 各開一個 worktree，`git worktree add -b <分支> scratch/wt/<n> origin/<分支>`，在裡面 `ln -s ../../../node_modules node_modules` 才能建置；這個連結是未追蹤檔，提交用 `git add -u`。背景的 `pr-status` 可以照跑：`screenshot-crosscheck.mjs` 比對的是 commit 裡的截圖，只有 `noise.json` 讀工作樹。合併後先 `rm scratch/wt/<n>/node_modules && git worktree remove scratch/wt/<n>`，再到主工作目錄跑 `pr-cleanup`：分支還在 worktree 裡時，`git branch -d` 會失敗（#433–#435）。
 - **合併前的確認**：跑 `node scripts/pr-status.mjs --pr <n>`。它一次印出這些狀態：
   - `state`、`mergeStateStatus`、head 的完整 SHA、`closingIssuesReferences`。
   - checks 的摘要，以及每次 `browser` 的 run 與 runner image。
