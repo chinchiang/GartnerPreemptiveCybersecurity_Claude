@@ -44,3 +44,4 @@ updates:
     labels:
       - dependencies
     open-pull-requests-limit: 0
+# 測試 #415 的核准規則用，這個 PR 不合併
