@@ -1,5 +1,5 @@
 {
-  "version": "00e1baacb1c140873ae65c3ed7eabc5077d46710bac2e63edf55c260222db6b0",
+  "version": "d6a9491beffbed9fe7951de50deba4288d9969979f57eb8d098a67c5c9e0cc68",
   "packages": [
     {
       "name": "skills-chatgpt.zip",
@@ -19,7 +19,7 @@
     {
       "name": "skills-gemini.zip",
       "bytes": 818799,
-      "sha256": "d9325467a91d0862c1850f8d88f35a3834c2bc3ee6123ef5b7cac5df69ccf762"
+      "sha256": "47813bd7c3dc485db20fd3f5a87fa72b13b1d4ebff2743f60d16f0f008567268"
     },
     {
       "name": "skills-glm.zip",
@@ -39,7 +39,7 @@
     {
       "name": "skills-all-platforms.zip",
       "bytes": 1811994,
-      "sha256": "135ca7f19d1ce8e5bf59edc321dc1a1cf19818a422eefa1afbabcf321b521c96"
+      "sha256": "9962d6f336a5766c6f98d1190bd5f164b4952e8eaf2e84252a8678d589785084"
     },
     {
       "name": "synthetic-example-data.zip",
