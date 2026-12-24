@@ -5,16 +5,17 @@
  *
  *   node scripts/mutate.mjs <mutations.json> [--test "<測試指令>"] [--timeout <秒>] [--json | --markdown]
  *
- * mutations.json 是臨時寫的清單（不提交）：[{ "file": "scripts/x.mjs", "from": "原文", "to": "改成", "note": "說明" }]，
- * 路徑相對於目前目錄。測試指令預設 node --test scripts/*.test.mjs，以 shell 執行；結束碼非 0 視為「抓到」。
+ * mutations.json 是臨時寫的清單（不提交）：[{ "file": "scripts/x.mjs", "from": "原文", "to": "改成", "note": "說明", "expect": "caught" }]，
+ * 路徑相對於目前目錄。expect 是跑之前寫下的預測：caught（測試會抓到）或 survives（會存活），每一筆都要寫。測試指令預設 node --test scripts/*.test.mjs，以 shell 執行；結束碼非 0 視為「抓到」。
  * 每次跑測試（突變前的基準與每一筆突變）各自計時，--timeout 預設 600 秒，0 表示不限時，可以有小數。
  * 超過時間就結束整組測試行程（做法見 child-process.mjs 的 runWithTimeout），還原檔案，
  * 這一筆記成第三種結果「逾時」，再跑下一筆；逾時不列紅的測試（--json 是每筆的 timedOut 與頂層的逾時總數）。
  * 抓到時從測試輸出列出失敗的 node:test 測試（名稱與檔名，spec 與 TAP 格式都讀；--json 是每筆的 failed），
- * 測試指令不是 node:test 時就不列。--markdown 輸出總計一行加「突變｜結果｜紅的測試」表格，給 PR 說明的突變紀錄用。
- * 結束碼：0 全部抓到；1 有存活或有逾時；2 參數或清單有誤（讀不到、不是 JSON、檔案不存在、原文不是恰好一處、
- * --timeout 不是 0 或正數）或測試在突變前就失敗或逾時，這時一個檔案都不改。
- * Windows 上主流程（抓到／存活／逾時、紅的測試、--json／--markdown）與 Linux 相同，測試指令由 cmd.exe 執行。
+ * 測試指令不是 node:test 時就不列。每一筆比對結果與預測，逾時一律算不符預測；不符的另外列出（--json 是每筆的 asExpected
+ * 與頂層的 unexpected）。--markdown 輸出總計一行加「突變｜預測｜結果｜紅的測試」表格，給 PR 說明的突變紀錄用。
+ * 結束碼：0 每一筆都符合預測（預測存活而存活也算）；1 有不符預測或有逾時；2 參數或清單有誤（讀不到、不是 JSON、
+ * 缺少 expect 或值不對、檔案不存在、原文不是恰好一處、--timeout 不是 0 或正數）或測試在突變前就失敗或逾時，這時一個檔案都不改。
+ * Windows 上主流程（抓到／存活／逾時、預測、紅的測試、--json／--markdown）與 Linux 相同，測試指令由 cmd.exe 執行。
  * 可收尾取消支援終端機 SIGINT、Unix SIGTERM，以及 IPC { type: 'cancel' }；透過 child-process.mjs 結束測試行程樹後還原。
  * Windows 外部強制終止（SIGTERM、taskkill）會直接結束工具，無法執行收尾。
  */
@@ -56,22 +57,35 @@ export function failingTests(output, cwd = process.cwd()) {
   return failed;
 }
 
+// 清單每一筆的預測：expect 只能是 caught（測試會抓到）或 survives（會存活）。回傳問題的說明（第幾筆、哪個欄位），沒有問題是 []
+const EXPECTS = ['caught', 'survives'];
+export function expectProblems(mutations) {
+  return mutations.flatMap((m, i) => EXPECTS.includes(m.expect) ? [] :
+    [`第 ${i + 1} 筆（${m.note || m.from}）：${'expect' in m ? `expect 是 ${JSON.stringify(m.expect)}` : '缺少 expect'}，要寫 "caught" 或 "survives"`]);
+}
+
+// 這一筆的結果符不符合預測；逾時不管預測是什麼都算不符（測試沒有跑完，看不出會不會抓到）
+export const asExpected = r => !r.timedOut && r.caught === (r.expect === 'caught');
+// 結束碼：每一筆都符合預測是 0（預測存活而存活也算），有一筆不符或逾時是 1；清單或參數有誤的 2 在讀清單時就結束
+export const exitCode = results => results.every(asExpected) ? 0 : 1;
+
 // 紅的測試：「名稱［檔名］」，多個以「、」分隔；文字輸出與 markdownTable 共用
 const redTests = failed => failed.map(t => `${t.name}［${t.file}］`).join('、');
 
-// 每一筆的結果：逾時、抓到、存活三種；文字輸出與 markdownTable 共用
+// 每一筆的結果：逾時、抓到、存活三種；預測只有抓到、存活兩種。文字輸出與 markdownTable 共用
 const outcome = r => r.timedOut ? '逾時' : r.caught ? '抓到' : '存活';
+const prediction = r => r.expect === 'caught' ? '抓到' : '存活';
 
-// 突變紀錄的 Markdown 表格（突變｜結果｜紅的測試）；儲存格裡的 | 跳脫、換行換成空白，表格才不會斷欄。逾時不列紅的測試，儲存格空白
+// 突變紀錄的 Markdown 表格（突變｜預測｜結果｜紅的測試）；儲存格裡的 | 跳脫、換行換成空白，表格才不會斷欄。逾時不列紅的測試，儲存格空白
 export function markdownTable(results) {
   const cell = text => text.replace(/\r\n?|\n/g, ' ').replace(/\|/g, '\\|');
   const redCell = r => r.timedOut ? '' : !r.caught ? '—' : r.failed.length ? redTests(r.failed) : '（沒有 node:test 的名稱）';
-  return ['| 突變 | 結果 | 紅的測試 |', '|---|---|---|',
-    ...results.map(r => `| ${cell(r.note || r.from)} | ${outcome(r)} | ${cell(redCell(r))} |`)].join('\n');
+  return ['| 突變 | 預測 | 結果 | 紅的測試 |', '|---|---|---|---|',
+    ...results.map(r => `| ${cell(r.note || r.from)} | ${prediction(r)} | ${outcome(r)} | ${cell(redCell(r))} |`)].join('\n');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // 參數：<清單> [--test "<測試指令>"] [--timeout <秒>] [--json | --markdown]；參數或讀檔有誤一律結束碼 2，不和「有存活」的 1 混在一起
+  // 參數：<清單> [--test "<測試指令>"] [--timeout <秒>] [--json | --markdown]；參數或讀檔有誤一律結束碼 2，不和「不符預測」的 1 混在一起
   const fail = (message) => { console.error(message); process.exit(2); };
   const args = process.argv.slice(2);
   let listPath = null;
@@ -92,9 +106,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try { mutations = JSON.parse(readFileSync(listPath, 'utf8')); }
   catch (e) { fail(`無法讀取突變清單 ${listPath}：${e.message}`); }
 
-  // 先檢查整份清單：每一筆的檔案都讀得到、原文都恰好出現一次，否則一個檔案都不改就中止
+  // 先檢查整份清單：每一筆都寫了預測、檔案都讀得到、原文都恰好出現一次，否則一個檔案都不改就中止
   const occurrences = (text, from) => text.split(from).length - 1;
-  const problems = [];
+  const problems = expectProblems(mutations);
   for (const m of mutations) {
     let text;
     try { text = readFileSync(m.file, 'utf8'); } catch (e) { problems.push(`${m.file}：無法讀取（${e.code || e.message}）`); continue; }
@@ -142,7 +156,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       writeFileSync(m.file, original.replace(m.from, () => m.to));
       const { code, output, timedOut } = await runTests();
       const caught = !timedOut && code !== 0;
-      results.push({ ...m, caught, timedOut, failed: caught ? failingTests(output) : [] });
+      const result = { ...m, caught, timedOut, failed: caught ? failingTests(output) : [] };
+      results.push({ ...result, asExpected: asExpected(result) });
     } finally {
       writeFileSync(m.file, original);
       current = null;
@@ -152,15 +167,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const timedOut = results.filter(r => r.timedOut).length;
   const survived = results.filter(r => !r.caught && !r.timedOut).length;
   const caught = results.length - survived - timedOut;
-  const summary = `突變 ${results.length} 種：抓到 ${caught}、存活 ${survived}、逾時 ${timedOut}`;
+  const unexpected = results.filter(r => !r.asExpected);
+  const summary = `突變 ${results.length} 種：抓到 ${caught}、存活 ${survived}、逾時 ${timedOut}、不符預測 ${unexpected.length}`;
   if (format === '--json') {
-    console.log(JSON.stringify({ total: results.length, caught, survived, timedOut, results }, null, 2));
+    console.log(JSON.stringify({ total: results.length, caught, survived, timedOut, unexpected: unexpected.length, results }, null, 2));
   } else if (format === '--markdown') {
     console.log(`${summary}\n\n${markdownTable(results)}`);
   } else {
     const red = r => r.failed.length ? `（紅：${redTests(r.failed)}）` : '';
     for (const r of results) console.log(`${outcome(r)}  ${r.file}  ${r.note || r.from}${red(r)}`);
+    if (unexpected.length) {
+      console.log(`\n不符預測（${unexpected.length} 筆）：`);
+      for (const r of unexpected) console.log(`  ${outcome(r)}（預測${prediction(r)}）  ${r.file}  ${r.note || r.from}`);
+    }
     console.log(`\n${summary}`);
   }
-  process.exit(survived || timedOut ? 1 : 0);
+  process.exit(exitCode(results));
 }
