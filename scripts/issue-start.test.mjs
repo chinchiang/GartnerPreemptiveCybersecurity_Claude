@@ -104,3 +104,94 @@ test('issue-start CLI：參數正確時才去呼叫 git（PATH 裡沒有 git，�
   const r = cli('--issue', '327', '--slug', 'issue-start', '--dry-run');
   assert.equal(r.status, 1, r.stderr);
 });
+
+// ---------- --acknowledge：人看過、只是提到議題編號的 commit 可以放行（#445） ----------
+// issueCommits 的結果：短 SHA、完整 SHA 與標題（完整 SHA 在這些案例只用來比對放行清單）
+const mention = (sha, subject, full = `${sha}${'0'.repeat(40 - sha.length)}`) => ({ sha, full, subject });
+test('startPlan：提到 #<n> 的 commit 只有一個而且被放行時，這一項不擋；放行的 commit 列在 notes', () => {
+  const plan = startPlan(ctx({ issue: 421, slug: 'x', mainCommits: [mention('26da0ba', '依 code-review 修正 #420 第 2 輪')], acknowledged: ['26da0ba'] }));
+  assert.deepEqual(plan, {
+    problems: [],
+    notes: ['已放行（--acknowledge）提到 #421 的 commit：26da0ba 依 code-review 修正 #420 第 2 輪'],
+    command: ['git', 'switch', '-c', '421-x', '--no-track', 'origin/main'],
+    push: 'git push -u origin 421-x',
+  });
+});
+
+test('startPlan：兩個提到的 commit 只放行一個時照樣擋下，只列出沒放行的那一個', () => {
+  const mainCommits = [mention('26da0ba', '提到 #423 的範圍'), mention('9f3c21e', '季度查證（#423）')];
+  const plan = startPlan(ctx({ issue: 423, slug: 'x', mainCommits, acknowledged: ['26da0ba'] }));
+  assert.deepEqual(plan.problems, ['origin/main 上已經有提到 #423 的 commit：9f3c21e 季度查證（#423）']);
+  assert.deepEqual(plan.notes, ['已放行（--acknowledge）提到 #423 的 commit：26da0ba 提到 #423 的範圍']);
+  assert.equal(plan.command, null);
+});
+
+test('startPlan：放行清單是完整 SHA 的前綴，不分大小寫：短 SHA 與較長的前綴都算', () => {
+  const mainCommits = [mention('26da0ba', 'a'), mention('9f3c21e', 'b', '9f3c21e4b77a1111111111111111111111111111')];
+  const plan = startPlan(ctx({ issue: 1, slug: 'x', mainCommits, acknowledged: ['26DA0BA', '9f3c21e4b77a'] }));
+  assert.deepEqual(plan.problems, []);
+  assert.equal(plan.notes.length, 1);
+});
+
+test('startPlan：比短 SHA 長、但後段跟完整 SHA 不同的值不算這個 commit（打錯字不會放行）', () => {
+  const mainCommits = [mention('26da0ba', 'a', '26da0ba1234567890123456789012345678901ab')];
+  const plan = startPlan(ctx({ issue: 421, slug: 'x', mainCommits, acknowledged: ['26da0bafff'] }));
+  assert.equal(plan.error, '--acknowledge 的 SHA 不是 origin/main 上提到 #421 的 commit：26da0bafff');
+});
+
+test('startPlan：一個值同時是好幾個提到的 commit 的前綴時回傳 error，列出那些 commit；要寫到只對到一個為止', () => {
+  const mainCommits = [mention('26da0ba', 'a', '26da0ba1000000000000000000000000000000aa'), mention('26da0bb', 'b', '26da0bb2000000000000000000000000000000bb')];
+  const plan = startPlan(ctx({ issue: 9, slug: 'x', mainCommits, acknowledged: ['26da0b'] }));
+  assert.equal(plan.error, '--acknowledge 的 26da0b 同時對到好幾個提到 #9 的 commit：26da0ba、26da0bb，請寫長一點');
+});
+
+test('startPlan：放行清單裡有不是提到 #<n> 的 SHA 時回傳 error（CLI 以 2 結束），不開分支；打錯字或拿舊的 SHA 不會放行', () => {
+  const plan = startPlan(ctx({ issue: 421, slug: 'x', mainCommits: [mention('26da0ba', 'a')], acknowledged: ['26da0ba', 'deadbee'] }));
+  assert.equal(plan.error, '--acknowledge 的 SHA 不是 origin/main 上提到 #421 的 commit：deadbee');
+  assert.equal(plan.command, null);
+});
+
+test('startPlan：放行不影響其他檢查：工作樹不乾淨、議題不是 OPEN 時照樣擋下', () => {
+  const mainCommits = [mention('26da0ba', 'a')];
+  assert.deepEqual(startPlan(ctx({ dirty: true, mainCommits, acknowledged: ['26da0ba'] })).problems,
+    ['工作樹有未提交的修改（git status --porcelain 有輸出）：先提交或還原']);
+  assert.deepEqual(startPlan(ctx({ state: 'CLOSED', mainCommits, acknowledged: ['26da0ba'] })).problems,
+    ['議題 #327 的 state 是 CLOSED，不是 OPEN']);
+});
+
+test('issue-start CLI：--acknowledge 的值不是 7 到 40 碼的十六進位 SHA（以逗號分隔）時以 2 結束；--help 寫出 --acknowledge', () => {
+  for (const value of ['', 'xyz', '26da0ba,', '26d', '26da0b']) {
+    const r = cli('--issue', '1', '--slug', 'x', '--acknowledge', value);
+    assert.equal(r.status, 2, value);
+  }
+  assert.match(cli('--help').stdout, /--acknowledge/);
+});
+
+// 假的 git 與 gh（shell 腳本）：CLI 一路跑到 startPlan，回傳固定的查詢結果；Windows 不能直接執行 shell 腳本，略過
+test('issue-start CLI：--acknowledge 列了不是提到 #<n> 的 SHA 時，查完 git log 之後以 2 結束、列出那個 SHA，不開分支', { skip: process.platform === 'win32' ? 'Windows 不能直接執行假的 git／gh shell 腳本' : false }, async () => {
+  const { mkdtempSync, writeFileSync, chmodSync, rmSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'issue-start-'));
+  try {
+    const script = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755); };
+    // git log 的輸出：短 SHA、\0、完整 SHA、\0、完整訊息、\x1e；switch 若被呼叫就留下紀錄（第一次不應該發生）
+    script('git', `case "$1" in
+  log) printf '26da0ba\\00026da0ba5fa3c8e1d2b4a6f7e8d9c0b1a2f3e4d5c\\000修正 #420\\n\\n還沒翻譯的頁面（#421 之前）\\036' ;;
+  ls-remote|status) ;;
+  show-ref) exit 1 ;;
+  switch) touch "${dir}/switched" ;;
+esac`);
+    script('gh', `case "$1" in
+  repo) printf '{"owner":{"login":"o"},"name":"r"}' ;;
+  api) printf '{"data":{"repository":{"issue":{"state":"OPEN","closedByPullRequestsReferences":{"nodes":[]}}}}}' ;;
+esac`);
+    const r = spawnSync(process.execPath, [CLI, '--issue', '421', '--slug', 'x', '--acknowledge', '26da0ba,deadbee'], { encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin` } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /--acknowledge 的 SHA 不是 origin\/main 上提到 #421 的 commit：deadbee/);
+    assert.ok(!existsSync(join(dir, 'switched')), '以 2 結束時不應該呼叫 git switch');
+    const ok = spawnSync(process.execPath, [CLI, '--issue', '421', '--slug', 'x', '--acknowledge', '26da0ba', '--dry-run'], { encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin` } });
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.match(ok.stdout, /已放行（--acknowledge）提到 #421 的 commit：26da0ba 修正 #420/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

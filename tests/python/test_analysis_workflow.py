@@ -674,6 +674,12 @@ class WorkflowRunTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out = Path(self.tmp.name) / "out"
+        # 正式模式拒絕代理與 CA 變數（check_policy）：開發者本機設了代理也要能跑。
+        transport = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "GRPC_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                     "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"}
+        env = mock.patch.dict(os.environ, {k: v for k, v in os.environ.items() if k.upper() not in transport}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
