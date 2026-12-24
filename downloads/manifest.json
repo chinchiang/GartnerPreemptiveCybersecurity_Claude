@@ -1,10 +1,10 @@
 {
-  "version": "b23670bb4d82002f9e2bcca15e3e47e83ade5a3cbcdd488cfe419c97f69a72d5",
+  "version": "0e586d4ef08b8a8e4774d01df000bfb6c7b61c57fc225a698088d74edebf1151",
   "packages": [
     {
       "name": "skills-chatgpt.zip",
       "bytes": 534154,
-      "sha256": "87b3c69719f4a48a3e2531cb07d78df84a850d1ebb3d00008a797e4386db1875"
+      "sha256": "ad3eb0e9801235bcc7c72e169d868b4ce137abffb74651dd243329e0fa9ec9e3"
     },
     {
       "name": "skills-claude.zip",
@@ -14,22 +14,22 @@
     {
       "name": "skills-deepseek.zip",
       "bytes": 523536,
-      "sha256": "a87628bfb7e17a317df0dc7dcb857750963a9c28f0ab7150bb6a698fa9324e4b"
+      "sha256": "e71d7fb4caf2031db46fa31eb6478add5f0867c7fa7ddab50088b55a91f1a163"
     },
     {
       "name": "skills-gemini.zip",
       "bytes": 818953,
-      "sha256": "a6b420db3a12edc36ad8d7d9000a8dfc4d778bfe60be30e2532321e8696353e0"
+      "sha256": "4a5d92e7ff9b27056ab9a6c4b04af8666683620c73c69949227f22242337e3e2"
     },
     {
       "name": "skills-glm.zip",
       "bytes": 529099,
-      "sha256": "b09373c0ccee26a20cf840b858ba35eea40baa9a513e0813e18b8902c830205a"
+      "sha256": "6bb7f49a4cf1235a8667e25f0408575b7ad3ba18c6f283ac5dca45322e25b17d"
     },
     {
       "name": "skills-grok.zip",
       "bytes": 524674,
-      "sha256": "f6041a898026f0ef70aea1a682bdc579aa5fa95f50aae7a395d0100c2a87fc40"
+      "sha256": "042b8ceaceefc9ee9f72dd4d79e0ddb9e62d4f34e91ccfda9e0ea2035c92df4a"
     },
     {
       "name": "skills-shared.zip",
@@ -39,7 +39,7 @@
     {
       "name": "skills-all-platforms.zip",
       "bytes": 1812225,
-      "sha256": "fba36ac06033d42beeaeb491514eada967f92cc13c1a47c7c61d23422ce6902f"
+      "sha256": "66d460a431bb9d7f8ef3a57a894870d2d2a5da6796858704c3eb10e2cbbf2e6f"
     },
     {
       "name": "synthetic-example-data.zip",
