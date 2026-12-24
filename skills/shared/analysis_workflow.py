@@ -786,10 +786,11 @@ def build_json_prompt(output_schema_text: str, generated_by: str, *, local_repor
 # tests/fixtures/incomplete-cases.json 守住；改這兩種介面時共用案例要一起改（#276）。
 OUTPUT_LIMIT = "output_limit"              # 因為輸出上限被截斷
 MAYBE_OUTPUT_LIMIT = "maybe_output_limit"  # 介面沒有原因欄位，可能是輸出上限
-OTHER = "other"                            # 其他原因的不完整（內容過濾、上下文上限、時間上限等）
+OTHER = "other"                            # 其他原因的不完整（內容過濾、上下文上限、時間上限、輸出不符 schema 等）
 INCOMPLETE = {
     "chat_completions": {"length": OUTPUT_LIMIT, "content_filter": OTHER},
-    "anthropic": {"max_tokens": OUTPUT_LIMIT, "model_context_window_exceeded": OTHER, "refusal": OTHER},
+    "anthropic": {"max_tokens": OUTPUT_LIMIT, "model_context_window_exceeded": OTHER, "refusal": OTHER,
+                  "schema_enforcement_failed": OTHER},
     # Responses 的結束原因由 adapter 取：status 是 incomplete 時取 incomplete_details.reason（沒有原因就是 incomplete），否則取 status
     "responses": {"max_output_tokens": OUTPUT_LIMIT, "content_filter": OTHER, "max_messages": OTHER, "steered": OTHER,
                   "incomplete": OTHER, "failed": OTHER, "cancelled": OTHER},
