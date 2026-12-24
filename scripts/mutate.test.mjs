@@ -501,8 +501,10 @@ test('expectProblems：每一筆都要有 expect，值只能是 caught 或 survi
   ]);
 });
 
+// asExpected、exitCode 用的一筆結果：只帶判定會看的欄位
+const r = (expect, caught, timedOut = false) => ({ expect, caught, timedOut });
+
 test('asExpected：抓到與存活各自對照預測；逾時不管預測是什麼都算不符', () => {
-  const r = (expect, caught, timedOut = false) => ({ expect, caught, timedOut });
   assert.equal(asExpected(r('caught', true)), true);
   assert.equal(asExpected(r('survives', false)), true);
   assert.equal(asExpected(r('caught', false)), false);
@@ -512,7 +514,6 @@ test('asExpected：抓到與存活各自對照預測；逾時不管預測是什�
 });
 
 test('exitCode：每一筆都符合預測才是 0（預測存活而存活也算），有一筆不符或逾時就是 1', () => {
-  const r = (expect, caught, timedOut = false) => ({ expect, caught, timedOut });
   assert.equal(exitCode([r('caught', true), r('survives', false)]), 0);
   assert.equal(exitCode([]), 0);
   assert.equal(exitCode([r('caught', true), r('caught', false)]), 1);
