@@ -24,7 +24,12 @@ data/skills.js
 data/sources.js
 docs/evidence/ai-platform-skills-evidence.md
 docs/evidence/gartner-preemptive-cybersecurity-evidence.md
+docs/evidence/model-acceptance-chatgpt-2026-12-21.md
+docs/evidence/model-acceptance-claude-2026-12-21.md
+docs/evidence/model-acceptance-deepseek-2026-12-21.md
 docs/evidence/model-acceptance-gemini-2026-11-06.md
+docs/evidence/model-acceptance-gemini-2026-12-21.md
+docs/evidence/model-acceptance-glm-2026-12-21.md
 docs/evidence/model-acceptance-template.md
 docs/evidence/openai-gpt-6-models-evidence.md
 docs/guides/chatgpt.md
