@@ -1,6 +1,6 @@
 // 由 scripts/build-data.mjs 自動產生，請勿手動編輯。
 window.BUILD_MANIFEST = {
- "contentHash": "302c8fba650b",
+ "contentHash": "c6365aa65b21",
  "research": [
   {
    "id": "00-method",
@@ -468,7 +468,7 @@ window.BUILD_MANIFEST = {
   "downloads/skills-all-platforms.zip",
   "downloads/synthetic-example-data.zip"
  ],
- "version": "9aac7d8585aee4d8771c5e097d7534e94b3e58e2e7ec8d9155f5486042caaaf9",
+ "version": "b23670bb4d82002f9e2bcca15e3e47e83ade5a3cbcdd488cfe419c97f69a72d5",
  "packages": [
   {
    "name": "skills-chatgpt.zip",
@@ -488,7 +488,7 @@ window.BUILD_MANIFEST = {
   {
    "name": "skills-gemini.zip",
    "bytes": 818953,
-   "sha256": "5dccb6998a5f08c79bcca29772054b634991a2a4f5bcd23991db4e23b09b7ea3"
+   "sha256": "a6b420db3a12edc36ad8d7d9000a8dfc4d778bfe60be30e2532321e8696353e0"
   },
   {
    "name": "skills-glm.zip",
@@ -508,7 +508,7 @@ window.BUILD_MANIFEST = {
   {
    "name": "skills-all-platforms.zip",
    "bytes": 1812225,
-   "sha256": "c1bb526774052f432601639e9589fa157afba61e6c572bd31e313f8e4c7ef104"
+   "sha256": "fba36ac06033d42beeaeb491514eada967f92cc13c1a47c7c61d23422ce6902f"
   },
   {
    "name": "synthetic-example-data.zip",
