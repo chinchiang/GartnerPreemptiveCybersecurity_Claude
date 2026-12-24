@@ -1,8 +1,8 @@
 # 驗證報告
 
-執行時間：2026-12-23T22:04:27.793Z
+執行時間：2026-12-24T03:41:55.767Z
 模式：full
-結果：151/151 通過
+結果：154/154 通過
 
 | 檢查 | 結果 | 說明 |
 |---|---|---|
@@ -136,7 +136,6 @@
 | 語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc. | ✅ | en｜Home |
 | 語言切換：路由與捲動位置不變，<title> 改成英文 | ✅ | #/process｜400→400｜Executable process · Preemptive Cybersecurity Playbook |
 | 語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言 | ✅ | 切換介面語言（目前：中文，按下切換為 English）｜Switch interface language (current: English; switch to Chinese) |
-| 語言切換：英文模式下還沒翻譯的頁面（#/case）照舊中文，整個 main 標 lang="zh-Hant" | ✅ | zh-Hant｜案例互動展示：Northwind Pre |
 | 語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文 | ✅ |  |
 | 語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"） | ✅ |  |
 | 語言切換：英文模式下 #/process 的標題與內容標記是英文，沒有未標示的中文 | ✅ | Executable process Project inference fra |
@@ -149,6 +148,10 @@
 | 語言切換：英文模式下 #/guides 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Setup guides｜標示 1 |
 | 語言切換：英文模式下 #/data-protection 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Data protection｜標示 1 |
 | 語言切換：英文模式下 #/deploy 的標題是英文、有「僅中文」標示，沒有未標示的中文 | ✅ | Deployment｜標示 3 |
+| 語言切換：英文模式下 #/case 的標題、區段標題與按鈕是英文，報告有「僅中文」標示，沒有未標示的中文 | ✅ | Interactive case: Northwind Pr｜1. Input data (toggle to see t｜Download full JSON (output-sch｜標示 1 |
+| 語言切換：英文模式下調整權重滑桿後，案例報告照樣重算 | ✅ |  |
+| 語言切換：英文模式下改善試算與決策依據沒有未標示的中文 | ✅ |  |
+| 語言切換：英文模式下載的完整 JSON 與中文模式檔名相同、逐位元組相同 | ✅ | preemptive-analysis-output.json｜96252 / 96252 位元組 |
 | 語言切換：英文模式下找不到頁面是英文 | ✅ |  |
 | 語言切換：英文模式下中文內容照樣可以用中文搜到，種類標籤是英文，中文的標題與片段標 lang="zh-Hant" | ✅ | Source、Research、Research |
 | 語言切換：英文模式下沒有結果時顯示英文 | ✅ |  |

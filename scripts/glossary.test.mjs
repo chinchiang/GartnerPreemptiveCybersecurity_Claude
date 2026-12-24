@@ -48,6 +48,7 @@ const ALLOWED = [
   { term: '主檔', phrase: '建議主檔', reason: 'agentskills 規格的用語，指 SKILL.md 主檔，不是指母本' },
   { term: 'demo engine', phrase: 'demo engine checks', reason: 'CI 步驟名稱慣例用英文' },
   { term: 'demo engine', phrase: 'deterministic demo engine verification', reason: '待驗證清單的英文版（data/sources.js 的 i18n.en）：英文句子裡就是詞彙表的英文名稱 Demo engine，不是中文行文夾英文' },
+  { term: 'demo engine', phrase: 'by the demo engine', reason: '案例頁報告區的英文標示（assets/i18n.js 的 case.reportNote）：英文句子裡就是詞彙表的英文名稱 Demo engine，不是中文行文夾英文' },
   { term: '範例資料', phrase: '用範例資料', reason: '引述使用者可能說的話，模型要能辨識；同一句要求輸出標明「合成資料」' },
   { term: '信心', phrase: '行為者信心', reason: '威脅情資裡行為者的 confidence，是情資來源的可信度，不是資料齊備程度' },
   { term: '信心', phrase: '未標信心', reason: '同上：行為者沒有標 confidence 時以 low 計' },
