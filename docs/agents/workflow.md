@@ -66,6 +66,19 @@ CI 的 browser 工作先以 `scripts/screenshot-diff.mjs --annotate` 保留與�
 
 更新基準前，先確認同一提交的推送及 PR 兩次 CI 工作註記中 screenshots 均一致，下載差異圖複核。若無法下載，須以相同本機環境比較前後版本畫面、核對遠端雜湊與尺寸，仍無法判斷的差異保留待查。記錄實際提交、兩次執行編號與逐圖雜湊，另行提交後重跑。不得自動採納新雜湊或關閉檢查。下列舊版雜訊紀錄供調查用，不直接放行。
 
+**改寫基準的步驟**（PR #429、#430 換 `deploy.png` 時都照這樣做）：看圖確認差異就是 PR 改的內容之後，在 `scratch/<n>/` 寫一支腳本改寫 `tests/fixtures/visual-reference.json`，不要手抄雜湊：
+
+1. 輸入是 PR head 那個 commit 的兩次執行（push 與 pull_request）下載下來的 `verify-screenshots/`。`screenshot-crosscheck.mjs` 下載的在 `scratch/screenshot-crosscheck/pr-<n>-<sha7>/<event>-<run id>-<第幾次執行>/`，直接沿用。
+2. 逐張算兩邊 PNG 的 SHA-256（不是 `noise.json` 用的 md5），每張都要 `assert`：
+   - 兩次執行相同。
+   - 這次沒換的截圖，跟舊基準記的兩個雜湊都相同。
+   - 檔名集合跟舊基準一樣，而且舊基準沒有 `pairedVariant`（有的話照上面的規則移除）。
+3. 整份改寫成 `{ "commit": "<兩次執行跑的完整 SHA>", "runs": ["<push run id>", "<PR run id>"], "files": { "<檔名>": ["<push 的雜湊>", "<PR 的雜湊>"] } }`，結尾留一個換行。要換的截圖從 artifact 複製到 `verify-screenshots/`，其餘的不動。
+4. 換掉的截圖如果在 `noise.json` 裡，把它的清單重設成只有新版本（見下面 `noise.json` 那段）。
+5. 另開一個 commit，內文寫 commit、兩次 run id、哪幾張換了，以及看圖確認的差異。push 後等 CI 跑完，再跑一次 `--pr <n>`，確認新的兩次執行都分到「不用動」。
+
+`assert` 一失敗就停下回報，不要放寬條件讓它通過。
+
 改了部署指南（`docs/guides/deployment.md`）時，先看改到的行在不在 `deploy.png` 的範圍內，再寫 PR 說明的 Merge Danger：截圖是 1280×900 視窗的 `#/deploy`，只拍到第 1 節的上半部。改到範圍內的行，兩次 `browser` 都會因正式基準不符而失敗，要照上一段更新基準（PR #429 改了第 1 節的檔案清單、PR #430 改了 ruleset 與 CODEOWNERS 兩行，都換了 `deploy.png`）；範圍外的行截圖不變（PR #431 改了第 1 節 `.github/dependabot.yml` 那一行，沒有換截圖）。看不出來時寫「預期不變，以 CI 的截圖交叉比對確認」。
 
 網站畫面有變時，用 PR 最後一個 commit 的兩次 CI 執行（push 與 pull_request）交叉比對，把雜訊排除掉，再決定要換哪些截圖（本機的截圖字型不同，照舊一律還原）。pull_request 那次跑的是 PR 跟 `main` 合併後的結果（`refs/pull/<n>/merge`），不是 commit 本身；比對之前，分支要先跟上 `main`（例如 `git merge main` 後再 push），否則兩次執行的差異可能是真的內容不同，不是雜訊：
@@ -115,6 +128,23 @@ md5sum "$D"/*/verify-screenshots/<截圖>.png verify-screenshots/<截圖>.png
 
 換了截圖之後（另一個 commit），等 CI 跑完再執行一次 `--pr <n>`，確認新的兩次執行都分到「不用動」。
 
+### 預設畫面應該不變：跟 `origin/main` 逐字比對
+
+介面改動照理不影響預設畫面時，截圖只拍得到每頁的第一個視窗，也看不到 `aria-label`、`placeholder`。例如加了英文模式，中文模式要跟原本一模一樣（#420–#423）。這時另外用 Playwright 開新舊兩版網站，逐字比對 DOM 的內容：
+
+1. 準備兩個根目錄：
+   - 舊版：`d=$(mktemp -d); git archive origin/main | tar -x -C "$d"`。`data/*.js` 等建置產物都已提交，不必重建。
+   - 新版：先 `node scripts/build-data.mjs`，再用上面「在 repo 外驗證目前的修改」的做法複製工作樹。
+2. 在 `scratch/<n>/` 寫一支 `.mjs`，接收兩個根目錄當參數。每個根目錄用 `createWebsiteServer(root)`（`scripts/website-server.mjs`）在 `127.0.0.1` 的隨機埠開伺服器，用 1280×900 的視窗走過要比的畫面。腳本放在 repo 裡的 `scratch/`，`import 'playwright'` 才找得到 repo 的 `node_modules/`。
+3. 要比什麼依改動決定：
+   - **整站外框與文字**：走過 `scripts/verify.mjs` 用到的每個路由，加一個不存在的路由（例如 `#/nope`）。每個路由取 `document.title`、`<html lang>`、外框各區塊（`.topbar`、`.sidebar`、`#mobile-dock`、`.site-footer`）與 `main` 的 `innerText`，以及所有 `aria-label`、`placeholder`、`title` 屬性。
+   - **互動頁**：比 `main.innerHTML`，抓得到結構與屬性的差異。在初始畫面與每個互動狀態都取一次，例如案例頁的調整權重、勾選改善項目並填入試算、展開決策依據。每一步都要等畫面算完（例如 `#case-output` 的 `aria-busy` 變成 `false`）再取。
+   - 刻意新增的元素（例如語言鈕 `#lang-btn`），取內容前先從 DOM 移除，並在腳本開頭的註解寫明排除了什麼。
+4. 每個狀態印出「相同」或差異：`innerHTML` 印出第一個不同字元前後的片段；`innerText` 照行拆開，印出只在舊版或只在新版的行。最後印總計。
+5. PR 說明的 Evidence 寫比對了哪些路由與狀態、排除了什麼，貼上輸出。有差異時，逐一說明是不是預期的改動。
+
+瀏覽器的環境照上面「完整的瀏覽器檢查」那張表。
+
 ## Windows 本機（Git Bash）
 
 直接在 Windows 那一側操作時（不經 WSL）：
@@ -145,6 +175,16 @@ node.exe scripts/mutate.mjs scratch/<清單>.json --test "pushd $(wslpath -w .) 
 ```
 
 檢查寫在測試裡時（例如測試自己比對資料檔跟已提交的檔案一致），突變只能改測試檔，改完測試照樣通過。把判定抽成實作的純函式，測試用手寫的資料呼叫它，讀工作樹的那個測試只斷言它回傳沒有問題；突變改的是那個純函式。#321 的 `noiseListProblems` 就是這樣做的。
+
+**Python 的突變要列出紅的測試**：`mutate.mjs` 加上 `--test "python3 -m unittest discover -s tests/python -p <檔案>"` 一樣能判斷抓到／存活、比對預測，但它只讀得懂 `node:test` 的輸出，「紅的測試」那欄會寫「（沒有 node:test 的名稱）」。要列出是哪些 unittest 轉紅（#417、#425），先用 `mutate.mjs` 跑完、確認結果符合預測，再在 `scratch/<n>/` 寫一支 Python 腳本，讀同一份清單裡的 `.py` 項目，逐筆處理：
+
+1. 先讀出每個檔案的原文，`assert` 每筆的 `from` 恰好出現一次。
+2. 套用這一筆，跑測試指令。要跑好幾個測試檔時，每個檔各跑一次，結果取聯集。`-k <名稱>` 可以縮小範圍。
+3. 用 `re.findall(r"^(?:FAIL|ERROR): (test_\w+)", stderr, re.M)` 取出測試名稱。unittest 把結果寫在 stderr，不在 stdout。
+4. 每筆跑完馬上還原那個檔案，整個迴圈包在 `try`／`finally` 裡，`finally` 再把所有檔案還原一次。
+5. 逐筆印出 `| <note> | <紅的測試，用頓號分隔，沒有就寫（無）> |`，跟 `mutate.mjs --markdown` 的表格一起貼進 PR 說明。
+
+跑完用 `git status` 確認被突變的檔案都還原了。
 
 ## 共用內容維護
 
