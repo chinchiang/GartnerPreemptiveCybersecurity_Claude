@@ -179,7 +179,7 @@ node.exe scripts/mutate.mjs scratch/<清單>.json --test "pushd $(wslpath -w .) 
   - checks 的摘要，以及每次 `browser` 的 run 與 runner image。
   - 截圖交叉比對的結果。
 
-  條件都滿足時才印出合併指令，以 0 結束；還不能合併時列出原因，以 3 結束。CI 還沒跑完時，用 `run_in_background` 跑 `--wait`：它會等到沒有 pending，而且 `browser` 出現 2 次，完成時會收到通知。`browser` 是 `needs: [unit, verify]`，會晚出現，`gh pr checks --watch` 可能在它出現前就結束，所以要靠 `--wait` 等。正式基準不符會讓 browser 失敗。工具另列的舊版像素差異依上面「截圖交叉比對」一節判斷。合併指令的格式（工具照這個組）：
+  條件都滿足時才印出合併指令，以 0 結束；還不能合併時列出原因，以 3 結束。CI 還沒跑完時，用 `run_in_background` 跑 `--wait`：它會等到沒有 pending，而且 `browser` 出現 2 次，完成時會收到通知。`--wait` 只等 CI，不等核准：核准還沒記上時，它會回報 `mergeStateStatus` 是 `BLOCKED`、以 3 結束（PR #452 就是在核准前跑完）。這時先用 `gh pr view <n> --json reviewDecision` 確認是 `APPROVED`，再不加 `--wait` 重跑一次 `pr-status.mjs`。`browser` 是 `needs: [unit, verify]`，會晚出現，`gh pr checks --watch` 可能在它出現前就結束，所以要靠 `--wait` 等。正式基準不符會讓 browser 失敗。工具另列的舊版像素差異依上面「截圖交叉比對」一節判斷。合併指令的格式（工具照這個組）：
   ```
   gh pr merge <n> --merge --subject "Merge pull request #<n>: <標題>" --body "<標題>" --match-head-commit <完整 40 碼 SHA>
   ```
