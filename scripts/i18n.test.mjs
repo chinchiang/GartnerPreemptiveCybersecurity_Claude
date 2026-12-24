@@ -40,6 +40,15 @@ test('t() 遇到不存在的 key 丟出錯誤，不回傳 key 本身', () => {
   assert.throws(() => I18N.t('no.such.key'), /no\.such\.key/);
 });
 
+test('t() 第三個參數指定語言：不管目前語言，取那個語言的字串；缺 key、不支援的語言照樣丟錯', () => {
+  const { I18N } = load({ saved: { lang: 'en' } });
+  assert.equal(I18N.t('nav.home', {}, 'zh'), '首頁');
+  assert.equal(I18N.t('toast.download', { name: 'skills.zip' }, 'zh'), '已開始下載 skills.zip');
+  assert.equal(I18N.t('nav.home'), 'Home');
+  assert.throws(() => I18N.t('no.such.key', {}, 'zh'), /no\.such\.key/);
+  assert.throws(() => I18N.t('nav.home', {}, 'fr'), /fr/);
+});
+
 test('預設是中文：沒存過、存的值不認得時都是 zh', () => {
   assert.equal(load().I18N.getLang(), 'zh');
   assert.equal(load({ saved: { lang: 'fr' } }).I18N.getLang(), 'zh');

@@ -542,7 +542,8 @@ const SCENARIOS = [
     // 在指定區塊裡找沒有標 lang="zh-Hant" 的中文字：文字節點，以及 placeholder、aria-label、title 屬性
     const leaks = (selectors) => page.evaluate(sels => {
       const CJK = window.I18N.CJK;   // 網站唯一的中文字元範圍（assets/i18n.js），跟 app.js 標 lang 用的是同一份
-      const zhOnly = (el) => el?.closest('[lang="zh-Hant"]');
+      // 看最近一層的 lang：標成 zh-Hant 的區塊裡，另外標 lang="en" 的元素（例如決策依據的 summary）裡的中文也算沒標示
+      const zhOnly = (el) => el?.closest('[lang]')?.getAttribute('lang') === 'zh-Hant';
       const out = [];
       for (const sel of sels) for (const root of document.querySelectorAll(sel)) {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -574,11 +575,6 @@ const SCENARIOS = [
     // aria-label 寫出目前語言與切換後的語言；英文模式下用英文寫「Chinese」，頁首才不留未標示的中文
     const enLabel = await page.$eval('#lang-btn', b => b.getAttribute('aria-label'));
     ok('語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言', /中文/.test(zhLabel) && /English/.test(zhLabel) && /English/.test(enLabel) && /Chinese/.test(enLabel), `${zhLabel}｜${enLabel}`);
-    // 還沒翻譯的頁面（案例頁，中英雙語的後續議題完成前）：內文照舊中文，整個 main 標 lang="zh-Hant"
-    await page.goto('#/case'); await page.waitForSelector('h1'); await page.waitForTimeout(100);
-    const untranslated = await page.evaluate(() => ({ lang: document.querySelector('main').getAttribute('lang'), text: document.querySelector('main h1')?.textContent || '' }));
-    ok('語言切換：英文模式下還沒翻譯的頁面（#/case）照舊中文，整個 main 標 lang="zh-Hant"',
-      untranslated.lang === 'zh-Hant' && HAN.test(untranslated.text), `${untranslated.lang}｜${untranslated.text.slice(0, 20)}`);
     const shell = await leaks(SHELL);
     ok('語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文', !shell.length, shell.slice(0, 3).join('；'));
     await page.goto('#/'); await page.waitForSelector('h1');
@@ -613,6 +609,39 @@ const SCENARIOS = [
         view.h1.includes(title) && view.notice > 0 && view.lang === null && !pageLeaks.length,
         `${view.h1.slice(0, 40)}｜標示 ${view.notice}${view.lang ? `｜lang=${view.lang}` : ''}${pageLeaks.length ? `｜${pageLeaks.length} 處：${pageLeaks.slice(0, 2).join('；')}` : ''}`);
     }
+    // 案例頁（#423）：介面是英文；示範引擎產生的報告維持中文，標 lang="zh-Hant"，上方有「僅中文」標示
+    const caseReady = (pg) => pg.waitForFunction(() => { const o = document.querySelector('#case-output'); return o?.getAttribute('aria-busy') === 'false' && o.children.length > 0; });
+    await page.goto('#/case'); await page.waitForSelector('h1'); await caseReady(page);
+    const caseView = await page.evaluate(() => ({ h1: document.querySelector('main h1')?.textContent || '', lang: document.querySelector('main').getAttribute('lang'),
+      section: document.querySelector('main .case-title')?.textContent || '', button: document.querySelector('#dl-json')?.textContent || '',
+      notice: document.querySelectorAll('#case-output > .lang-note').length }));
+    const caseLeaks = await leaks(['main']);
+    ok('語言切換：英文模式下 #/case 的標題、區段標題與按鈕是英文，報告有「僅中文」標示，沒有未標示的中文',
+      caseView.h1.includes('Interactive case') && caseView.section.startsWith('1. Input data') && caseView.button.startsWith('Download full JSON')
+        && caseView.notice > 0 && caseView.lang === null && !caseLeaks.length,
+      `${caseView.h1.slice(0, 30)}｜${caseView.section.slice(0, 30)}｜${caseView.button.slice(0, 30)}｜標示 ${caseView.notice}${caseView.lang ? `｜lang=${caseView.lang}` : ''}${caseLeaks.length ? `｜${caseLeaks.length} 處：${caseLeaks.slice(0, 2).join('；')}` : ''}`);
+    // 調整權重滑桿後照樣重算（報告內容改變）
+    const reportBefore = await page.textContent('#case-output');
+    await page.click('#weights > summary');
+    await page.fill('#w-exposure', '0'); await page.dispatchEvent('#w-exposure', 'input'); await caseReady(page); await page.waitForTimeout(150);
+    ok('語言切換：英文模式下調整權重滑桿後，案例報告照樣重算', (await page.textContent('#case-output')) !== reportBefore);
+    // 改善試算與決策依據（選了改善項目才出現）：介面是英文，試算結果整段標 zh-Hant
+    await page.check('[data-remedy][value="F001"]'); await page.fill('[data-id="F001"] [data-hours]', '4'); await page.fill('#plan-rate', '800');
+    await page.waitForSelector('#comparison-result .callout'); await page.click('#decision-toggle');
+    const planLeaks = await leaks(['main']);
+    ok('語言切換：英文模式下改善試算與決策依據沒有未標示的中文', !planLeaks.length, planLeaks.length ? `${planLeaks.length} 處：${planLeaks.slice(0, 2).join('；')}` : '');
+    // 下載的完整 JSON 跟中文模式逐位元組相同（匯出內容不因語言改變）
+    const downloadJson = async (lang) => {
+      const pg = await open('#/case', { ...DESK, downloads: true });
+      pg.on('dialog', dialog => dialog.accept());   // 下載前的確認對話框
+      if (lang === 'en') { await pg.click('#lang-btn'); await pg.waitForTimeout(150); }
+      await caseReady(pg);
+      const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#dl-json')]);
+      return { name: dl.suggestedFilename(), body: readFileSync(await dl.path()) };
+    };
+    const [zhJson, enJson] = [await downloadJson('zh'), await downloadJson('en')];
+    ok('語言切換：英文模式下載的完整 JSON 與中文模式檔名相同、逐位元組相同', zhJson.name === enJson.name && zhJson.body.equals(enJson.body),
+      `${enJson.name}｜${zhJson.body.length} / ${enJson.body.length} 位元組`);
     await page.goto('#/no-such-page'); await page.waitForSelector('h1');
     ok('語言切換：英文模式下找不到頁面是英文', !(await leaks(['main'])).length && (await page.textContent('h1')).includes('not found'));
     await page.fill('#search', '先制'); await page.waitForTimeout(150);
