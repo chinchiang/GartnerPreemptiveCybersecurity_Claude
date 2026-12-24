@@ -17,7 +17,7 @@
 
 ## P5-03、P5-04 弱點管理
 
-本次查核時 GitHub 明確回報弱點警示關閉。整合帳號對警示及安全更新的寫入均收到 HTTP 403，安全更新狀態無法讀取。待管理員依[部署指南](../docs/guides/deployment.md)啟用並回讀。既有每月版本更新無法作為兩項功能已啟用的證據。
+本次查核時 GitHub 明確回報弱點警示關閉。整合帳號對警示及安全更新的寫入均收到 HTTP 403，安全更新狀態無法讀取。既有每月版本更新無法作為兩項功能已啟用的證據。2026-12-24 管理員依[部署指南](../docs/guides/deployment.md)啟用兩項功能（#415）。回讀 `vulnerability-alerts` 為 HTTP 204，`automated-security-fixes` 為 `{"enabled":true,"paused":false}`。
 
 本機 npm 稽核涵蓋開發套件，查無已知弱點。PyPI 查核涵蓋六份鎖定檔，去重後共 50 個套件版本、1,697 筆 SHA-256，未發現有效通報或不符項目。網路查核只使用套件資訊，離線單元測試另以合成回應驗證失敗條件。
 
@@ -44,10 +44,10 @@
 
 | 項目 | 本機複查與驗收 | 待確認事項 |
 |---|---|---|
-| P5-10 | 有效規則要求 10 項。browser 先核對五組工作結果。實際執行工作流程中的 jq 判斷，五組各測成功、失敗、取消、略過與結果缺漏，25 組符合預期。 | GitHub 拒絕寫入規則。待管理員確認六平臺、兩個相容性工作及可重用工作流程實際名稱，補齊 Claude、Firefox、WebKit 與稽核。 |
+| P5-10 | 有效規則要求 10 項。browser 先核對五組工作結果。實際執行工作流程中的 jq 判斷，五組各測成功、失敗、取消、略過與結果缺漏，25 組符合預期。 | 已補齊。2026-12-24 回讀正式 ruleset，14 個必要檢查都綁定 GitHub Actions（`integration_id` 15368），包含 Claude、Firefox、WebKit 與稽核。同日管理員套用核准設定（#415），`check-policy.mjs` 回讀 `{"expected":14,"missing":[]}`。 |
 | P5-11 | 六平臺需求與鎖定版本通過。要求 openai>=999.0、衝突範圍、排除現有版本、缺少額外功能及重複需求均會被拒絕。 | 升級套件或切換 Python 版本時重跑。 |
 | P5-12 | 暫存儲存庫重建差異測試涵蓋未追蹤 ZIP、刪除、修改及重新命名，原始索引不變。 | 有差異的 PR 須確認可下載差異檔。 |
-| P5-13 | [手動稽核](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50257067452) 使用當時 main 版本並通過。新版在本機核對 npm、50 個 Python 套件版本及 1,697 筆相異雜湊。 | 警示仍關閉，安全更新狀態無法讀取。兩項設定寫入均遭拒。新版手動與排程工作會另查分支規則，補齊前預期回報失敗。排程實跑及通知送達待查。 |
+| P5-13 | [手動稽核](https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/actions/runs/50257067452) 使用當時 main 版本並通過。新版在本機核對 npm、50 個 Python 套件版本及 1,697 筆相異雜湊。 | 警示與安全更新已於 2026-12-24 啟用，分支規則已補齊（見 P5-03、P5-04 與 P5-10，#415）。排程實跑及通知送達待查。 |
 | P5-14 | 139 個元件，包含六平臺、123 筆分平臺 Python 套件、2 個 npm 套件及 8 個外部動作。219 條相依關係。逐一比對 Python 版本與發行檔雜湊，通過 CycloneDX 1.6 驗證。 | 新版正式發布時再核對雙簽證及三份發布證據。 |
 
 **重現格式驗證**　使用隔離的驗收環境，需有 jsonschema 4.18 以上及 referencing。將 [官方 schema 目錄](https://github.com/CycloneDX/specification/tree/52dc6af1178c975df9b4e880ed34fee682daa7de/schema) 中的 bom-1.6.schema.json、jsf-0.82.schema.json、spdx.schema.json 放到 scratch/schema。驗證器會先確認三份檔案的 SHA-256，不從網路解析參照。以下命令以目前提交碼標示本機測試產物，不會簽證或部署。

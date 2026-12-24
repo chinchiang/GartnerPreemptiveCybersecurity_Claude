@@ -79,13 +79,13 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory _site
 
 **已完成的一次性設定**（2026-09-13）：儲存庫 Settings → Pages → Build and deployment → Source 選 **GitHub Actions**；預設分支設為 `main`；`github-pages` 環境的部署分支規則允許 `main`。目前網址為 `https://chinchiang.github.io/GartnerPreemptiveCybersecurity_Claude/`，部署工作流程已成功執行並經人工確認。若新建 fork 或搬移儲存庫，需重做這三項設定。
 
-**`main` 分支保護（#166）**：`pages.yml` 推送到 `main` 就部署，先重新稽核相依套件，通過後才建置、驗證及簽證；單元測試（含 Windows）、真 SDK 冒煙測試與瀏覽器檢查在非 `main` 分支推送及 PR 上執行。所以 `main` 要以 ruleset 規定只能經 PR 合併、`ci.yml` 的 14 個必要檢查都通過、分支必須跟上 `main`，並禁止強制推送與刪除；沒有略過名單。設定檔另外要求核准（#414，尚待套用，見下方套用狀態）：PR 要有 1 個核准，最後一次 push 之後要由推送者以外的人核准，新的 push 會讓舊的核准失效。作者不能核准自己的 PR，所以擁有者的 PR 由另一位有寫入權的協作者核准。`.github/CODEOWNERS` 只列擁有者一人，因此不要求擁有者審查（`require_code_owner_review: false`）：作者又是唯一擁有者時，沒有人能滿足這個條件，擁有者的 PR 會無法合併。代價是「其他人的 PR 要擁有者核准」沒有被強制：任何有寫入權的協作者都能核准別人的 PR，CODEOWNERS 只會自動請擁有者審查。設定檔是 `.github/rulesets/main.json`，必要檢查綁定 GitHub Actions（`integration_id` 15368），別人無法用同名的 commit status 冒充。GitHub 不會自動讀這個檔案，要另外套用一次（Settings → Rules → Rulesets → New ruleset → Import a ruleset 選這個檔，或用有管理權限的 `gh`）：
+**`main` 分支保護（#166）**：`pages.yml` 推送到 `main` 就部署，先重新稽核相依套件，通過後才建置、驗證及簽證；單元測試（含 Windows）、真 SDK 冒煙測試與瀏覽器檢查在非 `main` 分支推送及 PR 上執行。所以 `main` 要以 ruleset 規定只能經 PR 合併、`ci.yml` 的 14 個必要檢查都通過、分支必須跟上 `main`，並禁止強制推送與刪除；沒有略過名單。設定檔另外要求核准（#414，2026-12-24 套用，見下方套用狀態）：PR 要有 1 個核准，最後一次 push 之後要由推送者以外的人核准，新的 push 會讓舊的核准失效。作者不能核准自己的 PR，所以擁有者的 PR 由另一位有寫入權的協作者核准。`.github/CODEOWNERS` 只列擁有者一人，因此不要求擁有者審查（`require_code_owner_review: false`）：作者又是唯一擁有者時，沒有人能滿足這個條件，擁有者的 PR 會無法合併。代價是「其他人的 PR 要擁有者核准」沒有被強制：任何有寫入權的協作者都能核准別人的 PR，CODEOWNERS 只會自動請擁有者審查。設定檔是 `.github/rulesets/main.json`，必要檢查綁定 GitHub Actions（`integration_id` 15368），別人無法用同名的 commit status 冒充。GitHub 不會自動讀這個檔案，要另外套用一次（Settings → Rules → Rulesets → New ruleset → Import a ruleset 選這個檔，或用有管理權限的 `gh`）：
 
 ```bash
 gh api -X POST repos/chinchiang/GartnerPreemptiveCybersecurity_Claude/rulesets --input .github/rulesets/main.json
 ```
 
-改了設定檔之後，用 `gh api repos/<owner>/<repo>/rulesets` 找到 ruleset 的 id，以 `gh api -X PUT repos/<owner>/<repo>/rulesets/<id> --input .github/rulesets/main.json` 更新。**套用狀態**：2026-11-04 以上面的 `gh api -X POST` 套用，ruleset id 是 `26537215`。repo 上另有一個手動建立的 ruleset `R1`（id `26534856`），只對 `main` 禁止刪除與強制推送，和這份重疊、不衝突；更新時要 PUT 的是 `26537215`，不是 `R1`。核准相關設定（#414）待管理員套用（#415）；套用前，`dependency-audit.yml` 的手動與排程稽核會因 `scripts/check-policy.mjs` 列出核准缺項而失敗。
+改了設定檔之後，用 `gh api repos/<owner>/<repo>/rulesets` 找到 ruleset 的 id，以 `gh api -X PUT repos/<owner>/<repo>/rulesets/<id> --input .github/rulesets/main.json` 更新。**套用狀態**：2026-11-04 以上面的 `gh api -X POST` 套用，ruleset id 是 `26537215`。repo 上另有一個手動建立的 ruleset `R1`（id `26534856`），只對 `main` 禁止刪除與強制推送，和這份重疊、不衝突；更新時要 PUT 的是 `26537215`，不是 `R1`。2026-12-24 管理員以 `gh api -X PUT` 套用核准相關設定（#414、#415），回讀 `gh api repos/<owner>/<repo>/rules/branches/main --paginate --slurp | node scripts/check-policy.mjs` 為 `{"expected":14,"missing":[]}`。測試 PR #451 沒有核准時是 `REVIEW_REQUIRED`、`BLOCKED`，另一位協作者核准後是 `APPROVED`、`CLEAN`；確認後關閉，沒有合併。
 
 若偏好「Deploy from a branch」，也可以直接選 `main` 分支根目錄（因為 `data/` 與 `downloads/` 已提交），但建議用 Actions 以確保建置一致。
 
