@@ -2,6 +2,8 @@
 title: 5. 可能的 Outputs
 order: 5
 summary: 逐項說明每個輸出的結構與範例、對應輸入與判斷依據、資料齊備程度與可信度考量、驗證方式與使用對象。
+title_en: 5. Possible outputs
+summary_en: For each output: structure and example, the inputs used and the basis, data completeness and confidence considerations, validation method and audience.
 ---
 
 > 本章為本專案推論。所有輸出遵守 `skills/shared/output-schema.json`：每個區塊帶 `confidence`、`basis`、`missing_inputs`、`requires_human`。範例皆取自合成資料 Northwind Precision。

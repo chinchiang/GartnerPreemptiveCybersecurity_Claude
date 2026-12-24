@@ -14,13 +14,40 @@
   // 若改回 private，把這裡改成 false 即會隱藏——Pages 站點是公開的，指向 private 儲存庫的
   // 連結對訪客一律是 404。預設值放在 HTML（可見），JS 只負責隱藏，這樣 JS 失效時連結仍在。
   const REPO_PUBLIC = true;
-  const PLATFORM_META = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok', glm: 'GLM', deepseek: 'DeepSeek', gemini: 'Gemini', shared: '共用規格' };
+  // 平臺名稱照舊；「共用規格」依語言（字串表的 skills.shared）
+  const PLATFORM_META = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok', glm: 'GLM', deepseek: 'DeepSeek', gemini: 'Gemini', get shared() { return tx('skills.shared'); } };
   const PLATFORM_ORDER = ['shared', 'chatgpt', 'claude', 'grok', 'glm', 'deepseek', 'gemini'];
+  // 介面字串一律從 assets/i18n.js 的字串表取（tx 回傳純文字，key 以 Html 結尾的除外）
+  const tx = (key, vars) => window.I18N.t(key, vars);
+  // 內容標記：頁面用 tags() 依目前語言產生；TAG 是中文原樣，只給方法論頁的英文對照說明用
   const TAG = { fact: '<span class="pill fact">Gartner 明確陳述</span>', third: '<span class="pill">其他來源</span>', infer: '<span class="pill infer">本專案推論</span>', rec: '<span class="pill rec">建議</span>', todo: '<span class="pill todo">待驗證</span>' };
-  const VERIFICATION = {
-    full: ['已讀全文', 'fact'], 'snippet-multi': ['多來源逐字摘錄', 'fact'], 'snippet-single': ['單一摘錄逐字', 'infer'], paraphrase: ['轉述', 'infer'],
-    github: ['官方 GitHub 全文', 'fact'], blocked: ['官方 URL 存在但無法開啟', 'todo'], summary: ['僅公開摘要', 'infer'], 'user-provided': ['使用者提供', 'todo']
-  };
+  const pill = (cls, key) => `<span class="pill${cls ? ` ${cls}` : ''}">${esc(tx(key))}</span>`;
+  const tags = () => ({ fact: pill('fact', 'tag.fact'), third: pill('', 'tag.third'), infer: pill('infer', 'tag.infer'), rec: pill('rec', 'tag.rec'), todo: pill('todo', 'tag.todo') });
+  // 查證等級 → pill 的 class；標籤在 assets/i18n.js 的 verification.<等級>（verLabelOf）
+  const VERIFICATION = { full: 'fact', 'snippet-multi': 'fact', 'snippet-single': 'infer', paraphrase: 'infer', github: 'fact', blocked: 'todo', summary: 'infer', 'user-provided': 'todo' };
+  const verLabelOf = (v) => tx(`verification.${v}`);
+  // 目前是不是英文介面：語言的判斷都用這一個
+  const isEn = () => window.I18N.getLang() === 'en';
+  // 資料項目依目前語言取欄位：英文模式疊上 i18n.en（四頁資料）；中文模式原樣
+  const localized = (item) => (item && isEn() && item.i18n?.en ? { ...item, ...item.i18n.en } : item);
+  // 英文模式下，混有中文段落的文件內文：把含中文的最內層區塊（段落、列表項、表格儲存格、標題、程式碼區塊）標 lang="zh-Hant"。
+  // 只看 .doc 裡的內文，不碰 summary：標題由 docDetails 處理，介面字串漏翻時語言切換情境才抓得到
+  const BLOCKS = 'p, li, td, th, dt, dd, h1, h2, h3, h4, h5, h6, pre, blockquote';
+  const markChinese = (root) => { for (const n of root.querySelectorAll(BLOCKS)) if (window.I18N.CJK.test(n.textContent) && !n.querySelector(BLOCKS)) n.setAttribute('lang', 'zh-Hant'); };
+  // 英文模式下只有中文的長篇內文：包一層 lang="zh-Hant"（中文模式原樣輸出，不多包）
+  const zhDoc = (html) => (isEn() ? `<div lang="zh-Hant">${html}</div>` : html);
+  // 英文模式下只有中文的元素（目錄連結的章節標題、技能包檔案）：加 lang="zh-Hant"；中文模式不加屬性
+  const zhAttr = () => (isEn() ? ' lang="zh-Hant"' : '');
+  // 英文模式下，報告（標 zh-Hant）裡的介面文字（例如 details 的摘要標籤）：加 lang="en"；中文模式不加屬性
+  const enAttr = () => (isEn() ? ' lang="en"' : '');
+  // 英文模式下才多包一層 <span lang>（中文模式原樣輸出，DOM 不變）：en 是報告裡的介面文字，zh 是介面裡的報告文字
+  const enSpan = (html) => (isEn() ? `<span lang="en">${html}</span>` : html);
+  const zhSpan = (html) => (isEn() ? `<span lang="zh-Hant">${html}</span>` : html);
+  // 整頁只有中文的長篇內文：英文模式下上方放「僅中文」標示、內文標 lang（中文模式原樣）
+  const zhOnlyDoc = (html) => window.I18N.chineseOnly() + zhDoc(html);
+  // 有英文版就用英文；英文模式下沒有英文版時退回中文並標 lang；中文模式用中文。回傳跳脫過的 HTML
+  const enOrZh = (zh, en) => (!isEn() ? esc(zh) : en ? esc(en) : `<span lang="zh-Hant">${esc(zh)}</span>`);
+  const localText = (name) => (isEn() && window[`${name}_I18N`]?.en) || window[name];
 
   // ---------- 工具 ----------
   function toast(msg) {
@@ -36,15 +63,15 @@
   }
   async function copyText(text) {
     const epoch = exportEpoch;
-    try { await navigator.clipboard.writeText(text); if (epoch === exportEpoch) toast('已複製到剪貼簿'); }
+    try { await navigator.clipboard.writeText(text); if (epoch === exportEpoch) toast(tx('toast.copied')); }
     catch {
       if (epoch !== exportEpoch) return;
       const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('aria-hidden', 'true');
       ta.className = 'copy-buffer';
       try {
         document.body.appendChild(ta); ta.select();
-        toast(document.execCommand('copy') ? '已複製到剪貼簿' : '複製失敗，請手動選取');
-      } catch { toast('複製失敗，請手動選取'); }
+        toast(tx(document.execCommand('copy') ? 'toast.copied' : 'toast.copyFailed'));
+      } catch { toast(tx('toast.copyFailed')); }
       finally { ta.value = ''; ta.remove(); }
     }
   }
@@ -58,11 +85,11 @@
       a.remove();
       setTimeout(() => { if (pendingUrls.delete(url)) URL.revokeObjectURL(url); }, 1000);
     }
-    toast(`已開始下載 ${name}`);
+    toast(tx('toast.download', { name }));
   }
   const srcLink = (id) => {
     const s = D.sources.find(x => x.id === id);
-    return s ? `<a href="#/sources?focus=${encodeURIComponent(id)}" title="${esc(s.title)}">[${esc(id)}]</a>` : `[${esc(id)}]`;
+    return s ? `<a href="#/sources?focus=${encodeURIComponent(id)}" title="${esc(localized(s).title)}">[${esc(id)}]</a>` : `[${esc(id)}]`;
   };
   const srcLinks = (ids = []) => ids.map(srcLink).join(' ');
   /** 解析 #/route?a=b#anchor 的查詢字串（先去掉段落錨點） */
@@ -88,22 +115,29 @@
   }
   const tabButton = (id, label, selected, dataKey, panelId) => `<button role="tab" id="tab-${esc(id)}" aria-selected="${selected}" aria-controls="${panelId}" data-${dataKey}="${esc(id)}">${label}</button>`;
   /** 可展開的文件區塊（附錄、證據檔等） */
-  const docDetails = (title, body, opts = {}) => `<details class="doc-details"><summary>${esc(title)}</summary><div class="doc">${md(body, { shift: opts.shift ?? 1 })}</div></details>`;
+  // opts.zhOnly：內容只有中文；英文模式下內文標 lang="zh-Hant" 並放「此區塊僅提供中文」標示。
+  // opts.titleFromFile：標題取自文件本身（例如證據檔的第一個標題）而不是字串表；英文模式下標題含中文時標 lang。中文模式輸出不變
+  const docDetails = (title, body, opts = {}) => {
+    const zhOnly = opts.zhOnly && isEn(), zhTitle = opts.titleFromFile && isEn() && window.I18N.CJK.test(title);
+    return `<details class="doc-details"><summary${zhTitle ? ' lang="zh-Hant"' : ''}>${esc(title)}</summary>${zhOnly ? window.I18N.chineseOnly('section') : ''}<div class="doc"${zhOnly ? ' lang="zh-Hant"' : ''}>${md(body, { shift: opts.shift ?? 1 })}</div></details>`;
+  };
 
   // ---------- 路由 ----------
   const routes = {
     '/': viewHome, '/methodology': viewMethodology, '/process': viewProcess, '/io': viewIO, '/platforms': viewPlatforms,
     '/skills': viewSkills, '/guides': viewGuides, '/case': viewCase, '/sources': viewSources, '/data-protection': viewProtection, '/deploy': viewDeploy
   };
-  // [路由, 名稱, 側欄圖示（幾何符號，不用 emoji 以維持字型一致）, 英文 eyebrow]
+  // [路由, 名稱的 key（字串表的 nav.<key>，dock 另用 dock.<key>）, 側欄圖示（幾何符號，不用 emoji 以維持字型一致）, 英文 eyebrow]
   const NAV = [
-    ['總覽', [['/', '首頁', '⌂', 'OVERVIEW'], ['/methodology', '方法論導覽', '◆', 'METHODOLOGY'], ['/process', '可執行流程', '⇄', 'EXECUTABLE PROCESS'], ['/io', 'Inputs／Outputs 對照', '▦', 'INPUTS & OUTPUTS']]],
-    ['實作', [['/platforms', '平臺比較', '⬡', 'PLATFORM MATRIX'], ['/skills', 'Skills 專區', '✎', 'SKILLS LIBRARY'], ['/guides', '安裝與使用教學', '▶', 'SETUP GUIDES'], ['/case', '案例互動展示', '◎', 'INTERACTIVE CASE']]],
-    ['證據', [['/data-protection', '資料保護與安全使用', '◇', 'DATA PROTECTION'], ['/sources', '證據與來源', '≡', 'EVIDENCE & SOURCES'], ['/deploy', '部署與維護', '⚙', 'DEPLOYMENT']]]
+    ['overview', [['/', 'home', '⌂', 'OVERVIEW'], ['/methodology', 'methodology', '◆', 'METHODOLOGY'], ['/process', 'process', '⇄', 'EXECUTABLE PROCESS'], ['/io', 'io', '▦', 'INPUTS & OUTPUTS']]],
+    ['build', [['/platforms', 'platforms', '⬡', 'PLATFORM MATRIX'], ['/skills', 'skills', '✎', 'SKILLS LIBRARY'], ['/guides', 'guides', '▶', 'SETUP GUIDES'], ['/case', 'case', '◎', 'INTERACTIVE CASE']]],
+    ['evidence', [['/data-protection', 'dataProtection', '◇', 'DATA PROTECTION'], ['/sources', 'sources', '≡', 'EVIDENCE & SOURCES'], ['/deploy', 'deploy', '⚙', 'DEPLOYMENT']]]
   ];
   // 行動版底部 dock 只放最常用的五個路由
   const DOCK = ['/', '/process', '/skills', '/case', '/sources'];
   const navItem = (path) => NAV.flatMap(g => g[1]).find(r => r[0] === path);
+  const navName = (key) => tx(`nav.${key}`);
+  const routeOf = (key) => NAV.flatMap(g => g[1]).find(r => r[1] === key)[0];
   /** 每頁標題上方的 eyebrow 小標（CRW 式區段標題） */
   // 頁面標題（h1）：eyebrow 取自導覽表；note 為右側說明（可省略）
   const heading = (path, h1, note) => `<div class="section-heading"><div><p class="eyebrow">${esc(navItem(path)?.[3] || '')}</p><h1>${h1}</h1></div>${note ? `<p class="section-note">${note}</p>` : ''}</div>`;
@@ -125,10 +159,11 @@
     const main = $('#main');
     main.innerHTML = '';
     lastPath = path;
-    document.title = `${(NAV.flatMap(g => g[1]).find(r => r[0] === path) || ['', 'Preemptive Cybersecurity'])[1]} · 先制型資安 Playbook`;
+    const item = navItem(path);
+    document.title = `${item ? navName(item[1]) : 'Preemptive Cybersecurity'} · ${tx('site.name')}`;
     $$('.sidebar nav a, .mobile-dock a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === `#${path}` ? 'page' : 'false'));
     $('.sidebar').classList.remove('open'); $('#menu-btn').setAttribute('aria-expanded', 'false');
-    try { view(main, parseQuery(hash)); } catch (e) { main.innerHTML = `<div class="callout danger"><strong>頁面渲染錯誤：</strong>${esc(e.message)}</div>`; console.error(e); }
+    try { view(main, parseQuery(hash)); } catch (e) { main.innerHTML = `<div class="callout danger"><strong>${esc(tx('shell.renderError'))}</strong>${esc(e.message)}</div>`; console.error(e); }
     $$('a[href*="data-protection.md"]', main).forEach(a => { if (/(^|\/)data-protection\.md$/.test(a.getAttribute('href'))) a.href = '#/data-protection'; });
     let anchor = hash.split('#')[2];
     if (anchor) { try { anchor = decodeURIComponent(anchor); } catch { } const el = document.getElementById(anchor); if (el) { el.scrollIntoView(); el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); return; } }
@@ -138,7 +173,7 @@
 
   // ---------- 首頁 ----------
   /** 主視覺：純 SVG 幾何圖（盾牌＋雷達環＋三節點攻擊路徑），顏色全部來自 token，淺／深色自動切換 */
-  const HERO_SVG = `<svg viewBox="0 0 320 320" role="img" aria-label="先制型資安示意：雷達掃描中的盾牌與被標記的攻擊路徑" xmlns="http://www.w3.org/2000/svg">
+  const heroSvg = () => `<svg viewBox="0 0 320 320" role="img" aria-label="${esc(tx('home.heroAlt'))}" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="hg-shield" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--violet)"/><stop offset=".55" stop-color="var(--pink)"/><stop offset="1" stop-color="var(--orange)"/></linearGradient>
       <linearGradient id="hg-path" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--cyan)"/><stop offset="1" stop-color="var(--blue)"/></linearGradient>
@@ -157,70 +192,71 @@
     const gartnerCount = D.sources.filter(s => s.type === 'gartner').length;
     const inputs = D.io.filter(i => i.kind === 'input').length, outputs = D.io.filter(i => i.kind === 'output').length;
     const dirs = PLATFORM_ORDER.filter(p => D.skills.some(s => s.platform === p)).length;
-    const TILES = [['#/methodology', '方法論導覽', '定義、目標、與傳統偵測回應的關係、與 CTEM／威脅情資／攻擊面管理等概念的關聯，每項標明來源或推論。'],
-      ['#/process', '可執行流程', '八個步驟：目的、輸入、處理、輸出、限制與人工決策點。可點選步驟查看對應的 inputs/outputs。'],
-      ['#/io', 'Inputs／Outputs 對照', '依流程階段、必要性、使用對象篩選；每項含來源、格式、頻率、品質、敏感度、範例與缺漏替代方案。'],
-      ['#/platforms', '平臺比較', '六個平臺的模型、承載應用、自訂機制、工具呼叫、檔案與限制，含查證狀態。'],
-      ['#/skills', 'Skills 專區', '共用任務規格 + 各平臺完整檔案，一鍵複製與下載（含 ZIP）。'],
-      ['#/guides', '安裝與使用教學', '切換平臺查看逐步設定、使用範例、驗收方式與常見問題。'],
-      ['#/case', '案例互動展示', '以合成資料示範輸入如何影響優先序、攻擊路徑假設與輸出；可切換輸入與權重。'],
-      ['#/data-protection', '資料保護與安全使用', '先確認哪些資料可外傳，了解本機預覽、核准流程、資料保存及清理方式。'],
-      ['#/sources', '證據與來源', '所有引用連結、發布日期、查閱日期、查證等級、付費牆狀態、原始證據檔與待驗證清單。']];
+    // 導覽表的 key → [連結, 名稱, 說明]：名稱沿用導覽（nav.<key>），說明是 home.tile.<key>
+    const TILES = ['methodology', 'process', 'io', 'platforms', 'skills', 'guides', 'case', 'dataProtection', 'sources']
+      .map(key => [`#${routeOf(key)}`, navName(key), tx(`home.tile.${key}`)]);
+    const tag = tags();
     el.innerHTML = `
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Gartner Preemptive Cybersecurity · Research &amp; Skills</p>
-          <h1><span>Gartner Preemptive Cybersecurity</span><span class="gradient-text">先制型資安 Playbook</span></h1>
-          <p class="hero-lede">從 Gartner 公開資料出發，拆解先制型資安的必要輸入、處理流程與可能輸出；再將可驗證的概念轉為可在 ChatGPT、Claude、Grok、GLM、DeepSeek、Gemini 上執行的 skills 或等效工作流程，並以合成資料示範。</p>
+          <h1><span>Gartner Preemptive Cybersecurity</span><span class="gradient-text">${esc(tx('home.heroTitle'))}</span></h1>
+          <p class="hero-lede">${esc(tx('home.lede'))}</p>
           <div class="btn-row hero-actions">
-            <a class="btn" href="#/methodology">閱讀方法論研究 <span aria-hidden="true">↘</span></a>
-            <a class="btn secondary" href="#/skills">取得六平臺 Skills</a>
-            <a class="btn secondary" href="#/case">互動案例</a>
+            <a class="btn" href="#/methodology">${esc(tx('home.ctaMethodology'))} <span aria-hidden="true">↘</span></a>
+            <a class="btn secondary" href="#/skills">${esc(tx('home.ctaSkills'))}</a>
+            <a class="btn secondary" href="#/case">${esc(tx('home.ctaCase'))}</a>
           </div>
         </div>
         <div class="hero-visual">
           <div class="orbit orbit-one" aria-hidden="true"></div>
           <div class="orbit orbit-two" aria-hidden="true"></div>
-          ${HERO_SVG}
+          ${heroSvg()}
           <div class="signal-card signal-top" aria-hidden="true"><span class="signal-dot"></span><span>GARTNER PUBLIC SOURCES</span></div>
           <div class="signal-card signal-bottom" aria-hidden="true"><span class="signal-dot verified"></span><span>SYNTHETIC DATA ONLY</span></div>
         </div>
       </section>
-      <section class="metrics" aria-label="站點概況">
-        <a class="metric-card accent-violet" href="#/methodology"><div class="metric-topline"><span>Research</span><span class="metric-icon" aria-hidden="true">◆</span></div><strong>${D.research.length} <em>章</em></strong><small>研究文件章節，全文呈現並標示來源或推論</small></a>
-        <a class="metric-card accent-orange" href="#/io"><div class="metric-topline"><span>Inputs / Outputs</span><span class="metric-icon" aria-hidden="true">▦</span></div><strong>${inputs} <em>IN</em> · ${outputs} <em>OUT</em></strong><small>可依流程階段、必要性與使用對象篩選</small></a>
-        <a class="metric-card accent-blue" href="#/skills"><div class="metric-topline"><span>Skills</span><span class="metric-icon" aria-hidden="true">✎</span></div><strong>${D.skills.length} <em>檔</em></strong><small>Skill 與等效檔案，分布於 ${dirs} 個目錄，可複製與下載</small></a>
-        <a class="metric-card accent-pink" href="#/sources"><div class="metric-topline"><span>Sources</span><span class="metric-icon" aria-hidden="true">≡</span></div><strong>${D.sources.length} <em>筆</em></strong><small>引用來源，其中 ${gartnerCount} 筆為 Gartner 官方公開資料</small></a>
+      <section class="metrics" aria-label="${esc(tx('home.metrics'))}">
+        <a class="metric-card accent-violet" href="#/methodology"><div class="metric-topline"><span>Research</span><span class="metric-icon" aria-hidden="true">◆</span></div><strong>${D.research.length} <em>${esc(tx('home.metric.research.unit'))}</em></strong><small>${esc(tx('home.metric.research.note'))}</small></a>
+        <a class="metric-card accent-orange" href="#/io"><div class="metric-topline"><span>Inputs / Outputs</span><span class="metric-icon" aria-hidden="true">▦</span></div><strong>${inputs} <em>IN</em> · ${outputs} <em>OUT</em></strong><small>${esc(tx('home.metric.io.note'))}</small></a>
+        <a class="metric-card accent-blue" href="#/skills"><div class="metric-topline"><span>Skills</span><span class="metric-icon" aria-hidden="true">✎</span></div><strong>${D.skills.length} <em>${esc(tx('home.metric.skills.unit'))}</em></strong><small>${esc(tx('home.metric.skills.note', { dirs }))}</small></a>
+        <a class="metric-card accent-pink" href="#/sources"><div class="metric-topline"><span>Sources</span><span class="metric-icon" aria-hidden="true">≡</span></div><strong>${D.sources.length} <em>${esc(tx('home.metric.sources.unit'))}</em></strong><small>${esc(tx('home.metric.sources.note', { gartner: gartnerCount }))}</small></a>
       </section>
-      <div class="callout warn"><strong>誠實聲明：</strong>本站區分四種內容標記：${TAG.fact}${TAG.third}${TAG.infer}${TAG.todo}。凡標示「本專案推論」的流程、分類與評分規則，均為本專案依證據整理的實作框架，<strong>不是 Gartner 官方方法論</strong>。付費牆內的 Gartner 研究僅引用公開摘要，未宣稱讀過全文；唯一讀過全文的 Gartner 文件是使用者提供的授權轉載版《Emerging Tech Impact Radar: Preemptive Cybersecurity》。</div>
-      <div class="section-heading"><div><p class="eyebrow">Site Map</p><h2 class="flush">本站導覽</h2></div><span class="panel-note">九個區域，點選即前往</span></div>
+      <div class="callout warn">${tx('home.disclaimerHtml', { fact: tag.fact, third: tag.third, infer: tag.infer, todo: tag.todo })}</div>
+      <div class="section-heading"><div><p class="eyebrow">Site Map</p><h2 class="flush">${esc(tx('home.siteMap'))}</h2></div><span class="panel-note">${esc(tx('home.siteMapNote'))}</span></div>
       <div class="zone-tiles">
-        ${TILES.map(([h, t, d], i) => `<a class="zone-tile c${i + 1}" href="${h}"><span class="scope-number">0${i + 1}</span><span class="zt-label">${t}</span><p class="zt-desc">${d}</p><span class="zt-arrow" aria-hidden="true">→</span></a>`).join('')}
+        ${TILES.map(([h, t, d], i) => `<a class="zone-tile c${i + 1}" href="${h}"><span class="scope-number">0${i + 1}</span><span class="zt-label">${esc(t)}</span><p class="zt-desc">${esc(d)}</p><span class="zt-arrow" aria-hidden="true">→</span></a>`).join('')}
       </div>
-      <div class="section-heading"><div><p class="eyebrow">Summary</p><h2 class="flush">三句話總結</h2></div></div>
+      <div class="section-heading"><div><p class="eyebrow">Summary</p><h2 class="flush">${esc(tx('home.summary'))}</h2></div></div>
       <div class="card"><ol>
-        <li>${TAG.fact} Gartner 將 preemptive cybersecurity 描述為在攻擊發生<strong>之前</strong>就預測、阻斷或轉移攻擊者的能力組合，並以 2030 年的市場預測凸顯其重要性。細節與原文引用見 <a href="#/methodology">方法論導覽</a>。</li>
-        <li>${TAG.infer} 本專案將其轉化為「授權範圍 → 資料匯集 → 曝險優先序 → 攻擊路徑假設 → 改善與驗證計畫 → 人工審查 → 追蹤」的可執行流程，並明確標示語言模型的能力邊界。</li>
-        <li>${TAG.rec} 六個平臺各有不同的自訂機制：Claude 有原生 Agent Skills（SKILL.md），Gemini 在 Antigravity 與 Gemini CLI 也支援；ChatGPT 以 Projects／Codex skills 承載（Custom GPT 僅供延期工作區）；Grok、GLM、DeepSeek 主要以系統提示詞與 API 工作流程實作。細節見 <a href="#/platforms">平臺比較</a>。</li>
+        <li>${tx('home.summary1Html', { fact: tag.fact })}</li>
+        <li>${tx('home.summary2Html', { infer: tag.infer })}</li>
+        <li>${tx('home.summary3Html', { rec: tag.rec })}</li>
       </ol></div>
-      <p class="small">內容指紋：<code>${esc(D.manifest.contentHash || '未知')}</code>（由 <code>scripts/build-data.mjs</code> 依 <code>docs/</code>、<code>skills/</code>、<code>examples/</code> 的內容計算，同一份來源永遠得到同一個值；最後更新時間是內容最後一次合併進 <code>main</code> 的時間，部署時寫入，顯示在右上角（窄螢幕在頁尾））。所有內容以儲存庫為單一來源。</p>`;
+      <p class="small">${tx('home.fingerprintHtml', { hash: esc(D.manifest.contentHash || tx('home.unknownHash')) })}</p>`;
   }
 
   // ---------- 方法論（研究文件） ----------
   function viewMethodology(el, q) {
+    // 英文模式的章節名稱與摘要取 frontmatter 的 title_en、summary_en（建置帶進 data/research.js）；沒寫時退回中文並標 lang
+    const title = (d) => enOrZh(d.title, d.title_en);
+    const summary = (d) => enOrZh(d.summary, d.summary_en);
     const docs = D.research;
     const cur = docs.find(d => d.id === q.doc) || docs[0];
-    if (!cur) { el.innerHTML = '<p>尚無研究文件。</p>'; return; }
+    if (!cur) { el.innerHTML = `<p>${esc(tx('methodology.empty'))}</p>`; return; }
     const r = window.MD.render(cur.body, { shift: 1 });
+    const tag = tags();
+    // 英文模式的「僅中文」標示：內文是正體中文，並列出內容標記的中英對照，連到證據與來源頁
+    const notice = isEn() ? window.I18N.notice(tx('methodology.noticeHtml', { pairs: Object.keys(TAG).map(k => `<span lang="zh-Hant">${TAG[k]}</span> = ${tag[k]}`).join(', ') })) : '';
     el.innerHTML = `
-      ${heading('/methodology', '方法論導覽')}
-      <p class="lead">研究文件完整呈現於本站。內容標記：${TAG.fact}${TAG.third}${TAG.infer}${TAG.rec}${TAG.todo}</p>
-      <div class="tabs" role="tablist" aria-label="研究章節">${docs.map(d => tabButton(d.id, esc(d.title), d.id === cur.id, 'doc', 'doc-panel')).join('')}</div>
+      ${heading('/methodology', esc(navName('methodology')))}
+      <p class="lead">${tx('methodology.leadHtml', { tags: Object.keys(TAG).map(k => tag[k]).join('') })}</p>
+      <div class="tabs" role="tablist" aria-label="${esc(tx('methodology.tabs'))}">${docs.map(d => tabButton(d.id, title(d), d.id === cur.id, 'doc', 'doc-panel')).join('')}</div>
       <div class="two-col">
-        <article class="doc card" id="doc-panel" role="tabpanel" aria-labelledby="tab-${esc(cur.id)}"><h2 class="flush plain-title">${esc(cur.title)}</h2>${cur.summary ? `<p class="lead">${esc(cur.summary)}</p>` : ''}${r.html}
-          <div class="btn-row"><button class="btn small secondary" id="copy-doc">複製本章 Markdown</button><button class="btn small secondary" id="dl-doc">下載 ${esc(cur.id)}.md</button></div>
+        <article class="doc card" id="doc-panel" role="tabpanel" aria-labelledby="tab-${esc(cur.id)}"><h2 class="flush plain-title">${title(cur)}</h2>${cur.summary ? `<p class="lead">${summary(cur)}</p>` : ''}${notice}${zhDoc(r.html)}
+          <div class="btn-row"><button class="btn small secondary" id="copy-doc">${esc(tx('methodology.copy'))}</button><button class="btn small secondary" id="dl-doc">${esc(tx('methodology.download', { name: `${cur.id}.md` }))}</button></div>
         </article>
-        <aside><nav class="card doc-toc" aria-label="本章目錄"><strong>本章目錄</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/methodology?doc=${cur.id}#${encodeURIComponent(t.id)}">${esc(t.text)}</a>`).join('')}</nav></aside>
+        <aside><nav class="card doc-toc" aria-label="${esc(tx('methodology.toc'))}"><strong>${esc(tx('methodology.toc'))}</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/methodology?doc=${cur.id}#${encodeURIComponent(t.id)}"${zhAttr()}>${esc(t.text)}</a>`).join('')}</nav></aside>
       </div>`;
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/methodology?doc=${t.dataset.doc}`; });
     $('#copy-doc', el).addEventListener('click', () => copyText(cur.body));
@@ -229,79 +265,81 @@
 
   // ---------- 可執行流程 ----------
   function viewProcess(el, q) {
-    const stages = D.stages;
+    const zh = !isEn(), tag = tags();
+    const stages = D.stages.map(localized);
     const cur = stages.find(s => s.id === q.stage) || stages[0];
-    const ioById = (id) => D.io.find(i => i.id === id);
+    const ioById = (id) => localized(D.io.find(i => i.id === id));
     const stagePill = (id) => { const s = stages.find(x => x.id === id); return s ? `<a href="#/process?stage=${id}" class="pill">S${s.n} ${esc(s.name)}</a>` : esc(id); };
     el.innerHTML = `
-      ${heading('/process', '可執行流程 <span class="small">本專案推論框架</span>')}
-      <p class="lead">${TAG.infer} 以下八個步驟是本專案依 Gartner 公開描述與 CTEM 五階段整理出的實作框架，並非 Gartner 官方流程。每步標示目的、輸入、處理、輸出、限制與人工決策點。</p>
-      <div class="flow" role="group" aria-label="流程步驟">${stages.map(s => `<button class="stage" aria-pressed="${s.id === cur.id}" data-stage="${s.id}"><div class="n">步驟 ${s.n}</div><div class="t">${esc(s.name)}</div><div class="small">${esc(s.en)}</div></button>`).join('')}</div>
+      ${heading('/process', `${esc(navName('process'))} <span class="small">${esc(tx('process.titleNote'))}</span>`)}
+      <p class="lead">${tx('process.leadHtml', { infer: tag.infer })}</p>
+      <div class="flow" role="group" aria-label="${esc(tx('process.steps'))}">${stages.map(s => `<button class="stage" aria-pressed="${s.id === cur.id}" data-stage="${s.id}"><div class="n">${esc(tx('search.step', { n: s.n }))}</div><div class="t">${esc(s.name)}</div>${zh ? `<div class="small">${esc(s.en)}</div>` : ''}</button>`).join('')}</div>
       ${cur ? `<div class="card">
-        <h2 class="flush plain-title">步驟 ${cur.n}：${esc(cur.name)} <span class="small">${esc(cur.en)}</span> ${cur.basis === 'gartner' ? TAG.fact : cur.basis === 'ctem' ? '<span class="pill fact">對應 Gartner CTEM 階段</span>' : TAG.infer}</h2>
+        <h2 class="flush plain-title">${esc(tx('process.stepHeading', { n: cur.n }))}${esc(cur.name)}${zh ? ` <span class="small">${esc(cur.en)}</span>` : ''} ${cur.basis === 'gartner' ? tag.fact : cur.basis === 'ctem' ? `<span class="pill fact">${esc(tx('process.ctem'))}</span>` : tag.infer}</h2>
         <dl class="kv">
-          <dt>目的</dt><dd>${inline(cur.purpose)}</dd>
-          <dt>輸入</dt><dd>${cur.inputs.map(id => { const i = ioById(id); return i ? `<a href="#/io?focus=${id}" class="pill ${i.necessity === 'required' ? 'req' : 'opt'}">${esc(i.name)}</a>` : esc(id); }).join(' ')}${(cur.derivedFrom || []).length ? `<br><span class="small">另使用前段結果：</span>${cur.derivedFrom.map(stagePill).join(' ')}` : ''}</dd>
-          <dt>處理方式</dt><dd>${md(cur.processing)}</dd>
-          <dt>輸出</dt><dd>${cur.outputs.map(id => { const i = ioById(id); return i ? `<a href="#/io?focus=${id}" class="pill rec">${esc(i.name)}</a>` : esc(id); }).join(' ')}${cur.outputNote ? `<br><span class="small">${inline(cur.outputNote)}</span>` : ''}</dd>
-          <dt>限制</dt><dd>${md(cur.limits)}</dd>
-          <dt>人工決策點</dt><dd>${md(cur.humanDecision)}</dd>
-          <dt>語言模型角色</dt><dd>${inline(cur.llmRole)}</dd>
-          <dt>依據</dt><dd>${inline(cur.basisNote)} ${srcLinks(cur.sources)}</dd>
+          <dt>${esc(tx('process.purpose'))}</dt><dd>${inline(cur.purpose)}</dd>
+          <dt>${esc(tx('process.inputs'))}</dt><dd>${cur.inputs.map(id => { const i = ioById(id); return i ? `<a href="#/io?focus=${id}" class="pill ${i.necessity === 'required' ? 'req' : 'opt'}">${esc(i.name)}</a>` : esc(id); }).join(' ')}${(cur.derivedFrom || []).length ? `<br><span class="small">${esc(tx('process.derived'))}</span>${cur.derivedFrom.map(stagePill).join(' ')}` : ''}</dd>
+          <dt>${esc(tx('process.processing'))}</dt><dd>${md(cur.processing)}</dd>
+          <dt>${esc(tx('process.outputs'))}</dt><dd>${cur.outputs.map(id => { const i = ioById(id); return i ? `<a href="#/io?focus=${id}" class="pill rec">${esc(i.name)}</a>` : esc(id); }).join(' ')}${cur.outputNote ? `<br><span class="small">${inline(cur.outputNote)}</span>` : ''}</dd>
+          <dt>${esc(tx('process.limits'))}</dt><dd>${md(cur.limits)}</dd>
+          <dt>${esc(tx('process.human'))}</dt><dd>${md(cur.humanDecision)}</dd>
+          <dt>${esc(tx('process.llm'))}</dt><dd>${inline(cur.llmRole)}</dd>
+          <dt>${esc(tx('process.basis'))}</dt><dd>${inline(cur.basisNote)} ${srcLinks(cur.sources)}</dd>
         </dl></div>` : ''}
-      ${subheading('LOOP', '整體流程圖')}
+      ${subheading('LOOP', esc(tx('process.loop')))}
       <div class="card"><pre>${esc(stages.map(s => `S${s.n}  ${s.name}`).join('\n ↓\n'))}
  ↓
-人工複核 → 決定是否重啟 S1／S2</pre>
-      <p class="small">每次分析只執行一輪。組織可在每週或重大變更後，依 S8 指標重新確認授權範圍與資料。回饋迴圈是本專案依 CTEM 持續管理概念提出的做法，網站不會自動排程、掃描或變更系統。</p></div>`;
+${esc(tx('process.loopEnd'))}</pre>
+      <p class="small">${esc(tx('process.loopNote'))}</p></div>`;
     $$('[data-stage]', el).forEach(b => b.addEventListener('click', () => { location.hash = `#/process?stage=${b.dataset.stage}`; }));
   }
 
   // ---------- Inputs / Outputs ----------
   function viewIO(el, q) {
     const state = { kind: q.kind || 'all', stage: q.stage || 'all', necessity: q.necessity || 'all', audience: q.audience || 'all', text: q.text || '' };
-    const audiences = [...new Set(D.io.flatMap(i => i.audience || []))];
+    const items = D.io.map(localized), stages = D.stages.map(localized), tag = tags(), all = esc(tx('common.all'));
+    const audiences = [...new Set(items.flatMap(i => i.audience || []))];
     el.innerHTML = `
-      ${heading('/io', 'Inputs／Outputs 對照')}
-      <p class="lead">${TAG.infer} 輸入與輸出的分類、必要性與品質要求由本專案整理。可依流程階段、必要性、使用對象篩選。點選項目展開細節。</p>
-      <div class="filters" role="search" aria-label="篩選 Inputs／Outputs">
-        <label>類型 <select id="f-kind"><option value="all">全部</option><option value="input">Inputs</option><option value="output">Outputs</option></select></label>
-        <label>流程階段 <select id="f-stage"><option value="all">全部</option>${D.stages.map(s => `<option value="${s.id}">${s.n}. ${esc(s.name)}</option>`).join('')}</select></label>
-        <label>必要性 <select id="f-nec"><option value="all">全部</option><option value="required">必要</option><option value="recommended">建議</option><option value="optional">選用</option></select></label>
-        <label>使用對象 <select id="f-aud"><option value="all">全部</option>${audiences.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></label>
-        <label>關鍵字 <input type="text" id="f-text" placeholder="例如 EPSS、資產"></label>
+      ${heading('/io', esc(navName('io')))}
+      <p class="lead">${tx('io.leadHtml', { infer: tag.infer })}</p>
+      <div class="filters" role="search" aria-label="${esc(tx('io.filters'))}">
+        <label>${esc(tx('common.type'))} <select id="f-kind"><option value="all">${all}</option><option value="input">Inputs</option><option value="output">Outputs</option></select></label>
+        <label>${esc(tx('io.stage'))} <select id="f-stage"><option value="all">${all}</option>${stages.map(s => `<option value="${s.id}">${s.n}. ${esc(s.name)}</option>`).join('')}</select></label>
+        <label>${esc(tx('io.necessity'))} <select id="f-nec"><option value="all">${all}</option><option value="required">${esc(tx('io.required'))}</option><option value="recommended">${esc(tx('io.recommended'))}</option><option value="optional">${esc(tx('io.optional'))}</option></select></label>
+        <label>${esc(tx('io.audience'))} <select id="f-aud"><option value="all">${all}</option>${audiences.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></label>
+        <label>${esc(tx('common.keyword'))} <input type="text" id="f-text" placeholder="${esc(tx('io.placeholder'))}"></label>
         <span class="small" id="f-count" role="status"></span>
       </div>
       <div id="io-list"></div>`;
-    const NEC = { required: '<span class="pill req">必要</span>', recommended: '<span class="pill rec">建議</span>', optional: '<span class="pill opt">選用</span>' };
-    const stageName = (id) => { const s = D.stages.find(x => x.id === id); return s ? `${s.n}.${s.name}` : id; };
+    const NEC = { required: `<span class="pill req">${esc(tx('io.required'))}</span>`, recommended: `<span class="pill rec">${esc(tx('io.recommended'))}</span>`, optional: `<span class="pill opt">${esc(tx('io.optional'))}</span>` };
+    const stageName = (id) => { const s = stages.find(x => x.id === id); return s ? `${s.n}.${s.name}` : id; };
     const searchable = (i) => [i.name, i.en, i.purpose, i.sources, i.format, i.frequency, i.quality, i.sensitivity, i.fallback, i.structure, i.example, i.dependsOn, i.confidence, i.validation, ...(i.audience || [])].join(' ').toLowerCase();
     function draw() {
-      const list = D.io.filter(i => (state.kind === 'all' || i.kind === state.kind) && (state.stage === 'all' || i.stages.includes(state.stage)) && (state.necessity === 'all' || i.necessity === state.necessity)
+      const list = items.filter(i => (state.kind === 'all' || i.kind === state.kind) && (state.stage === 'all' || i.stages.includes(state.stage)) && (state.necessity === 'all' || i.necessity === state.necessity)
         && (state.audience === 'all' || (i.audience || []).includes(state.audience)) && (!state.text || searchable(i).includes(state.text.toLowerCase())));
-      $('#f-count').textContent = `顯示 ${list.length} / ${D.io.length} 項`;
+      $('#f-count').textContent = tx('io.count', { n: list.length, total: items.length });
       $('#io-list').innerHTML = list.map(i => `
         <details id="io-${i.id}" ${q.focus === i.id ? 'open' : ''}>
-          <summary>${i.kind === 'input' ? '⬇ 輸入' : '⬆ 輸出'}：${esc(i.name)} <span class="small">${esc(i.en)}</span> ${NEC[i.necessity] || ''} ${i.stages.map(s => `<span class="pill">${esc(stageName(s))}</span>`).join('')}</summary>
+          <summary>${esc(tx(i.kind === 'input' ? 'io.input' : 'io.output'))}${esc(i.name)} <span class="small">${esc(i.en)}</span> ${NEC[i.necessity] || ''} ${i.stages.map(s => `<span class="pill">${esc(stageName(s))}</span>`).join('')}</summary>
           <dl class="kv spaced">
-            <dt>用途與必要性</dt><dd>${md(i.purpose)}</dd>
+            <dt>${esc(tx('io.purpose'))}</dt><dd>${md(i.purpose)}</dd>
             ${i.kind === 'input' ? `
-            <dt>資料來源</dt><dd>${md(i.sources)}</dd>
-            <dt>格式</dt><dd>${md(i.format)}</dd>
-            <dt>更新頻率</dt><dd>${inline(i.frequency)}</dd>
-            <dt>品質要求</dt><dd>${md(i.quality)}</dd>
-            <dt>敏感程度</dt><dd>${inline(i.sensitivity)}</dd>
-            <dt>缺漏時替代方案</dt><dd>${md(i.fallback)}</dd>
-            ${i.example ? `<dt>合成範例</dt><dd>${md(i.example)}</dd>` : ''}` : `
-            <dt>結構</dt><dd>${md(i.structure)}</dd>
-            <dt>範例</dt><dd>${md(i.example)}</dd>
-            <dt>對應輸入與判斷依據</dt><dd>${md(i.dependsOn)}</dd>
-            <dt>資料齊備程度</dt><dd>${md(i.confidence)}</dd>
-            <dt>驗證方式</dt><dd>${md(i.validation)}</dd>`}
-            <dt>使用對象</dt><dd>${(i.audience || []).map(a => `<span class="pill">${esc(a)}</span>`).join('')}</dd>
-            ${i.sources_refs ? `<dt>依據</dt><dd>${srcLinks(i.sources_refs)}</dd>` : ''}
+            <dt>${esc(tx('io.sources'))}</dt><dd>${md(i.sources)}</dd>
+            <dt>${esc(tx('io.format'))}</dt><dd>${md(i.format)}</dd>
+            <dt>${esc(tx('io.frequency'))}</dt><dd>${inline(i.frequency)}</dd>
+            <dt>${esc(tx('io.quality'))}</dt><dd>${md(i.quality)}</dd>
+            <dt>${esc(tx('io.sensitivity'))}</dt><dd>${inline(i.sensitivity)}</dd>
+            <dt>${esc(tx('io.fallback'))}</dt><dd>${md(i.fallback)}</dd>
+            ${i.example ? `<dt>${esc(tx('io.example'))}</dt><dd>${md(i.example)}</dd>` : ''}` : `
+            <dt>${esc(tx('io.structure'))}</dt><dd>${md(i.structure)}</dd>
+            <dt>${esc(tx('io.outputExample'))}</dt><dd>${md(i.example)}</dd>
+            <dt>${esc(tx('io.dependsOn'))}</dt><dd>${md(i.dependsOn)}</dd>
+            <dt>${esc(tx('io.confidence'))}</dt><dd>${md(i.confidence)}</dd>
+            <dt>${esc(tx('io.validation'))}</dt><dd>${md(i.validation)}</dd>`}
+            <dt>${esc(tx('io.audience'))}</dt><dd>${(i.audience || []).map(a => `<span class="pill">${esc(a)}</span>`).join('')}</dd>
+            ${i.sources_refs ? `<dt>${esc(tx('io.basis'))}</dt><dd>${srcLinks(i.sources_refs)}</dd>` : ''}
           </dl>
-        </details>`).join('') || '<p>沒有符合的項目。</p>';
+        </details>`).join('') || `<p>${esc(tx('io.none'))}</p>`;
       if (q.focus) { const f = document.getElementById(`io-${q.focus}`); if (f) f.scrollIntoView({ block: 'start' }); q.focus = null; }
     }
     $('#f-kind').value = state.kind; $('#f-stage').value = state.stage; $('#f-nec').value = state.necessity; $('#f-aud').value = state.audience; $('#f-text').value = state.text;
@@ -315,20 +353,21 @@
 
   // ---------- 平臺比較 ----------
   function viewPlatforms(el) {
-    const ST = { verified: '<span class="pill fact">已查證</span>', partial: '<span class="pill infer">部分查證</span>', unverified: '<span class="pill todo">待驗證</span>' };
-    const rows = [['模型（查證時）', 'models'], ['承載應用／執行框架', 'hosting'], ['原生自訂／技能機制', 'mechanism'], ['本專案採用的等效格式', 'skillFormat'], ['工具呼叫與連線', 'tools'], ['檔案與知識', 'files'], ['主要限制', 'limits'], ['查證狀態與備註', 'notes']];
+    const ST = { verified: `<span class="pill fact">${esc(tx('platforms.verified'))}</span>`, partial: `<span class="pill infer">${esc(tx('platforms.partial'))}</span>`, unverified: `<span class="pill todo">${esc(tx('platforms.unverified'))}</span>` };
+    const rows = ['models', 'hosting', 'mechanism', 'skillFormat', 'tools', 'files', 'limits', 'notes'].map(key => [esc(tx(`platforms.row.${key}`)), key]);
+    const platforms = D.platforms.map(localized);
     el.innerHTML = `
-      ${heading('/platforms', '平臺比較')}
-      <p class="lead">六個平臺的支援方式、需求與限制。「模型」與「承載模型的應用程式／執行框架」分開描述。查證日期與來源見 <a href="#/sources">證據與來源</a>。</p>
+      ${heading('/platforms', esc(navName('platforms')))}
+      <p class="lead">${tx('platforms.leadHtml')}</p>
       <div class="table-wrap"><table class="matrix-table">
-        <thead><tr><th>面向</th>${D.platforms.map(p => `<th>${esc(p.name)}<br><span class="small">${esc(p.vendor)}</span><br>${ST[p.status] || ''}</th>`).join('')}</tr></thead>
-        <tbody>${rows.map(([label, key]) => `<tr><th scope="row">${label}</th>${D.platforms.map(p => `<td>${md(p[key])}</td>`).join('')}</tr>`).join('')}
-        <tr><th scope="row">來源</th>${D.platforms.map(p => `<td>${srcLinks(p.sources)}</td>`).join('')}</tr></tbody>
+        <thead><tr><th>${esc(tx('platforms.aspect'))}</th>${platforms.map(p => `<th>${esc(p.name)}<br><span class="small">${esc(p.vendor)}</span><br>${ST[p.status] || ''}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map(([label, key]) => `<tr><th scope="row">${label}</th>${platforms.map(p => `<td>${md(p[key])}</td>`).join('')}</tr>`).join('')}
+        <tr><th scope="row">${esc(tx('platforms.row.sources'))}</th>${platforms.map(p => `<td>${srcLinks(p.sources)}</td>`).join('')}</tr></tbody>
       </table></div>
-      ${subheading('COMMON PRINCIPLES', '共通原則')}
-      <div class="card">${md(window.PLATFORM_COMMON || '')}</div>
-      ${subheading('PLATFORM CARDS', '各平臺摘要卡')}
-      <div class="grid">${D.platforms.map(p => `<div class="card"><h3 class="flush">${esc(p.name)} ${ST[p.status] || ''}</h3><p class="small">${md(p.summary)}</p><div class="btn-row"><a class="btn small" href="#/skills?platform=${p.id}">查看 Skill</a><a class="btn small secondary" href="#/guides?platform=${p.id}">安裝教學</a></div></div>`).join('')}</div>`;
+      ${subheading('COMMON PRINCIPLES', esc(tx('platforms.common')))}
+      <div class="card">${md(localText('PLATFORM_COMMON') || '')}</div>
+      ${subheading('PLATFORM CARDS', esc(tx('platforms.cards')))}
+      <div class="grid">${platforms.map(p => `<div class="card"><h3 class="flush">${esc(p.name)} ${ST[p.status] || ''}</h3><p class="small">${md(p.summary)}</p><div class="btn-row"><a class="btn small" href="#/skills?platform=${p.id}">${esc(tx('platforms.viewSkill'))}</a><a class="btn small secondary" href="#/guides?platform=${p.id}">${esc(tx('platforms.guide'))}</a></div></div>`).join('')}</div>`;
   }
 
   // ---------- Skills ----------
@@ -338,37 +377,40 @@
     const files = D.skills.filter(s => s.platform === cur);
     const curFile = files.find(f => f.path === q.file) || files.find(f => /^SKILL\.md$/i.test(f.name)) || files.find(f => /task-spec\.md$|README\.md$/i.test(f.name)) || files[0];
     const dl = (D.manifest.downloads || []);
+    // 檔案內容照原檔顯示（交給模型讀的文字，不翻譯）：英文模式下內容有中文時標 lang="zh-Hant"
+    const fileLang = curFile && window.I18N.CJK.test(curFile.content) ? zhAttr() : '';
     el.innerHTML = `
-      ${heading('/skills', 'Skills 專區')}
-      <p class="lead">先閱讀「共用規格」，再選擇平臺。所有檔案可一鍵複製或下載；ZIP 下載包由建置腳本產生。</p>
-      <p class="callout">下載前請先閱讀<a href="#/data-protection">資料保護與安全使用</a>。聊天平臺只使用核准合成資料，請勿上傳企業清冊或金鑰。</p>
+      ${heading('/skills', esc(navName('skills')))}
+      <p class="lead">${esc(tx('skills.lead'))}</p>
+      <p class="callout">${tx('skills.calloutHtml')}</p>
       <div class="btn-row">
-        ${dl.includes('downloads/skills-all-platforms.zip') ? '<a class="btn" href="downloads/skills-all-platforms.zip" download>下載全部 Skills + 合成資料（ZIP）</a>' : ''}
-        ${dl.includes('downloads/synthetic-example-data.zip') ? '<a class="btn secondary" href="downloads/synthetic-example-data.zip" download>下載合成資料（ZIP）</a>' : ''}
-        <a class="btn secondary" href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/tree/main/skills" target="_blank" rel="noopener">在 GitHub 檢視 skills/</a>
+        ${dl.includes('downloads/skills-all-platforms.zip') ? `<a class="btn" href="downloads/skills-all-platforms.zip" download>${esc(tx('skills.dlAll'))}</a>` : ''}
+        ${dl.includes('downloads/synthetic-example-data.zip') ? `<a class="btn secondary" href="downloads/synthetic-example-data.zip" download>${esc(tx('skills.dlSynthetic'))}</a>` : ''}
+        <a class="btn secondary" href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/tree/main/skills" target="_blank" rel="noopener">${esc(tx('skills.github'))}</a>
       </div>
       <details class="card integrity">
-        <summary>核對下載檔案（SHA-256）</summary>
-        <p>版本 <code>${esc(D.manifest.version?.slice(0, 12) || '')}</code> · <a download href="downloads/SHA256SUMS.txt">下載摘要清單</a> · <a download href="downloads/manifest.json">下載 JSON 清單</a>${document.querySelector('meta[name="release-proof"]') ? ' · <a download href="downloads/provenance.json">下載簽章與建置來源</a> · <a download href="downloads/sbom.cdx.json">下載軟體物料清單</a>' : ''}</p>
-        <p>比對完整摘要，確認檔案與這一版相符。若不一致，請勿執行。<a href="#/data-protection">查看核對方式</a></p>
-        ${(D.manifest.packages || []).map(p => `<div class="checksum"><strong>${esc(p.name)}</strong> · ${p.bytes.toLocaleString('zh-TW')} 位元組
-          <code>${esc(p.sha256)}</code><button type="button" class="btn small secondary" data-hash="${esc(p.sha256)}" aria-label="複製 ${esc(p.name)} 的 SHA-256">複製摘要</button></div>`).join('')}
+        <summary>${esc(tx('skills.integrity'))}</summary>
+        <p>${esc(tx('skills.version'))} <code>${esc(D.manifest.version?.slice(0, 12) || '')}</code> · <a download href="downloads/SHA256SUMS.txt">${esc(tx('skills.sums'))}</a> · <a download href="downloads/manifest.json">${esc(tx('skills.manifest'))}</a>${document.querySelector('meta[name="release-proof"]') ? ` · <a download href="downloads/provenance.json">${esc(tx('skills.provenance'))}</a> · <a download href="downloads/sbom.cdx.json">${esc(tx('skills.sbom'))}</a>` : ''}</p>
+        <p>${tx('skills.compareHtml')}</p>
+        ${(D.manifest.packages || []).map(p => `<div class="checksum"><strong>${esc(p.name)}</strong> · ${esc(tx('skills.bytes', { n: p.bytes.toLocaleString(isEn() ? 'en-US' : 'zh-TW') }))}
+          <code>${esc(p.sha256)}</code><button type="button" class="btn small secondary" data-hash="${esc(p.sha256)}" aria-label="${esc(tx('skills.copyHashLabel', { name: p.name }))}">${esc(tx('skills.copyHash'))}</button></div>`).join('')}
       </details>
-      <div class="tabs" role="tablist" aria-label="平臺">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'skills-panel')).join('')}</div>
+      <div class="tabs" role="tablist" aria-label="${esc(tx('common.platform'))}">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'skills-panel')).join('')}</div>
       <div class="two-col">
         <div id="skills-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">
           <div class="card">
             <div class="btn-row"><strong class="file-path">${esc(curFile?.path || '')}</strong>
-              <button class="btn small" id="copy-file">複製內容</button>
-              <button class="btn small secondary" id="dl-file">下載檔案</button>
-              ${dl.includes(`downloads/skills-${cur}.zip`) ? `<a class="btn small secondary" href="downloads/skills-${cur}.zip" download>下載 ${PLATFORM_META[cur]} ZIP</a>` : ''}
-              <button class="btn small secondary" id="toggle-view" aria-pressed="false">切換：原始／渲染</button>
+              <button class="btn small" id="copy-file">${esc(tx('skills.copy'))}</button>
+              <button class="btn small secondary" id="dl-file">${esc(tx('skills.download'))}</button>
+              ${dl.includes(`downloads/skills-${cur}.zip`) ? `<a class="btn small secondary" href="downloads/skills-${cur}.zip" download>${esc(tx('skills.zip', { platform: PLATFORM_META[cur] }))}</a>` : ''}
+              <button class="btn small secondary" id="toggle-view" aria-pressed="false">${esc(tx('skills.toggle'))}</button>
             </div>
-            <div id="file-rendered" class="doc" hidden>${curFile && curFile.ext === 'md' ? md(curFile.content.slice(curFile.bodyStart || 0), { shift: 1 }) : ''}</div>
-            <pre id="file-raw"><code>${esc(curFile?.content || '')}</code></pre>
+            ${window.I18N.notice(esc(tx('skills.filesNote')))}
+            <div id="file-rendered" class="doc" hidden${fileLang}>${curFile && curFile.ext === 'md' ? md(curFile.content.slice(curFile.bodyStart || 0), { shift: 1 }) : ''}</div>
+            <pre id="file-raw"${fileLang}><code>${esc(curFile?.content || '')}</code></pre>
           </div>
         </div>
-        <aside><nav class="card file-list" aria-label="${PLATFORM_META[cur]} 檔案清單"><strong>${PLATFORM_META[cur]} 檔案（${files.length}）</strong><div class="doc-toc">${files.map(f => `<a href="#/skills?platform=${cur}&file=${encodeURIComponent(f.path)}" aria-current="${f === curFile}">${esc(f.path.replace(`skills/${cur}/`, ''))}</a>`).join('')}</div></nav></aside>
+        <aside><nav class="card file-list" aria-label="${esc(tx('skills.fileListLabel', { platform: PLATFORM_META[cur] }))}"><strong>${esc(tx('skills.fileListTitle', { platform: PLATFORM_META[cur], n: files.length }))}</strong><div class="doc-toc">${files.map(f => `<a href="#/skills?platform=${cur}&file=${encodeURIComponent(f.path)}" aria-current="${f === curFile}">${esc(f.path.replace(`skills/${cur}/`, ''))}</a>`).join('')}</div></nav></aside>
       </div>`;
     $$('[data-hash]', el).forEach(b => b.addEventListener('click', () => copyText(b.dataset.hash)));
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/skills?platform=${t.dataset.platform}`; });
@@ -379,7 +421,7 @@
         const raw = $('#file-raw'), ren = $('#file-rendered');
         const showRen = raw.hidden === false && curFile.ext === 'md';
         raw.hidden = showRen; ren.hidden = !showRen; e.currentTarget.setAttribute('aria-pressed', String(showRen));
-        if (curFile.ext !== 'md') toast('此檔案非 Markdown，僅提供原始檢視');
+        if (curFile.ext !== 'md') toast(tx('toast.rawOnly'));
       });
     }
   }
@@ -389,14 +431,14 @@
     const platforms = PLATFORM_ORDER.filter(p => D.guides.some(g => g.platform === p));
     const cur = platforms.includes(q.platform) ? q.platform : platforms[0];
     const g = D.guides.find(x => x.platform === cur);
-    const r = g ? window.MD.render(g.body, { shift: 0 }) : { html: '<p>尚無教學。</p>', toc: [] };
+    const r = g ? window.MD.render(g.body, { shift: 0 }) : { html: `<p>${esc(tx('guides.empty'))}</p>`, toc: [] };
     el.innerHTML = `
-      ${heading('/guides', '安裝與使用教學')}
-      <p class="lead">切換平臺查看逐步設定、輸入格式、使用範例、預期結果、驗收方式、常見問題與機敏資料邊界。 <a href="#/data-protection">資料保護與安全使用</a></p>
-      <div class="tabs" role="tablist" aria-label="平臺">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'guide-panel')).join('')}</div>
+      ${heading('/guides', esc(navName('guides')))}
+      <p class="lead">${tx('guides.leadHtml')}</p>
+      <div class="tabs" role="tablist" aria-label="${esc(tx('common.platform'))}">${platforms.map(p => tabButton(p, PLATFORM_META[p] || p, p === cur, 'platform', 'guide-panel')).join('')}</div>
       <div class="two-col">
-        <article class="doc card" id="guide-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">${r.html}<div class="btn-row"><button class="btn small secondary" id="copy-guide">複製本教學 Markdown</button></div></article>
-        <aside><nav class="card doc-toc" aria-label="目錄"><strong>目錄</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/guides?platform=${cur}#${encodeURIComponent(t.id)}">${esc(t.text)}</a>`).join('')}</nav></aside>
+        <article class="doc card" id="guide-panel" role="tabpanel" aria-labelledby="tab-${esc(cur)}">${g ? zhOnlyDoc(r.html) : r.html}<div class="btn-row"><button class="btn small secondary" id="copy-guide">${esc(tx('guides.copy'))}</button></div></article>
+        <aside><nav class="card doc-toc" aria-label="${esc(tx('common.toc'))}"><strong>${esc(tx('common.toc'))}</strong>${r.toc.map(t => `<a class="${t.level >= 3 ? 'l3' : ''}" href="#/guides?platform=${cur}#${encodeURIComponent(t.id)}"${zhAttr()}>${esc(t.text)}</a>`).join('')}</nav></aside>
       </div>`;
     wireTabs($('[role="tablist"]', el), t => { location.hash = `#/guides?platform=${t.dataset.platform}`; });
     if (g) $('#copy-guide').addEventListener('click', () => copyText(g.body));
@@ -404,24 +446,24 @@
 
   // ---------- 案例互動展示 ----------
   function comparisonPanel(R) {
-    if (!R.recs.length) return '<p class="small">本次沒有可供試算的 P1 或 P2 改善建議。</p>';
+    if (!R.recs.length) return `<p class="small">${esc(tx('case.noRecs'))}</p>`;
     return `<section class="card" aria-labelledby="compare-heading">
-      <h3 id="compare-heading" class="card-h">改善前後比較與殘餘風險</h3>
-      <p>選取改善項目後，填寫工時與前置條件。時薪及預算以新臺幣整數計，未知請留白。變更分析設定或離開本頁會清除試算，原始報告保持不變。</p>
-      <fieldset class="compare-options"><legend>選擇改善項目</legend>
+      <h3 id="compare-heading" class="card-h">${esc(tx('case.compare'))}</h3>
+      <p>${esc(tx('case.compareNote'))}</p>
+      <fieldset class="compare-options"><legend>${esc(tx('case.chooseRemedies'))}</legend>
         ${R.recs.map(r => `<label class="checkbox-row"><input type="checkbox" data-remedy value="${esc(r.finding_id)}">
-          <span><strong>${esc(r.finding_id)}</strong> · ${esc(r.asset_id)} · ${esc(r.priority)} · ${esc(r.plan.kind)}</span></label>`).join('')}
+          <span><strong>${esc(r.finding_id)}</strong> · ${esc(r.asset_id)} · ${esc(r.priority)} · ${zhSpan(esc(r.plan.kind))}</span></label>`).join('')}
       </fieldset>
       <div id="planning" hidden>
-        <div class="plan-inputs"><label>每小時人力成本（元）<input id="plan-rate" type="number" min="0" max="1000000"></label>
-          <label>人力預算（元）<input id="plan-budget" type="number" min="0" max="1000000"></label>
-          <label>含其他費用的總預算（元）<input id="plan-total" type="number" min="0" max="1000000"></label></div>
-        <p class="small">請先核對資產版本、廠商相容性、核准與維護窗口，再確認適用性。其他費用可含授權、設備與外包，無費用請填 0，未知留白。共用費用只列一次，其他受益項目須指定該項為前置。</p>
-        <p class="small">請自行指定相依順序。只有根本修正可回報已改善，須核對驗收證據及完成前置項目。暫時緩解保留原分數。</p>
+        <div class="plan-inputs"><label>${esc(tx('case.rate'))}<input id="plan-rate" type="number" min="0" max="1000000"></label>
+          <label>${esc(tx('case.budget'))}<input id="plan-budget" type="number" min="0" max="1000000"></label>
+          <label>${esc(tx('case.totalBudget'))}<input id="plan-total" type="number" min="0" max="1000000"></label></div>
+        <p class="small">${esc(tx('case.planNote1'))}</p>
+        <p class="small">${esc(tx('case.planNote2'))}</p>
         <div id="plan-rows"></div>
       </div>
-      <div class="btn-row"><button class="btn small secondary" id="clear-remedies" disabled>清除選擇</button>
-        <button class="btn small" id="dl-comparison" disabled>下載試算 JSON</button></div>
+      <div class="btn-row"><button class="btn small secondary" id="clear-remedies" disabled>${esc(tx('case.clearRemedies'))}</button>
+        <button class="btn small" id="dl-comparison" disabled>${esc(tx('case.dlComparison'))}</button></div>
       <div id="comparison-status" class="sr-only" role="status"></div>
       <div id="comparison-result"></div></section>`;
   }
@@ -633,7 +675,8 @@
       (cost.balance_twd < 0 ? '超出預算 ' : '預算餘額 ') + amount(Math.abs(cost.balance_twd), ' 元');
     const paths = !c.topology_available ? '缺少可用拓樸，無法判斷路徑變化。'
       : `共 ${c.total_paths} 條路徑假設，${c.paths.length} 條經過所選資產，其中 ${c.paths.filter(p => p.before !== p.estimated).length} 條可行性改變。`;
-    return `<p class="callout warn"><strong>僅供試算，尚未驗證。</strong>${esc(c.assumptions)}未知節點依示範規則取 ${c.unknown_node_likelihood} 分。${c.data_quality.limited ? '本次資料有限，請一併核對資料缺漏。' : ''}</p>
+    // 整份試算結果由引擎算出，歸為報告：英文模式下放「此區塊僅提供中文」並整段標 zh-Hant（中文模式原樣輸出）
+    return window.I18N.chineseOnly('section') + zhDoc(`<p class="callout warn"><strong>僅供試算，尚未驗證。</strong>${esc(c.assumptions)}未知節點依示範規則取 ${c.unknown_node_likelihood} 分。${c.data_quality.limited ? '本次資料有限，請一併核對資料缺漏。' : ''}</p>
       <div class="table-wrap" tabindex="0" role="region" aria-label="整體曝險試算"><table><thead><tr><th>整體</th><th>發現數</th><th>P1 / P2</th><th>最高曝險</th></tr></thead>
         <tbody><tr><th scope="row">原始清冊</th>${summary(c.before)}</tr><tr><th scope="row">依人工回報試算</th>${summary(reported.snapshot)}</tr><tr><th scope="row">符合前置條件的根本修正成功（未限預算）</th>${summary(c.planned.snapshot)}</tr><tr><th scope="row">根本修正全數成功</th>${summary(c.estimated)}</tr></tbody></table></div>
       <p>回報已改善 ${reported.completed} 項、部分改善 ${reported.partial} 項、待驗證 ${reported.pending} 項。系統未查驗證據，部分改善與待驗證均保留原分數。</p>
@@ -675,7 +718,7 @@
       <details><summary>依回報剩餘 ${reported.residual.length} 筆發現</summary>
         <ul>${reported.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)}</li>`).join('')}</ul></details>
       ${c.residual.length ? `<details><summary>根本修正成功後預估剩餘 ${c.residual.length} 筆發現</summary>
-        <ul>${c.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)} · 資料齊備程度${esc(f.confidence)}</li>`).join('')}</ul></details>` : ''}`;
+        <ul>${c.residual.map(f => `<li>${esc(f.asset_id)} · ${score(f)} · 資料齊備程度${esc(f.confidence)}</li>`).join('')}</ul></details>` : ''}`);
   }
 
   function exportReport(build, name, description) {
@@ -685,23 +728,21 @@
       text = name ? window.DEMO.exportJSON(value) : value;
       if (typeof text !== 'string' || !text.trim()) throw Error();
       if (new Blob([text]).size > window.DEMO.exportLimit) {
-        toast('匯出內容超過 16 MiB，請縮小分析範圍後重新匯出。');
+        toast(tx('toast.exportTooLarge'));
         return;
       }
       risks = window.DEMO.exportRisks(text);
       if (!Array.isArray(risks)) throw Error();
     } catch {
-      toast('無法完成報告或機敏資訊檢查，已阻擋匯出。請重新分析。');
+      toast(tx('toast.exportCheckFailed'));
       return;
     }
     if (risks.includes('憑證')) {
-      toast('偵測到疑似憑證，已阻擋匯出。請移除後重新分析。');
+      toast(tx('toast.exportCredential'));
       return;
     }
-    const warning = risks.length ? '另偵測到疑似' + risks.join('、') + '。' : '';
-    if ((description || warning) && !window.confirm((description || '') + warning +
-        '請確認用途與接收者已獲授權。重設不會刪除已下載的檔案或剪貼簿內容。確定要' +
-        (name ? '下載' : '複製') + '嗎？')) return;
+    const warning = risks.length ? tx('case.confirmRisks', { risks: risks.join('、') }) : '';
+    if ((description || warning) && !window.confirm((description || '') + warning + tx(name ? 'case.confirmDownload' : 'case.confirmCopy'))) return;
     if (name) download(name, text, 'application/json');
     else copyText(text);
   }
@@ -714,9 +755,10 @@
     panel.innerHTML = sampling + R.report.executive_summary.decision.lines.map(line => `<p>${esc(line)}</p>`).join('') +
       R.report.data_quality.decision_review.briefing.lines.map(line=>`<small>${esc(line)}</small><br>`).join('') +
       `<small>${esc(window.DEMO.reportTrace(R.report).headline)}</small><br>` +
-      `<details><summary>依完整 JSON 序號追溯</summary><ol>${window.DEMO.briefLinks(R.report.data_quality.decision_review.briefing).map(line=>`<li>${esc(line)}</li>`).join('')}</ol></details>` +
+      `<details><summary${enAttr()}>${esc(tx('case.traceByIndex'))}</summary><ol>${window.DEMO.briefLinks(R.report.data_quality.decision_review.briefing).map(line=>`<li>${esc(line)}</li>`).join('')}</ol></details>` +
       pathScopeNotes(R.report.data_quality.decision_review).map(line=>`<small>${esc(line)}</small><br>`).join('') +
       rankingNotes(R,diagnostics).map(line=>`<small>${esc(line)}</small><br>`).join('');
+    if (isEn()) panel.setAttribute('lang', 'zh-Hant'); else panel.removeAttribute('lang');
     if (expand) {
       panel.hidden = false;
       $('#decision-toggle', el).setAttribute('aria-expanded', 'true');
@@ -740,13 +782,13 @@
         const row = document.createElement('fieldset');
         row.dataset.id = id;
         row.innerHTML = `<legend>${esc(id)}</legend><div class="plan-inputs">
-          <label>預估工時<input type="number" data-hours min="0" max="1000000"></label>
-          <label>措施適用性<select data-fit><option value="unknown">待確認</option><option value="yes">適用</option><option value="no">不適用</option></select></label>
-          <label>其他費用（元）<input type="number" data-extra min="0" max="1000000"></label>
-          <label>改善狀態<select data-state><option value="pending">待驗證</option><option value="partial">部分改善</option>
-          ${R.recs.find(r => r.finding_id === id).plan.kind === '根本修正' ? '<option value="reviewed">已改善</option>' : ''}</select></label>
-          <label class="checkbox-row" hidden><input type="checkbox" data-evidence>已核對驗收證據</label></div>
-          <details><summary>指定前置項目</summary><div class="plan-inputs">${controls.filter(c => c.value !== id).map(c =>
+          <label>${esc(tx('case.hours'))}<input type="number" data-hours min="0" max="1000000"></label>
+          <label>${esc(tx('case.fit'))}<select data-fit><option value="unknown">${esc(tx('case.fit.unknown'))}</option><option value="yes">${esc(tx('case.fit.yes'))}</option><option value="no">${esc(tx('case.fit.no'))}</option></select></label>
+          <label>${esc(tx('case.extra'))}<input type="number" data-extra min="0" max="1000000"></label>
+          <label>${esc(tx('case.state'))}<select data-state><option value="pending">${esc(tx('case.state.pending'))}</option><option value="partial">${esc(tx('case.state.partial'))}</option>
+          ${R.recs.find(r => r.finding_id === id).plan.kind === '根本修正' ? `<option value="reviewed">${esc(tx('case.state.reviewed'))}</option>` : ''}</select></label>
+          <label class="checkbox-row" hidden><input type="checkbox" data-evidence>${esc(tx('case.evidence'))}</label></div>
+          <details><summary>${esc(tx('case.after'))}</summary><div class="plan-inputs">${controls.filter(c => c.value !== id).map(c =>
             `<label class="checkbox-row"><input type="checkbox" data-after value="${esc(c.value)}">${esc(c.value)}</label>`).join('')}</div></details>`;
         rows.append(row);
       }
@@ -770,11 +812,12 @@
       clear.disabled = !controls.some(c => c.checked);
       save.disabled = !comparison;
       $('#comparison-status', el).textContent = comparison
-        ? `已選 ${choices.length} 項，依回報剩餘 ${comparison.reported.snapshot.count} 筆發現。` +
-          (comparison.resources.minimum_shortfall_twd > 0 ? '已知成本超出預算。' : '')
-        : clear.disabled ? '尚未選取改善項目。' : '';
+        ? tx('case.selected', { n: choices.length, left: comparison.reported.snapshot.count }) +
+          (comparison.resources.minimum_shortfall_twd > 0 ? tx('case.overBudget') : '')
+        : clear.disabled ? tx('case.noneSelected') : '';
+      // 錯誤訊息來自引擎（planRemediation）時維持中文；引擎沒給訊息時用介面字串
       $('#comparison-result', el).innerHTML = comparison ? comparisonResults(comparison)
-        : clear.disabled ? '' : `<p role="alert" class="callout warn">${esc(plan?.error || '發現編號無法唯一對應，請核對資料。')}</p>`;
+        : clear.disabled ? '' : plan?.error ? `<p role="alert" class="callout warn"${zhAttr()}>${esc(plan.error)}</p>` : `<p role="alert" class="callout warn">${esc(tx('case.ambiguous'))}</p>`;
     }
     planning.addEventListener('input', update);
     controls.forEach(c => c.addEventListener('change', selectRows));
@@ -785,65 +828,67 @@
       controls[0].focus();
     });
     save.addEventListener('click', () => {
-      if (comparison) exportReport(() => comparison, 'remediation-simulation.json', '改善試算含資產代碼、路徑、成本、進度和負責人。');
+      if (comparison) exportReport(() => comparison, 'remediation-simulation.json', tx('case.comparisonNote'));
     });
   }
 
   function viewCase(el) {
     const data = D.caseData;
-    if (!data) { el.innerHTML = '<p>缺少案例資料。</p>'; return; }
+    if (!data) { el.innerHTML = `<p>${esc(tx('case.empty'))}</p>`; return; }
     const params = JSON.parse(JSON.stringify(window.DEMO.DEFAULTS));
     // 未提供的檔案不得在重設時重新啟用。
     const auth = data.scope?.authorized_scope;
     const optional = { identities: 'identities', controls: 'controls', exposures: 'exposures',
       threatIntel: 'threatIntel', misconfig: 'misconfigurations', topology: 'topology' };
     for (const [toggle, key] of Object.entries(optional)) params.inputs[toggle] = data[key] != null;
-    const WEIGHT_LABEL = { exposure: '外部曝露', exploit: '利用可能性', identity: '身分弱點', control: '控制缺口', intel: '威脅情資', impact: '業務影響' };
+    // 權重名稱一律取字串表的 case.weight.<key>：滑桿標籤依目前語言；報告句子（權重敏感、穩定度）維持中文，指定取 zh
+    const weightZh = (key) => window.I18N.t(`case.weight.${key}`, {}, 'zh');
+    const yesNo = (v) => esc(tx(v ? 'case.yes' : 'case.no'));
     el.innerHTML = `
-      ${heading('/case', '案例互動展示：' + esc(typeof data.scope?.organization === 'string' ? data.scope.organization.replace(/（虛構）$/, '') : '未提供組織') + ' <span class="small">合成資料</span>')}
-      <div class="callout danger"><strong>示範規則與限制：</strong>本頁所有資料皆為<strong>合成</strong>（公司、主機、帳號、弱點編號 <code>SYN-*</code>、威脅行為者皆虛構）。評分規則是本專案為了展示「輸入如何影響輸出」而設計的簡化規則，<strong>不是 Gartner 的公式，也不是任何真實風險模型</strong>。輸出僅為「假設」，未經任何實際驗證；真實環境必須經授權的安全驗證與人工審查。</div>
+      ${heading('/case', esc(tx('case.titlePrefix')) + esc(typeof data.scope?.organization === 'string' ? data.scope.organization.replace(/（虛構）$/, '') : tx('case.noOrg')) + ` <span class="small">${esc(tx('case.synthetic'))}</span>`)}
+      <div class="callout danger">${tx('case.rulesHtml')}</div>
       <div class="two-col">
         <div>
           <div class="card">
-            <h2 class="case-title">1. 輸入資料（可切換以觀察影響）</h2>
-            <div id="input-toggles">${[['exposures', '外部曝險（EASM）'], ['epss', 'EPSS／KEV 利用可能性'], ['identities', '身分與權限'], ['misconfig', '設定基準偏差'], ['controls', '既有控制措施'], ['threatIntel', '威脅情資'], ['topology', '網路拓樸／信任關係（攻擊路徑）']].map(([k, l]) => `<label class="checkbox-row"><input type="checkbox" data-input="${k}" ${params.inputs[k] ? 'checked' : 'disabled'}> ${l}</label>`).join('')}</div>
-            <div class="range-row"><label for="inv">模擬資產清冊完整度</label><input type="range" id="inv" min="0" max="100" step="1" value="100"><span id="inv-v">100%</span></div>
-            <label class="checkbox-row">風險胃納 <select id="appetite"><option value="strict">嚴格</option><option value="balanced" selected>平衡</option><option value="tolerant">寬鬆</option></select></label>
-            <details id="weights"><summary>權重（進階）</summary>${Object.keys(params.weights).map(k => `<div class="range-row"><label for="w-${k}">${WEIGHT_LABEL[k]}</label><input type="range" id="w-${k}" data-weight="${k}" min="0" max="2" step="0.1" value="${params.weights[k]}"><span id="w-${k}-v">${params.weights[k]}</span></div>`).join('')}<label class="checkbox-row"><input type="checkbox" id="paired-weights">同時調整兩項權重</label><div class="small" id="stability"></div></details>
-            <h3>分享報告</h3>
-            <p class="small">管理摘要僅含統計與提醒。去識別技術版保留代碼、分數與路徑，仍可能由關聯辨識來源。請先核對分享範圍。</p>
-            <div class="btn-row"><button class="btn small" id="copy-summary">複製管理摘要</button><button class="btn small secondary" id="dl-safe">下載去識別技術版 JSON</button></div>
-            <h3>完整技術資料</h3>
-            <p class="small">限授權人員使用。重設會清除本頁試算，無法刪除下載檔與系統剪貼簿。</p>
-            <div class="btn-row"><button class="btn small secondary" id="reset">重設</button><button class="btn small secondary" id="dl-json">下載完整 JSON（output-schema 格式）</button><button class="btn small secondary" id="copy-md">複製完整 Markdown</button></div>
+            <h2 class="case-title">${esc(tx('case.inputs'))}</h2>
+            <div id="input-toggles">${['exposures', 'epss', 'identities', 'misconfig', 'controls', 'threatIntel', 'topology'].map(k => `<label class="checkbox-row"><input type="checkbox" data-input="${k}" ${params.inputs[k] ? 'checked' : 'disabled'}> ${esc(tx(`case.input.${k}`))}</label>`).join('')}</div>
+            <div class="range-row"><label for="inv">${esc(tx('case.inventory'))}</label><input type="range" id="inv" min="0" max="100" step="1" value="100"><span id="inv-v">100%</span></div>
+            <label class="checkbox-row">${esc(tx('case.appetite'))} <select id="appetite"><option value="strict">${esc(tx('case.appetite.strict'))}</option><option value="balanced" selected>${esc(tx('case.appetite.balanced'))}</option><option value="tolerant">${esc(tx('case.appetite.tolerant'))}</option></select></label>
+            <details id="weights"><summary>${esc(tx('case.weights'))}</summary>${Object.keys(params.weights).map(k => `<div class="range-row"><label for="w-${k}">${esc(tx(`case.weight.${k}`))}</label><input type="range" id="w-${k}" data-weight="${k}" min="0" max="2" step="0.1" value="${params.weights[k]}"><span id="w-${k}-v">${params.weights[k]}</span></div>`).join('')}<label class="checkbox-row"><input type="checkbox" id="paired-weights">${esc(tx('case.paired'))}</label><div class="small" id="stability"${zhAttr()}></div></details>
+            <h3>${esc(tx('case.share'))}</h3>
+            <p class="small">${esc(tx('case.shareNote'))}</p>
+            <div class="btn-row"><button class="btn small" id="copy-summary">${esc(tx('case.copySummary'))}</button><button class="btn small secondary" id="dl-safe">${esc(tx('case.dlSafe'))}</button></div>
+            <h3>${esc(tx('case.full'))}</h3>
+            <p class="small">${esc(tx('case.fullNote'))}</p>
+            <div class="btn-row"><button class="btn small secondary" id="reset">${esc(tx('case.reset'))}</button><button class="btn small secondary" id="dl-json">${esc(tx('case.dlJson'))}</button><button class="btn small secondary" id="copy-md">${esc(tx('case.copyMd'))}</button></div>
           </div>
           <div id="case-progress" role="status"></div>
-          <button id="case-cancel" hidden>取消分析</button>
-          <button id="case-retry" hidden>重新分析</button>
+          <button id="case-cancel" hidden>${esc(tx('case.cancel'))}</button>
+          <button id="case-retry" hidden>${esc(tx('case.retry'))}</button>
           <div id="case-output"></div>
         </div>
         <aside>
-          <div class="card"><strong>輸入資料檔</strong><div class="doc-toc">${['assets.csv', 'vulnerabilities.csv', 'identities.csv', 'misconfigurations.csv', 'controls.json', 'threat-intel.json', 'topology.json', 'exposures.json', 'scope.json'].map(f => `<a href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/examples/synthetic-org/${f}" target="_blank" rel="noopener">${f}</a>`).join('')}</div>
-          <p class="small">授權範圍：${esc(auth?.authorization_reference || '未提供')}；主動測試授權：<strong>${auth?.active_testing_authorized === true ? '是' : '否'}</strong>；外部掃描授權：<strong>${auth?.external_scanning_authorized === true ? '是' : '否'}</strong>；管理摘要遮罩識別資訊：<strong>${data.scope?.reporting?.mask_identifiers === false ? '否' : '是（預設）'}</strong></p></div>
-          <div class="card" id="rules-card"><strong>示範規則摘要</strong><p class="small">${window.DEMO.rulesSummary().map(esc).join('<br>')}</p></div>
+          <div class="card"><strong>${esc(tx('case.files'))}</strong><div class="doc-toc">${['assets.csv', 'vulnerabilities.csv', 'identities.csv', 'misconfigurations.csv', 'controls.json', 'threat-intel.json', 'topology.json', 'exposures.json', 'scope.json'].map(f => `<a href="https://github.com/chinchiang/GartnerPreemptiveCybersecurity_Claude/blob/main/examples/synthetic-org/${f}" target="_blank" rel="noopener">${f}</a>`).join('')}</div>
+          <p class="small">${esc(tx('case.scope'))}${esc(auth?.authorization_reference || tx('case.notGiven'))}${esc(tx('case.activeTesting'))}<strong>${yesNo(auth?.active_testing_authorized === true)}</strong>${esc(tx('case.externalScanning'))}<strong>${yesNo(auth?.external_scanning_authorized === true)}</strong>${esc(tx('case.masking'))}<strong>${data.scope?.reporting?.mask_identifiers === false ? yesNo(false) : esc(tx('case.yesDefault'))}</strong></p></div>
+          <div class="card" id="rules-card"><strong>${esc(tx('case.rulesSummary'))}</strong><p class="small"${zhAttr()}>${window.DEMO.rulesSummary().map(esc).join('<br>')}</p></div>
         </aside>
       </div>
-      ${subheading('APPENDIX', '附錄')}
-      ${data.expectedOutput ? docDetails('預期輸出（examples/expected-output.md）', data.expectedOutput, { shift: 2 }) : ''}
-      ${D.extra.syntheticReadme ? docDetails('合成資料說明（examples/synthetic-org/README.md）', D.extra.syntheticReadme, { shift: 2 }) : ''}`;
+      ${subheading('APPENDIX', esc(tx('case.appendix')))}
+      ${data.expectedOutput ? docDetails(tx('case.expectedOutput'), data.expectedOutput, { shift: 2, zhOnly: true }) : ''}
+      ${D.extra.syntheticReadme ? docDetails(tx('case.syntheticReadme'), D.extra.syntheticReadme, { shift: 2, zhOnly: true }) : ''}`;
     let last;
     // 資產名稱：讀 analyze() 結果裡正規化過的資產（R.rows，#262），清單裡有 null 時不出錯
     const assetName = (R) => (id) => R.rows.assets.find(a => a.asset_id === id)?.name || id;
     const categoryName = { assets: '資產', vulnerabilities: '弱點', identities: '身分', misconfigurations: '設定基準',
       exposures: '外部曝險', controls: '控制措施', threatIntel: '威脅情資', topology: '拓樸', epss: 'EPSS/KEV' };
     function changeLabel(c) {
-      return WEIGHT_LABEL[c.key] + '調至 ' + c.weight + ' → ' + c.priority;
+      return weightZh(c.key) + '調至 ' + c.weight + ' → ' + c.priority;
     }
 
     function weightNote(R, index) {
       const changes = R.report.exposure_priorities.items[index].weight_changes;
       if (!changes.length) return R.report.data_quality.decision_review.weight_trials ? '<br>本次未跨級' : '';
-      return '<details><summary>權重敏感</summary>' + changes.map(c => esc(changeLabel(c))).join('<br>') + '</details>';
+      return `<details><summary${enAttr()}>${esc(tx('case.weightSensitive'))}</summary>` + changes.map(c => esc(changeLabel(c))).join('<br>') + '</details>';
     }
 
     function showStability() {
@@ -859,7 +904,7 @@
       const changed = trials.filter(t => t.changes.length);
       const p1 = changed.filter(t => t.changes.some(c => (c.before.priority === 'P1') !== (c.after.priority === 'P1')));
       const label = t => Object.entries(t.update ?? { [t.key]: t.weight })
-        .map(([key, value]) => esc(WEIGHT_LABEL[key]) + '調至 ' + value).join('、');
+        .map(([key, value]) => esc(weightZh(key)) + '調至 ' + value).join('、');
       target.innerHTML = `每次調整${paired ? '兩項' : '一項'}權重，各 ±0.1，同分並列。共 ${trials.length} 次試算，其中 ${changed.length} 次改變優先級或名次，${p1.length} 次改變 P1 名單。<details><summary>查看變動明細</summary><ul>${changed.map(t =>
         `<li>${label(t)}，${t.changes.map(({ id, before, after }) =>
           `${esc(id)}（${before.priority} 第 ${before.rank} 名 → ${after.priority} 第 ${after.rank} 名）`).join('、')}</li>`).join('')}</ul></details>`;
@@ -881,7 +926,7 @@
       retry.hidden = false;
     }
     cancel.addEventListener('click', () => {
-      stop('已取消分析，沒有可匯出的結果。');
+      stop(tx('case.cancelled'));
       retry.focus();
     });
     retry.addEventListener('click', draw);
@@ -905,31 +950,31 @@
       retry.hidden = true;
       let R;
       try {
-        if (large && !await stage('1/3 正在分析曝險與路徑…')) return;
+        if (large && !await stage(tx('case.progress1'))) return;
         R = window.DEMO.analyze(data, params);
         if (!R.refused) {
-          if (large && !await stage('2/3 正在複核權重與產生報告…')) return;
+          if (large && !await stage(tx('case.progress2'))) return;
           R.report = window.DEMO.toSchema(R, data, 'demo-engine (website) / skill 1.0.0');
-          if (large && !await stage('3/3 正在顯示分析結果…')) return;
+          if (large && !await stage(tx('case.progress3'))) return;
           renderResults(R);
           last = R;
           showStability();
         }
       } catch (error) {
         if (error?.code !== 'PATH_LIMIT') {
-          stop('分析未完成，請檢查資料或調整設定後重新分析。');
+          stop(tx('case.failed'));
           return;
         }
         R = { refused: true, reason: error.message };
       }
       output.setAttribute('aria-busy', 'false');
       progress.classList.add('sr-only');
-      progress.textContent = R.refused ? '' : '分析完成，共 ' + R.findings.length + ' 筆發現。';
+      progress.textContent = R.refused ? '' : tx('case.done', { n: R.findings.length });
       if (document.activeElement === cancel) $('#reset').focus();
       cancel.hidden = true;
       buttons.forEach(b => { b.disabled = !!R.refused; });
       if (R.refused) {
-        $('#case-output').innerHTML = `<p role="alert" class="callout danger">${esc(R.reason)}</p>`;
+        $('#case-output').innerHTML = `<p role="alert" class="callout danger"${zhAttr()}>${esc(R.reason)}</p>`;
       }
     }
     function renderResults(R) {
@@ -948,16 +993,17 @@
       const segmentNote = segmentNotes(evidence.segments);
       const trial = new Map(evidence.without_entry.map(f => [f.finding_id, f]));
       const inventory = window.DEMO.inventoryView(R.rows.assets, R.params.inventoryCompleteness).basis;
-      $('#case-output').innerHTML = `
-        <p id="inventory-summary">模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${inventory.authorized_assets} 筆，本次納入 ${inventory.analyzed_assets} 筆。${inventory.analyzed_assets ? '' : '沒有可分析的資產，無法判斷風險。'}</p>
-        <div class="card" id="decision-review"><button type="button" id="decision-toggle" aria-expanded="false" aria-controls="decision-lines" title="展開或收合決策依據、預算與驗收"><strong>決策前複核</strong></button> ${esc(R.report.executive_summary.decision_note)}
-          <br>空白或停用 ${review.empty_or_disabled.map(key => categoryName[key]).join("、") || "無"}，連線期間不全 ${review.incomplete_periods} 筆。單項權重各調整 ±0.1，共 ${review.weight_trials} 次，僅比較優先級。<div id="decision-lines" hidden></div></div>
-        ${evidence.rejected_observations || evidence.ambiguous_pairs || evidence.conflicting_pairs ? `<p>觀測日不符 ${evidence.rejected_observations} 筆，缺獨立代碼或說明 ${evidence.ambiguous_pairs} 組，信任或同碼描述矛盾 ${evidence.conflicting_pairs} 組。請核對觀測日、連線代碼及原始紀錄。</p>` : ''}
-        ${R.missingSummary.length ? `<div class="callout warn"><strong>資料缺漏影響：</strong>${R.missingSummary.map(esc).join('；')}。請依各筆發現的資料齊備程度判讀，輸出應視為「初步」。</div>` : '<div class="callout ok">仍須人工審查與授權驗證。</div>'}
-        <div class="card"><h2 class="card-h">2. 曝險優先序（輸出 O1）</h2>
-        <p class="small">分數用於比較處理順序。資料齊備程度只反映輸入缺漏，不能表示事件發生機率或證據真實性。請由資產負責人複核。</p>
-        <div class="table-wrap"><table><thead><tr><th>優先序</th><th>資產</th><th>發現</th><th>分數</th><th>可能性</th><th>影響</th><th>資料齊備程度</th><th>判斷依據</th></tr></thead>
-        <tbody>${rows(R.findings, '曝險優先序', (f, index) => `<tr><td><span class="score ${f.priority}">${f.priority}</span>${weightNote(R, index)}</td><td>${esc(f.asset.name)}<br><span class="small">${esc(f.asset.type)}${f.asset.internet_exposed ? ' · 對外' : ''}</span></td><td>${esc(f.title)}<br><span class="small">${esc(f.vuln_id)} · CVSS ${f.cvss_base}</span></td><td><strong>${f.score}</strong><progress class="bar" aria-hidden="true" value="${f.score}" max="100"></progress></td><td>${window.DEMO.format1(f.likelihood)}</td><td>${window.DEMO.format1(f.impact)}</td><td>${f.confidence}${f.missing.length ? `<br><span class="small">缺：${f.missing.map(esc).join('、')}</span>` : ''}</td><td class="small">${f.factors.map(esc).join('；')}<details><summary>核對來源與試算</summary>vulnerabilities.csv · ${esc(f.finding_id)}<br>assets.csv · ${esc(f.asset_id)}
+      const z = zhAttr(), en = enAttr(), th = (keys) => keys.map(k => `<th>${esc(tx(`case.col.${k}`))}</th>`).join('');
+      $('#case-output').innerHTML = `${window.I18N.notice(esc(tx('case.reportNote')))}
+        <p id="inventory-summary"${z}>模擬清冊完整度 ${R.params.inventoryCompleteness}%，授權清冊共 ${inventory.authorized_assets} 筆，本次納入 ${inventory.analyzed_assets} 筆。${inventory.analyzed_assets ? '' : '沒有可分析的資產，無法判斷風險。'}</p>
+        <div class="card" id="decision-review"><button type="button" id="decision-toggle" aria-expanded="false" aria-controls="decision-lines" title="${esc(tx('case.decisionToggle'))}"><strong>${esc(tx('case.decisionReview'))}</strong></button> ${zhSpan(`${esc(R.report.executive_summary.decision_note)}
+          <br>空白或停用 ${review.empty_or_disabled.map(key => categoryName[key]).join("、") || "無"}，連線期間不全 ${review.incomplete_periods} 筆。單項權重各調整 ±0.1，共 ${review.weight_trials} 次，僅比較優先級。`)}<div id="decision-lines" hidden></div></div>
+        ${evidence.rejected_observations || evidence.ambiguous_pairs || evidence.conflicting_pairs ? `<p${z}>觀測日不符 ${evidence.rejected_observations} 筆，缺獨立代碼或說明 ${evidence.ambiguous_pairs} 組，信任或同碼描述矛盾 ${evidence.conflicting_pairs} 組。請核對觀測日、連線代碼及原始紀錄。</p>` : ''}
+        ${R.missingSummary.length ? `<div class="callout warn"${z}><strong>資料缺漏影響：</strong>${R.missingSummary.map(esc).join('；')}。請依各筆發現的資料齊備程度判讀，輸出應視為「初步」。</div>` : `<div class="callout ok">${esc(tx('case.reviewOk'))}</div>`}
+        <div class="card"><h2 class="card-h">${esc(tx('case.o1.title'))}</h2>
+        <p class="small">${esc(tx('case.o1.note'))}</p>
+        <div class="table-wrap"><table><thead><tr>${th(['priority', 'asset', 'finding', 'score', 'likelihood', 'impact', 'confidence', 'basis'])}</tr></thead>
+        <tbody${z}>${rows(R.findings, tx('case.o1'), (f, index) => `<tr><td><span class="score ${f.priority}">${f.priority}</span>${weightNote(R, index)}</td><td>${esc(f.asset.name)}<br><span class="small">${esc(f.asset.type)}${f.asset.internet_exposed ? enSpan(esc(tx('case.internetExposed'))) : ''}</span></td><td>${esc(f.title)}<br><span class="small">${esc(f.vuln_id)} · CVSS ${f.cvss_base}</span></td><td><strong>${f.score}</strong><progress class="bar" aria-hidden="true" value="${f.score}" max="100"></progress></td><td>${window.DEMO.format1(f.likelihood)}</td><td>${window.DEMO.format1(f.impact)}</td><td>${f.confidence}${f.missing.length ? `<br><span class="small">${enSpan(esc(tx('case.missing')))}${f.missing.map(esc).join('、')}</span>` : ''}</td><td class="small">${f.factors.map(esc).join('；')}<details><summary${en}>${esc(tx('case.checkSources'))}</summary>vulnerabilities.csv · ${esc(f.finding_id)}<br>assets.csv · ${esc(f.asset_id)}
           <br>${esc(calibrationNote(review.calibration[index]))}
           <br>${esc(rankNote(ranks.get(f.finding_id)))}
           <br>${esc(auditNote(review.score_audit, index))}<br>${esc(precisionNote(review,index))}
@@ -967,23 +1013,23 @@
           <br>利用與情資加分 ${f.sensitivity.signal_sum}，控制減分 ${f.sensitivity.control_credit}
           <br>相關訊號只取最高項 → ${f.sensitivity.strongest_only.score}（${f.sensitivity.strongest_only.priority}）
           <br>保留缺口但不扣控制分 → ${f.sensitivity.without_credit.score}（${f.sensitivity.without_credit.priority}）</details>
-          ${[f.sensitivity.strongest_only, f.sensitivity.without_credit].some(s => s.priority !== f.priority) ? '<strong>試算跨級，請複核</strong>' : ''}
-          ${f.score === 0 ? '零分仍有不確定性，請核對控制成效及資料缺漏。' : ''}</td></tr>`)}</tbody></table></div>
-        <p class="small">門檻（分數）：P1 ≥ ${R.thresholds[0]}、P2 ≥ ${R.thresholds[1]}、P3 ≥ ${R.thresholds[2]}（風險胃納：${{ strict: '嚴格', balanced: '平衡', tolerant: '寬鬆' }[R.params.riskAppetite]}）</p></div>
-        <div class="card"><h2 class="card-h">3. 攻擊路徑假設（輸出 O2）</h2>
-        ${R.hypotheses.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>路徑（入口 → 目標）</th><th>跳數</th><th>可行性（0–10）</th><th>假設依據</th><th>控制覆蓋（阻斷成效待查）</th><th>狀態</th></tr></thead><tbody>${rows(R.hypotheses, '攻擊路徑假設', (h, i) => `<tr><td>${esc(h.id)}</td><td>internet → ${h.nodes.map(assetName(R)).map(esc).join(' → ')}</td><td>${h.hops}</td><td><strong>${h.feasibility}</strong><progress class="bar" aria-hidden="true" value="${h.feasibility * 10}" max="100"></progress></td><td class="small">${h.edges.map(e => esc(e.via)).join(' → ')}<details><summary>核對拓樸與必要條件</summary>${esc(evidence.path_basis[i])}<br>${esc(pathNote(review.path_checks[i]))}<br>${esc(evidenceNote(review.path_assurance.support,i) + stepNote(review.path_assurance.routes[i]))}<br>${esc(segmentNote(h))}<br>topology.json · internet → ${h.nodes.map(esc).join(' → ')}（待驗證）<br>${h.conditions.map(esc).join('<br>')}</details></td><td class="small">${h.coverage.map(esc).join('<br>') || '無覆蓋紀錄'}</td><td><span class="pill">${esc(h.status)}</span><br>${esc(R.report.attack_path_hypotheses.items[i].period_review)}</td></tr>`)}</tbody></table></div>` : R.params.inputs.topology ? '<p>已提供拓樸，授權範圍與跳數限制內未找到符合條件的路徑。仍須確認資料是否完整。</p>' : '<p>未提供拓樸資料，無法產生攻擊路徑假設（改為僅依單一資產曝險排序）。</p>'}
-        <p class="small">「假設」表示依據拓樸與弱點推論的可能路徑，<strong>未經驗證</strong>；驗證需授權的安全測試。</p></div>
-        <div class="card"><h2 class="card-h">4. 改善建議（輸出 O3）</h2>
-        <div class="table-wrap"><table><thead><tr><th>優先</th><th>資產</th><th>行動</th><th>負責</th><th>工作量</th><th>驗證方式</th><th>核准</th></tr></thead><tbody>${rows(R.recs, '改善建議', (r, i) => `<tr><td><span class="score ${r.priority}">${r.priority}</span></td><td>${esc(r.asset)}<br>${esc(r.finding_id)}</td><td>${esc(r.plan.kind)} · ${esc(r.action)}
-          <details><summary>變更與追蹤</summary>建議 ${review.follow_up[i].review_days} 天內複核，${esc(review.follow_up[i].checkpoint)}<br>${esc(r.plan.impact)}<br>${esc(r.plan.dependency)}<br>補償措施建議：${esc(r.plan.compensation)}<br>殘餘風險：${esc(r.plan.residual)}</details></td><td>${esc(r.owner)}</td><td>${esc(r.effort)}</td><td class="small">${esc(r.verify)}</td><td class="small">${esc(r.approval)}</td></tr>`)}</tbody></table></div>
-        ${R.compensating.length ? `<h3>補償控制缺口</h3><ul>${R.compensating.map(c => `<li><strong>${esc(c.control)}</strong>：缺口 ${esc(c.gaps)}${c.note ? `（${esc(c.note)}）` : ''}</li>`).join('')}</ul>` : ''}</div>
+          ${[f.sensitivity.strongest_only, f.sensitivity.without_credit].some(s => s.priority !== f.priority) ? `<strong${en}>${esc(tx('case.crossesLevel'))}</strong>` : ''}
+          ${f.score === 0 ? enSpan(esc(tx('case.zeroScore'))) : ''}</td></tr>`)}</tbody></table></div>
+        <p class="small">${esc(tx('case.thresholds'))}${[0, 1, 2].map(i => `P${i + 1} ≥ ${R.thresholds[i]}`).join(isEn() ? ', ' : '、')}${esc(tx('case.thresholdsAppetite', { appetite: tx(`case.appetite.${R.params.riskAppetite}`) }))}</p></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.o2.title'))}</h2>
+        ${R.hypotheses.length ? `<div class="table-wrap"><table><thead><tr><th>#</th>${th(['path', 'hops', 'feasibility', 'hypothesisBasis', 'coverage', 'status'])}</tr></thead><tbody${z}>${rows(R.hypotheses, tx('case.o2'), (h, i) => `<tr><td>${esc(h.id)}</td><td>internet → ${h.nodes.map(assetName(R)).map(esc).join(' → ')}</td><td>${h.hops}</td><td><strong>${h.feasibility}</strong><progress class="bar" aria-hidden="true" value="${h.feasibility * 10}" max="100"></progress></td><td class="small">${h.edges.map(e => esc(e.via)).join(' → ')}<details><summary${en}>${esc(tx('case.checkTopology'))}</summary>${esc(evidence.path_basis[i])}<br>${esc(pathNote(review.path_checks[i]))}<br>${esc(evidenceNote(review.path_assurance.support,i) + stepNote(review.path_assurance.routes[i]))}<br>${esc(segmentNote(h))}<br>topology.json · internet → ${h.nodes.map(esc).join(' → ')}（待驗證）<br>${h.conditions.map(esc).join('<br>')}</details></td><td class="small">${h.coverage.map(esc).join('<br>') || enSpan(esc(tx('case.noCoverage')))}</td><td><span class="pill">${esc(h.status)}</span><br>${esc(R.report.attack_path_hypotheses.items[i].period_review)}</td></tr>`)}</tbody></table></div>` : R.params.inputs.topology ? `<p>${esc(tx('case.noPaths'))}</p>` : `<p>${esc(tx('case.noTopology'))}</p>`}
+        <p class="small">${tx('case.o2.noteHtml')}</p></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.o3.title'))}</h2>
+        <div class="table-wrap"><table><thead><tr>${th(['prio', 'asset', 'action', 'owner', 'effort', 'verify', 'approval'])}</tr></thead><tbody${z}>${rows(R.recs, tx('case.o3'), (r, i) => `<tr><td><span class="score ${r.priority}">${r.priority}</span></td><td>${esc(r.asset)}<br>${esc(r.finding_id)}</td><td>${esc(r.plan.kind)} · ${esc(r.action)}
+          <details><summary${en}>${esc(tx('case.changeTracking'))}</summary>建議 ${review.follow_up[i].review_days} 天內複核，${esc(review.follow_up[i].checkpoint)}<br>${esc(r.plan.impact)}<br>${esc(r.plan.dependency)}<br>補償措施建議：${esc(r.plan.compensation)}<br>殘餘風險：${esc(r.plan.residual)}</details></td><td>${esc(r.owner)}</td><td>${esc(r.effort)}</td><td class="small">${esc(r.verify)}</td><td class="small">${esc(r.approval)}</td></tr>`)}</tbody></table></div>
+        ${R.compensating.length ? `<h3>${esc(tx('case.compensating'))}</h3><ul${z}>${R.compensating.map(c => `<li><strong>${esc(c.control)}</strong>：缺口 ${esc(c.gaps)}${c.note ? `（${esc(c.note)}）` : ''}</li>`).join('')}</ul>` : ''}</div>
         ${comparisonPanel(R)}
-        <div class="card"><h2 class="card-h">5. 安全驗證計畫（輸出 O4，僅為提案）</h2>
-        <div class="table-wrap"><table><thead><tr><th>#</th><th>待驗證假設</th><th>方法</th><th>授權狀態</th><th>範圍排除</th><th>成功準則</th></tr></thead><tbody>${rows(R.validation, '安全驗證計畫', v => `<tr><td>${v.id}</td><td>${esc(v.hypothesis)}</td><td>${esc(v.method)}</td><td>${esc(v.requires)}</td><td class="small">${v.scope_exclusions.map(esc).join('；') || '—'}</td><td>${esc(v.success)}</td></tr>`) || '<tr><td colspan="6">無攻擊路徑假設，無驗證計畫。</td></tr>'}</tbody></table></div></div>
-        <div class="card"><h2 class="card-h">6. 人工審查點（必經）</h2><ol class="steps">${R.reviewPoints.map(p => `<li><strong>${esc(p.stage)}</strong>（${esc(p.who)}）：${esc(p.what)}</li>`).join('')}</ol></div>
-        <div class="card"><h2 class="card-h">7. 管理摘要（輸出 O5）</h2>${md(R.summary.header)}<p>${esc(R.report.executive_summary.decision_note)}</p>${md(R.summary.text)}<p class="small">${R.summary.masked ? '摘要以本次清冊的流水號代替資產識別資訊。完整技術報告仍含原始資料，分享前請另行檢查。' : ''}正文 ${R.summary.length} 字（規格：≤ 300 字；對象列不計）。</p></div>
-        <div class="card"><h2 class="card-h">8. 追蹤指標（輸出 O6）</h2><div class="table-wrap"><table><thead><tr><th>指標</th><th>目前值</th><th>示範目標</th><th>本機判定</th></tr></thead><tbody>${R.metrics.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.value)}</td><td>${esc(m.target)}</td><td>${esc(m.status)}</td></tr>`).join('')}</tbody></table></div>
-        <h3>後續追蹤（示範時間軸）</h3><div class="timeline">${[['T+0', '產出初版優先序與假設；提交人工審查'], ['T+2 天', '系統擁有者確認 P1 排序；CISO 決定是否授權外部驗證'], ['T+7 天', '對外曝露 P1 完成修補或緩解；重新執行分析比較差異'], ['T+14 天', '完成授權驗證；更新攻擊路徑狀態（已阻斷／仍可行）'], ['每週', '追蹤指標更新；範圍與資料品質再確認']].map(([t, d]) => `<div class="ev"><strong>${t}</strong> ${d}</div>`).join('')}</div></div>`;
+        <div class="card"><h2 class="card-h">${esc(tx('case.o4.title'))}</h2>
+        <div class="table-wrap"><table><thead><tr><th>#</th>${th(['hypothesis', 'method', 'authorization', 'exclusions', 'success'])}</tr></thead><tbody${R.validation.length ? z : ''}>${rows(R.validation, tx('case.o4'), v => `<tr><td>${v.id}</td><td>${esc(v.hypothesis)}</td><td>${esc(v.method)}</td><td>${esc(v.requires)}</td><td class="small">${v.scope_exclusions.map(esc).join('；') || '—'}</td><td>${esc(v.success)}</td></tr>`) || `<tr><td colspan="6">${esc(tx('case.noValidation'))}</td></tr>`}</tbody></table></div></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.s6.title'))}</h2><ol class="steps"${z}>${R.reviewPoints.map(p => `<li><strong>${esc(p.stage)}</strong>（${esc(p.who)}）：${esc(p.what)}</li>`).join('')}</ol></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.s7.title'))}</h2>${zhDoc(`${md(R.summary.header)}<p>${esc(R.report.executive_summary.decision_note)}</p>${md(R.summary.text)}`)}<p class="small">${R.summary.masked ? esc(tx('case.maskedNote')) : ''}${esc(tx('case.summaryLength', { n: R.summary.length }))}</p></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.s8.title'))}</h2><div class="table-wrap"><table><thead><tr>${th(['metric', 'current', 'target', 'judgement'])}</tr></thead><tbody${z}>${R.metrics.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.value)}</td><td>${esc(m.target)}</td><td>${esc(m.status)}</td></tr>`).join('')}</tbody></table></div>
+        <h3>${esc(tx('case.timeline'))}</h3><div class="timeline">${[['T+0', 'case.t0'], [tx('case.days2'), 'case.t2'], [tx('case.days7'), 'case.t7'], [tx('case.days14'), 'case.t14'], [tx('case.weekly'), 'case.tWeekly']].map(([t, d]) => `<div class="ev"><strong>${esc(t)}</strong> ${esc(tx(d))}</div>`).join('')}</div></div>`;
       const tables = $$('.table-wrap', output);
       for (const wrap of tables) {
         wrap.tabIndex = 0;
@@ -994,8 +1040,8 @@
         const wrap = tables.find(t => t.getAttribute('aria-label').includes(label));
         const controls = document.createElement('div');
         controls.className = 'btn-row';
-        controls.innerHTML = `<button class="btn small" aria-label="${label}上一頁">上一頁</button>
-          <span role="status"></span><button class="btn small" aria-label="${label}下一頁">下一頁</button>`;
+        controls.innerHTML = `<button class="btn small" aria-label="${esc(tx('case.prevLabel', { label }))}">${esc(tx('case.prev'))}</button>
+          <span role="status"></span><button class="btn small" aria-label="${esc(tx('case.nextLabel', { label }))}">${esc(tx('case.next'))}</button>`;
         const [prev, next] = $$('button', controls);
         let start = 0;
         function move(delta) {
@@ -1003,7 +1049,7 @@
           if (delta) $('tbody', wrap).innerHTML = html(start);
           prev.disabled = start === 0;
           next.disabled = start + size >= count;
-          $('span', controls).textContent = `${label}第 ${start + 1} 至 ${Math.min(start + size, count)} 筆，共 ${count} 筆`;
+          $('span', controls).textContent = tx('case.pageStatus', { label, from: start + 1, to: Math.min(start + size, count), count });
           if (delta && (prev.disabled || next.disabled)) (prev.disabled ? next : prev).focus();
         }
         prev.onclick = () => move(-size);
@@ -1061,43 +1107,47 @@
       $$('[data-input]', el).forEach(c => { c.checked = !c.disabled; });
       $('#inv').value = def.inventoryCompleteness; $('#appetite').value = def.riskAppetite;
       $$('[data-weight]', el).forEach(r => { r.value = def.weights[r.dataset.weight]; });
-      setParamsFromUI(); draw(); toast('已重設為預設參數');
+      setParamsFromUI(); draw(); toast(tx('toast.paramsReset'));
     });
-    const restricted = '完整技術報告含資產、弱點、網路關係、負責人及所選方案的經費與回報狀態。';
-    $('#dl-json').addEventListener('click', () => last && exportReport(() => last.report, 'preemptive-analysis-output.json', restricted + '完整 JSON 另含已填的逐項工時、時薪及預算配置。'));
-    $('#copy-md').addEventListener('click', () => last && exportReport(() => reportMd(last), null, restricted));
+    const restricted = () => tx('case.restricted');
+    $('#dl-json').addEventListener('click', () => last && exportReport(() => last.report, 'preemptive-analysis-output.json', restricted() + tx('case.restrictedJson')));
+    $('#copy-md').addEventListener('click', () => last && exportReport(() => reportMd(last), null, restricted()));
     $('#dl-safe').addEventListener('click', () => last && exportReport(() => window.DEMO.shareReport(last, true),
-      'deidentified-analysis.json', '去識別技術版仍含分數與路徑關聯。'));
+      'deidentified-analysis.json', tx('case.safeNote')));
     $('#copy-summary').addEventListener('click', () => last && exportReport(() => window.DEMO.shareReport(last)));
     draw();
   }
 
   // ---------- 證據與來源 ----------
   function viewSources(el, q) {
-    const TYPE = { gartner: 'Gartner 官方', 'third-party': '第三方／媒體', vendor: '廠商', 'platform-doc': '平臺官方文件', standard: '標準／公部門' };
+    const TYPE = Object.fromEntries(['gartner', 'third-party', 'vendor', 'platform-doc', 'standard'].map(k => [k, esc(tx(`sources.type.${k}`))]));
+    const sources = D.sources.map(localized), all = esc(tx('common.all'));
     const state = { type: q.type || 'all', verification: q.verification || 'all', text: '' };
     const evidence = D.extra.evidence || [];
     // 待處理與已完成分開呈現：混在一起時「（已完成）」前綴會被當成還沒做的事。
-    const pendingTodo = D.todo.filter(t => t.status !== 'done');
-    const doneTodo = D.todo.filter(t => t.status === 'done');
-    const todoTable = (items, heads, withDate = false) => `<div class="table-wrap"><table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}${withDate ? '<th>完成日</th>' : ''}</tr></thead><tbody>${items.map(t => `<tr><td>${md(t.item)}</td><td>${md(t.why)}</td><td>${md(t.how)}</td>${withDate ? `<td>${esc(t.resolvedAt || '')}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+    const todo = D.todo.map(localized);
+    const pendingTodo = todo.filter(t => t.status !== 'done');
+    const doneTodo = todo.filter(t => t.status === 'done');
+    const todoTable = (items, heads, withDate = false) => `<div class="table-wrap"><table><thead><tr>${heads.map(h => `<th>${esc(tx(h))}</th>`).join('')}${withDate ? `<th>${esc(tx('sources.done.date'))}</th>` : ''}</tr></thead><tbody>${items.map(t => `<tr><td>${md(t.item)}</td><td>${md(t.why)}</td><td>${md(t.how)}</td>${withDate ? `<td>${esc(t.resolvedAt || '')}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
     el.innerHTML = `
-      ${heading('/sources', '證據與來源')}
-      <p class="lead">所有引用之來源、發布日期（如有）、查閱日期、查證等級與付費牆狀態。Gartner 付費牆內容僅引用公開摘要或新聞稿；未讀全文者一律標示。查證等級：${Object.entries(VERIFICATION).map(([k, [l, c]]) => `<span class="pill ${c}">${l}</span>`).join('')}</p>
-      <div class="filters" role="search" aria-label="篩選來源"><label>類型 <select id="s-type"><option value="all">全部</option>${Object.entries(TYPE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label>查證等級 <select id="s-ver"><option value="all">全部</option>${Object.entries(VERIFICATION).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label>關鍵字 <input type="text" id="s-text" placeholder="標題、網址、備註"></label><span class="small" id="s-count" role="status"></span></div>
+      ${heading('/sources', esc(navName('sources')))}
+      <p class="lead">${tx('sources.leadHtml', { levels: Object.entries(VERIFICATION).map(([k, c]) => `<span class="pill ${c}">${esc(verLabelOf(k))}</span>`).join('') })}</p>
+      <div class="filters" role="search" aria-label="${esc(tx('sources.filters'))}"><label>${esc(tx('common.type'))} <select id="s-type"><option value="all">${all}</option>${Object.entries(TYPE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label>${esc(tx('sources.verification'))} <select id="s-ver"><option value="all">${all}</option>${Object.keys(VERIFICATION).map(k => `<option value="${k}">${esc(verLabelOf(k))}</option>`).join('')}</select></label><label>${esc(tx('common.keyword'))} <input type="text" id="s-text" placeholder="${esc(tx('sources.placeholder'))}"></label><span class="small" id="s-count" role="status"></span></div>
       <div id="src-list"></div>
-      ${subheading('OPEN ITEMS', `待驗證清單（${pendingTodo.length} 項待處理）`)}
-      ${todoTable(pendingTodo, ['項目', '為何待驗證', '下一步'])}
-      ${doneTodo.length ? `<h3>已完成（保留作為紀錄）</h3>${todoTable(doneTodo, ['項目', '結果', '後續'], true)}` : ''}
-      ${subheading('LINK CHECK', '連結檢查結果')}
-      <div class="card">${md(window.LINK_CHECK_NOTE || '尚未記錄。')}${D.extra.linkCheck ? docDetails('完整連結檢查表（link-check.md）', D.extra.linkCheck, { shift: 2 }) : ''}</div>
-      ${evidence.length ? `${subheading('RAW EVIDENCE', '原始證據檔（研究代理的查證紀錄，英文）')}<p class="small">這些是研究過程中逐條記錄的原始證據與查證等級，供核對「證據與來源」表使用；正體中文的整理版見 <a href="#/methodology">方法論導覽</a>。</p>${evidence.map(e => docDetails(e.title, e.body, { shift: 2 })).join('')}` : ''}`;
-    const verLabel = (s) => { const v = s.verification || (s.paywalled ? 'summary' : undefined); const m = VERIFICATION[v]; return m ? `<span class="pill ${m[1]}">${m[0]}</span>` : '<span class="pill">未標示</span>'; };
+      ${subheading('OPEN ITEMS', esc(tx('sources.openItems', { n: pendingTodo.length })))}
+      ${todoTable(pendingTodo, ['sources.todo.item', 'sources.todo.why', 'sources.todo.how'])}
+      ${doneTodo.length ? `<h3>${esc(tx('sources.done'))}</h3>${todoTable(doneTodo, ['sources.todo.item', 'sources.done.result', 'sources.done.followUp'], true)}` : ''}
+      ${subheading('LINK CHECK', esc(tx('sources.linkCheck')))}
+      <div class="card">${md(localText('LINK_CHECK_NOTE') || tx('sources.linkCheckNone'))}${D.extra.linkCheck ? docDetails(tx('sources.linkCheckTable'), D.extra.linkCheck, { shift: 2, zhOnly: true }) : ''}</div>
+      ${evidence.length ? `${subheading('RAW EVIDENCE', esc(tx('sources.evidence')))}<p class="small">${tx('sources.evidenceNoteHtml')}</p>${evidence.map(e => docDetails(e.title, e.body, { shift: 2, zhOnly: window.I18N.mostlyChinese(e.body), titleFromFile: true })).join('')}` : ''}`;
+    if (isEn()) $$('.doc-details .doc', el).forEach(markChinese);
+    const verLabel = (s) => { const v = s.verification || (s.paywalled ? 'summary' : undefined); const c = VERIFICATION[v]; return c ? `<span class="pill ${c}">${esc(verLabelOf(v))}</span>` : `<span class="pill">${esc(tx('sources.notStated'))}</span>`; };
     const searchable = (s) => [s.id, s.title, s.publisher, s.url, s.note, s.date].join(' ').toLowerCase();
     function draw() {
-      const list = D.sources.filter(s => (state.type === 'all' || s.type === state.type) && (state.verification === 'all' || (s.verification || (s.paywalled ? 'summary' : '')) === state.verification) && (!state.text || searchable(s).includes(state.text.toLowerCase())));
-      $('#s-count').textContent = `顯示 ${list.length} / ${D.sources.length} 筆`;
-      $('#src-list').innerHTML = `<div class="table-wrap"><table class="src-table"><thead><tr><th>ID</th><th>標題</th><th>發布者</th><th>發布日期</th><th>查閱日期</th><th>類型</th><th>查證等級</th><th>付費牆</th><th>備註／用途</th></tr></thead><tbody>${list.map(s => `<tr id="src-${esc(s.id)}" ${q.focus === s.id ? 'class="is-focus"' : ''}><td>${esc(s.id)}</td><td>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : `${esc(s.title)} <span class="pill">無公開連結</span>`}</td><td>${esc(s.publisher)}</td><td>${esc(s.date || '未標示')}</td><td>${esc(s.accessed)}</td><td>${TYPE[s.type] || esc(s.type)}</td><td>${verLabel(s)}</td><td>${s.paywalled ? (s.readFull ? '<span class="pill fact">是（已讀授權轉載全文）</span>' : '<span class="pill todo">是（僅公開摘要）</span>') : '否'}</td><td class="small">${md(s.note)}</td></tr>`).join('')}</tbody></table></div>`;
+      const list = sources.filter(s => (state.type === 'all' || s.type === state.type) && (state.verification === 'all' || (s.verification || (s.paywalled ? 'summary' : '')) === state.verification) && (!state.text || searchable(s).includes(state.text.toLowerCase())));
+      $('#s-count').textContent = tx('sources.count', { n: list.length, total: sources.length });
+      const col = (key) => `<th>${esc(tx(key))}</th>`;
+      $('#src-list').innerHTML = `<div class="table-wrap"><table class="src-table"><thead><tr><th>ID</th>${['sources.col.title', 'sources.col.publisher', 'sources.col.date', 'sources.col.accessed', 'common.type', 'sources.col.verification', 'sources.col.paywall', 'sources.col.note'].map(col).join('')}</tr></thead><tbody>${list.map(s => `<tr id="src-${esc(s.id)}" ${q.focus === s.id ? 'class="is-focus"' : ''}><td>${esc(s.id)}</td><td>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : `${esc(s.title)} <span class="pill">${esc(tx('sources.noLink'))}</span>`}</td><td>${esc(s.publisher)}</td><td>${esc(s.date || tx('sources.notStated'))}</td><td>${esc(s.accessed)}</td><td>${TYPE[s.type] || esc(s.type)}</td><td>${verLabel(s)}</td><td>${s.paywalled ? (s.readFull ? `<span class="pill fact">${esc(tx('sources.paywallFull'))}</span>` : `<span class="pill todo">${esc(tx('sources.paywallSummary'))}</span>`) : esc(tx('sources.no'))}</td><td class="small">${md(s.note)}</td></tr>`).join('')}</tbody></table></div>`;
       if (q.focus) { const f = document.getElementById(`src-${q.focus}`); if (f) f.scrollIntoView({ block: 'center' }); q.focus = null; }
     }
     $('#s-type').value = state.type; $('#s-ver').value = state.verification;
@@ -1110,16 +1160,17 @@
   // ---------- 部署 ----------
   function viewProtection(el) {
     const guide = D.guides.find(g => g.id === 'data-protection');
-    el.innerHTML = heading('/data-protection', guide.title) + '<article id="protection" class="doc card">' + md(guide.body) + '</article>';
+    // 英文模式的標題用導覽名稱（指南本身的標題是中文）
+    el.innerHTML = heading('/data-protection', isEn() ? esc(navName('dataProtection')) : guide.title) + '<article id="protection" class="doc card">' + zhOnlyDoc(md(guide.body)) + '</article>';
   }
   function viewDeploy(el) {
     const g = D.guides.find(x => x.id === 'deployment') || D.guides.find(x => x.platform === '' && /deploy/i.test(x.id));
-    el.innerHTML = `${heading('/deploy', '部署與維護')}<p><a href="#/data-protection">資料保護與安全使用</a></p><article class="doc card">${g ? md(g.body, { shift: 0 }) : '<p>尚無部署文件。</p>'}</article>
-      ${subheading('APPENDIX', '附錄')}
-      ${D.extra.verifyReport ? docDetails('最近一次驗證報告（verify-report.md）', D.extra.verifyReport, { shift: 2 }) : ''}
-      ${D.extra.readme ? docDetails('儲存庫 README', D.extra.readme, { shift: 2 }) : ''}`;
+    el.innerHTML = `${heading('/deploy', esc(navName('deploy')))}<p><a href="#/data-protection">${esc(navName('dataProtection'))}</a></p><article class="doc card">${g ? zhOnlyDoc(md(g.body, { shift: 0 })) : `<p>${esc(tx('deploy.empty'))}</p>`}</article>
+      ${subheading('APPENDIX', esc(tx('deploy.appendix')))}
+      ${D.extra.verifyReport ? docDetails(tx('deploy.verifyReport'), D.extra.verifyReport, { shift: 2, zhOnly: true }) : ''}
+      ${D.extra.readme ? docDetails(tx('deploy.readme'), D.extra.readme, { shift: 2, zhOnly: true }) : ''}`;
   }
-  function viewNotFound(el) { el.innerHTML = '<h1>找不到頁面</h1><p><a href="#/">回首頁</a></p>'; }
+  function viewNotFound(el) { el.innerHTML = `<h1>${esc(tx('notFound.title'))}</h1><p><a href="#/">${esc(tx('notFound.home'))}</a></p>`; }
 
   // ---------- 全站搜尋 ----------
   function buildIndex() {
@@ -1128,21 +1179,22 @@
       const sections = d.body.split(/\n(?=#{1,3} )/);
       for (const s of sections) {
         const t = (s.match(/^#{1,3}\s+(.*)/) || [])[1] || d.title;
-        idx.push({ kind: '研究', title: `${d.title} › ${t}`, text: s.replace(/[#*`>|]/g, ' '), href: `#/methodology?doc=${d.id}#${encodeURIComponent(window.MD.render(`# ${t}`).toc[0]?.id || '')}` });
+        idx.push({ kind: tx('search.kind.research'), title: `${d.title} › ${t}`, text: s.replace(/[#*`>|]/g, ' '), href: `#/methodology?doc=${d.id}#${encodeURIComponent(window.MD.render(`# ${t}`).toc[0]?.id || '')}` });
       }
     }
-    for (const i of D.io) idx.push({ kind: i.kind === 'input' ? 'Input' : 'Output', title: `${i.name} ${i.en}`, text: [i.purpose, i.sources, i.format, i.fallback, i.structure, i.example].join(' '), href: `#/io?focus=${i.id}` });
-    for (const s of D.stages) idx.push({ kind: '流程', title: `步驟 ${s.n} ${s.name}`, text: [s.purpose, s.processing, s.limits, s.humanDecision].join(' '), href: `#/process?stage=${s.id}` });
-    for (const p of D.platforms) idx.push({ kind: '平臺', title: p.name, text: [p.models, p.hosting, p.mechanism, p.limits, p.notes].join(' '), href: '#/platforms' });
-    for (const f of D.skills) idx.push({ kind: 'Skill', title: f.path, text: f.content, href: `#/skills?platform=${f.platform}&file=${encodeURIComponent(f.path)}` });
-    for (const g of D.guides) idx.push({ kind: '教學', title: g.title, text: g.body, href: g.platform ? `#/guides?platform=${g.platform}` : g.id === 'data-protection' ? '#/data-protection' : '#/deploy' });
-    for (const s of D.sources) idx.push({ kind: '來源', title: s.title, text: [s.url, s.publisher, s.note].join(' '), href: `#/sources?focus=${s.id}` });
-    for (const e of (D.extra.evidence || [])) idx.push({ kind: '證據檔', title: e.title, text: e.body, href: '#/sources' });
+    for (const i of D.io) idx.push({ kind: tx(i.kind === 'input' ? 'search.kind.input' : 'search.kind.output'), title: `${i.name} ${i.en}`, text: [i.purpose, i.sources, i.format, i.fallback, i.structure, i.example].join(' '), href: `#/io?focus=${i.id}` });
+    for (const s of D.stages) idx.push({ kind: tx('search.kind.process'), title: `${tx('search.step', { n: s.n })} ${s.name}`, text: [s.purpose, s.processing, s.limits, s.humanDecision].join(' '), href: `#/process?stage=${s.id}` });
+    for (const p of D.platforms) idx.push({ kind: tx('search.kind.platform'), title: p.name, text: [p.models, p.hosting, p.mechanism, p.limits, p.notes].join(' '), href: '#/platforms' });
+    for (const f of D.skills) idx.push({ kind: tx('search.kind.skill'), title: f.path, text: f.content, href: `#/skills?platform=${f.platform}&file=${encodeURIComponent(f.path)}` });
+    for (const g of D.guides) idx.push({ kind: tx('search.kind.guide'), title: g.title, text: g.body, href: g.platform ? `#/guides?platform=${g.platform}` : g.id === 'data-protection' ? '#/data-protection' : '#/deploy' });
+    for (const s of D.sources) idx.push({ kind: tx('search.kind.source'), title: s.title, text: [s.url, s.publisher, s.note].join(' '), href: `#/sources?focus=${s.id}` });
+    for (const e of (D.extra.evidence || [])) idx.push({ kind: tx('search.kind.evidence'), title: e.title, text: e.body, href: '#/sources' });
     return idx;
   }
-  let INDEX;
+  // 索引依目前語言建立（種類標籤會變）；內容本身只有中文，英文模式下照樣可以用中文搜到
+  let INDEX, indexLang;
   function search(qs) {
-    INDEX ||= buildIndex();
+    if (indexLang !== window.I18N.getLang()) { INDEX = buildIndex(); indexLang = window.I18N.getLang(); }
     const terms = qs.toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return [];
     return INDEX.map(e => {
@@ -1170,7 +1222,7 @@
     input.addEventListener('input', () => {
       const terms = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       const res = search(input.value);
-      box.innerHTML = res.map((r, i) => `<a href="${r.href}" role="option" id="search-opt-${i}" aria-selected="false"><div class="kind">${esc(r.kind)}</div><div>${hl(r.title, terms)}</div><div class="small">…${hl(r.snippet, terms)}…</div></a>`).join('') || (input.value.trim() ? '<a href="#/" role="option" id="search-opt-0" aria-selected="false">沒有結果</a>' : '');
+      box.innerHTML = res.map((r, i) => `<a href="${r.href}" role="option" id="search-opt-${i}" aria-selected="false"><div class="kind">${esc(r.kind)}</div><div lang="zh-Hant">${hl(r.title, terms)}</div><div class="small" lang="zh-Hant">…${hl(r.snippet, terms)}…</div></a>`).join('') || (input.value.trim() ? `<a href="#/" role="option" id="search-opt-0" aria-selected="false">${esc(tx('search.none'))}</a>` : '');
       input.setAttribute('aria-expanded', String(box.children.length > 0)); active = -1;
     });
     input.addEventListener('keydown', e => {
@@ -1190,20 +1242,50 @@
 
   // ---------- 初始化 ----------
   function init() {
-    $('.sidebar nav').innerHTML = `<div class="side-title">COMMAND CENTER</div>` + NAV.map(([g, items]) => `<div class="group">${g}</div>${items.map(([h, t, icon]) => `<a href="#${h}" data-icon="${icon}">${t}</a>`).join('')}`).join('');
-    const dock = $('#mobile-dock');
-    if (dock) dock.innerHTML = DOCK.map(navItem).filter(Boolean).map(([h, t, icon]) => `<a href="#${h}"><span aria-hidden="true">${icon}</span><small>${t.replace(/（.*）|／.*$/, '').slice(0, 5)}</small></a>`).join('');
-    if (!REPO_PUBLIC) for (const id of ['#repo-link', '#repo-footer']) { const n = $(id); if (n) n.hidden = true; }
-    // 最後更新時間：部署時才寫進 <meta name="last-updated">（repo 裡是空的，空的就維持 hidden），格式見 assets/last-updated.js
+    // 網站外框（側欄、行動版 dock、最後更新時間）：依目前語言產生，切換語言時重跑
     const updatedAt = $('meta[name="last-updated"]')?.content || '';
-    const updatedText = window.LAST_UPDATED?.formatLastUpdated(updatedAt);
-    if (updatedText) for (const id of ['#last-updated', '#last-updated-footer']) { const n = $(id); if (n) { n.innerHTML = `最後更新：<time datetime="${esc(updatedAt)}" title="${esc(updatedAt)}">${esc(updatedText)}</time>`; n.hidden = false; } }
+    const renderShell = () => {
+      $('.sidebar nav').innerHTML = `<div class="side-title">COMMAND CENTER</div>` + NAV.map(([g, items]) => `<div class="group">${esc(tx(`nav.group.${g}`))}</div>${items.map(([h, key, icon]) => `<a href="#${h}" data-icon="${icon}">${esc(navName(key))}</a>`).join('')}`).join('');
+      const dock = $('#mobile-dock');
+      if (dock) dock.innerHTML = DOCK.map(navItem).filter(Boolean).map(([h, key, icon]) => `<a href="#${h}"><span aria-hidden="true">${icon}</span><small>${esc(tx(`dock.${key}`))}</small></a>`).join('');
+      // 最後更新時間：部署時才寫進 <meta name="last-updated">（repo 裡是空的，空的就維持 hidden），中英格式見 assets/last-updated.js
+      const updatedText = window.LAST_UPDATED?.formatLastUpdated(updatedAt, window.I18N.getLang());
+      if (updatedText) for (const id of ['#last-updated', '#last-updated-footer']) { const n = $(id); if (n) { n.innerHTML = `${esc(tx('shell.updated'))}<time datetime="${esc(updatedAt)}" title="${esc(updatedAt)}">${esc(updatedText)}</time>`; n.hidden = false; } }
+    };
+    renderShell();
+    if (!REPO_PUBLIC) for (const id of ['#repo-link', '#repo-footer']) { const n = $(id); if (n) n.hidden = true; }
     $('#menu-btn').addEventListener('click', () => { const s = $('.sidebar'); s.classList.toggle('open'); $('#menu-btn').setAttribute('aria-expanded', s.classList.contains('open')); });
     const themeBtn = $('#theme-btn');
-    const applyTheme = (t) => { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); themeBtn.innerHTML = t === 'dark' ? '<span aria-hidden="true">☀︎</span><span class="btn-text"> 淺色</span>' : t === 'light' ? '<span aria-hidden="true">☾</span><span class="btn-text"> 深色</span>' : '<span aria-hidden="true">◐</span><span class="btn-text"> 主題</span>'; themeBtn.setAttribute('aria-label', `切換色彩主題（目前：${t === 'dark' ? '深色' : t === 'light' ? '淺色' : '跟隨系統'}）`); };
+    // 主題 → [按鈕圖示, 按鈕文字的 key, aria-label 裡「目前」的 key]；null 是跟隨系統
+    const THEME_BUTTON = { dark: ['☀︎', 'theme.button.toLight', 'theme.current.dark'], light: ['☾', 'theme.button.toDark', 'theme.current.light'],
+      system: ['◐', 'theme.button.system', 'theme.current.system'] };
+    const applyTheme = (t) => {
+      if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+      const [icon, label, current] = THEME_BUTTON[t] || THEME_BUTTON.system;
+      themeBtn.innerHTML = `<span aria-hidden="true">${icon}</span><span class="btn-text"> ${esc(tx(label))}</span>`;
+      themeBtn.setAttribute('aria-label', tx('theme.label', { current: tx(current) }));
+    };
     let theme = null; try { theme = localStorage.getItem('theme'); } catch { }
     applyTheme(theme);
     themeBtn.addEventListener('click', () => { theme = theme === 'dark' ? 'light' : theme === 'light' ? null : 'dark'; try { theme ? localStorage.setItem('theme', theme) : localStorage.removeItem('theme'); } catch { } applyTheme(theme); });
+    // 介面語言：切換後重填靜態文字（I18N.apply）、外框與目前頁面，路由與捲動位置不變
+    const langBtn = $('#lang-btn');
+    // 目前語言 → [按下後切換成的語言, 按鈕文字（切換後的語言）的 <span lang>]
+    const LANG_TOGGLE = { zh: ['en', 'en'], en: ['zh', 'zh-Hant'] };
+    const applyLangButton = () => {
+      langBtn.innerHTML = `<span aria-hidden="true" lang="${LANG_TOGGLE[window.I18N.getLang()][1]}">${esc(tx('lang.button'))}</span>`;
+      langBtn.setAttribute('aria-label', tx('lang.label'));
+    };
+    applyLangButton();
+    langBtn.addEventListener('click', () => {
+      window.I18N.setLang(LANG_TOGGLE[window.I18N.getLang()][0]);
+      window.I18N.apply();
+      renderShell(); applyTheme(theme); applyLangButton();
+      // 重新渲染會先清空 main 再回到頂端；之後立刻回到原位（styles.css 的 scroll-behavior: smooth 會讓一般的 scrollTo 慢慢捲）
+      const y = window.scrollY;
+      render();
+      window.scrollTo({ top: y, behavior: 'instant' });
+    });
     setupSearch();
     window.addEventListener('hashchange', render);
     window.addEventListener('pagehide', discardExports);

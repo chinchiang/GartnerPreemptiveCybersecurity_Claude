@@ -14,12 +14,13 @@
     return new Date(Date.UTC(y, mo - 1, d, h, mi, s)).toISOString().slice(0, 19) === iso.slice(0, 19) && oh <= 14 && om < 60;
   }
 
-  /** 'YYYY-MM-DD HH:mm（UTC+8）'，秒數捨去；空的或不是合法的時間時回 null，畫面上就整個不顯示。 */
-  function formatLastUpdated(iso) {
+  /** 'YYYY-MM-DD HH:mm（UTC+8）'，秒數捨去；英文介面（lang 為 'en'，見 assets/i18n.js）的時區寫成半形的 ' (UTC+8)'。
+      空的或不是合法的時間時回 null，畫面上就整個不顯示。 */
+  function formatLastUpdated(iso, lang = 'zh') {
     if (!isCommitTime(iso)) return null;
     const t = new Date(Date.parse(iso) + 8 * 3600 * 1000);
     const p = (n) => String(n).padStart(2, '0');
-    return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())} ${p(t.getUTCHours())}:${p(t.getUTCMinutes())}（UTC+8）`;
+    return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())} ${p(t.getUTCHours())}:${p(t.getUTCMinutes())}${lang === 'en' ? ' (UTC+8)' : '（UTC+8）'}`;
   }
 
   const api = { isCommitTime, formatLastUpdated };

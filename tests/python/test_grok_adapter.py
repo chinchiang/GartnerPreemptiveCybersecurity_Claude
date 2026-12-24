@@ -74,6 +74,18 @@ class GrokAdapterTest(unittest.TestCase):
         self.assertTrue(markdown.endswith("# 報告"))
         self.assertTrue((self.out / "grok-output.json").exists())
 
+    def test_xai_sdk_production_path_ignores_proxy_and_has_timeout(self):
+        # 正式路徑（只試一次）：gRPC 預設會讀 grpc_proxy／https_proxy／http_proxy，要關掉；逾時與其他平臺的 600 秒一致。
+        modules, record = fake_xai_sdk(["# 報告", VALID_OUTPUT])
+        with mock.patch.dict(os.environ, PEA_ACCEPTANCE="1"):
+            code, out, err = self.run_main(modules=modules)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(record["clients"], [{
+            "api_key": "test-key",
+            "channel_options": [("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0)],
+            "timeout": 600,
+        }])
+
     def test_xai_sdk_model_from_env_and_flag(self):
         os.environ["XAI_MODEL"] = "grok-4.20"
         for extra, expected in (((), "grok-4.20"), (("--model", "grok-5"), "grok-5")):

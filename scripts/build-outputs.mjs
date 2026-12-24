@@ -126,7 +126,8 @@ export function buildOutputs(files) {
   const research = under(files, 'docs/research').filter(f => f.path.endsWith('.md')).map(f => {
     const { meta, body } = parseFrontmatter(f.content);
     const id = posix.basename(f.path, '.md');
-    return { id, path: f.path, title: meta.title || id, order: Number(meta.order || 99), summary: meta.summary || '', body };
+    // title_en、summary_en：英文介面的章節選單用（內文維持中文）；沒寫時是空字串，網站退回中文（scripts/i18n.test.mjs 要求 8 章都寫）
+    return { id, path: f.path, title: meta.title || id, title_en: meta.title_en || '', order: Number(meta.order || 99), summary: meta.summary || '', summary_en: meta.summary_en || '', body };
   }).sort((a, b) => a.order - b.order);
 
   const scripts = files.filter(f => SCRIPT_FILE.test(f.path)).map(f => ({ name: posix.basename(f.path), content: f.content }));

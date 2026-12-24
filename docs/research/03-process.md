@@ -2,6 +2,8 @@
 title: 3. 可執行流程：八個步驟的目的、輸入、處理、輸出、限制與人工決策點
 order: 3
 summary: 把可驗證的概念轉為可執行流程。本章為本專案推論框架，以 Gartner CTEM 五階段為骨架。
+title_en: 3. Executable process: purpose, inputs, processing, outputs, limits and human decision points of the eight steps
+summary_en: Turns the verifiable concepts into an executable process. This chapter is a project inference framework built on Gartner's five CTEM stages.
 ---
 
 ## 3.1 設計原則（本專案推論）
