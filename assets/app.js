@@ -19,7 +19,7 @@
   const PLATFORM_ORDER = ['shared', 'chatgpt', 'claude', 'grok', 'glm', 'deepseek', 'gemini'];
   // 介面字串一律從 assets/i18n.js 的字串表取（tx 回傳純文字，key 以 Html 結尾的除外）
   const tx = (key, vars) => window.I18N.t(key, vars);
-  // 內容標記：還沒翻譯的頁面照舊用中文的 TAG；已翻譯的頁面（TRANSLATED_VIEWS）用 tags() 依目前語言產生
+  // 內容標記：頁面用 tags() 依目前語言產生；TAG 是中文原樣，只給方法論頁的英文對照說明用
   const TAG = { fact: '<span class="pill fact">Gartner 明確陳述</span>', third: '<span class="pill">其他來源</span>', infer: '<span class="pill infer">本專案推論</span>', rec: '<span class="pill rec">建議</span>', todo: '<span class="pill todo">待驗證</span>' };
   const pill = (cls, key) => `<span class="pill${cls ? ` ${cls}` : ''}">${esc(tx(key))}</span>`;
   const tags = () => ({ fact: pill('fact', 'tag.fact'), third: pill('', 'tag.third'), infer: pill('infer', 'tag.infer'), rec: pill('rec', 'tag.rec'), todo: pill('todo', 'tag.todo') });
@@ -158,8 +158,6 @@
     const view = routes[path] || viewNotFound;
     const main = $('#main');
     main.innerHTML = '';
-    // 英文模式下，還沒翻譯的頁面內文只有中文：整個 main 標 lang="zh-Hant"（螢幕閱讀器才用中文念）；中文模式不加屬性
-    if (isEn() && !TRANSLATED_VIEWS.has(view)) main.setAttribute('lang', 'zh-Hant'); else main.removeAttribute('lang');
     lastPath = path;
     const item = navItem(path);
     document.title = `${item ? navName(item[1]) : 'Preemptive Cybersecurity'} · ${tx('site.name')}`;
@@ -757,7 +755,7 @@ ${esc(tx('process.loopEnd'))}</pre>
     panel.innerHTML = sampling + R.report.executive_summary.decision.lines.map(line => `<p>${esc(line)}</p>`).join('') +
       R.report.data_quality.decision_review.briefing.lines.map(line=>`<small>${esc(line)}</small><br>`).join('') +
       `<small>${esc(window.DEMO.reportTrace(R.report).headline)}</small><br>` +
-      `<details><summary${enAttr()}>${isEn() ? 'Trace by full-JSON index' : '依完整 JSON 序號追溯'}</summary><ol>${window.DEMO.briefLinks(R.report.data_quality.decision_review.briefing).map(line=>`<li>${esc(line)}</li>`).join('')}</ol></details>` +
+      `<details><summary${enAttr()}>${esc(tx('case.traceByIndex'))}</summary><ol>${window.DEMO.briefLinks(R.report.data_quality.decision_review.briefing).map(line=>`<li>${esc(line)}</li>`).join('')}</ol></details>` +
       pathScopeNotes(R.report.data_quality.decision_review).map(line=>`<small>${esc(line)}</small><br>`).join('') +
       rankingNotes(R,diagnostics).map(line=>`<small>${esc(line)}</small><br>`).join('');
     if (isEn()) panel.setAttribute('lang', 'zh-Hant'); else panel.removeAttribute('lang');
@@ -843,8 +841,8 @@ ${esc(tx('process.loopEnd'))}</pre>
     const optional = { identities: 'identities', controls: 'controls', exposures: 'exposures',
       threatIntel: 'threatIntel', misconfig: 'misconfigurations', topology: 'topology' };
     for (const [toggle, key] of Object.entries(optional)) params.inputs[toggle] = data[key] != null;
-    // 權重名稱：WEIGHT_LABEL 是報告句子（權重敏感、穩定度）用的中文；滑桿的標籤用字串表的 case.weight.<key>
-    const WEIGHT_LABEL = { exposure: '外部曝露', exploit: '利用可能性', identity: '身分弱點', control: '控制缺口', intel: '威脅情資', impact: '業務影響' };
+    // 權重名稱一律取字串表的 case.weight.<key>：滑桿標籤依目前語言；報告句子（權重敏感、穩定度）維持中文，取 zh 的值
+    const weightZh = (key) => window.I18N.STRINGS.zh[`case.weight.${key}`];
     const yesNo = (v) => esc(tx(v ? 'case.yes' : 'case.no'));
     el.innerHTML = `
       ${heading('/case', esc(tx('case.titlePrefix')) + esc(typeof data.scope?.organization === 'string' ? data.scope.organization.replace(/（虛構）$/, '') : tx('case.noOrg')) + ` <span class="small">${esc(tx('case.synthetic'))}</span>`)}
@@ -884,7 +882,7 @@ ${esc(tx('process.loopEnd'))}</pre>
     const categoryName = { assets: '資產', vulnerabilities: '弱點', identities: '身分', misconfigurations: '設定基準',
       exposures: '外部曝險', controls: '控制措施', threatIntel: '威脅情資', topology: '拓樸', epss: 'EPSS/KEV' };
     function changeLabel(c) {
-      return WEIGHT_LABEL[c.key] + '調至 ' + c.weight + ' → ' + c.priority;
+      return weightZh(c.key) + '調至 ' + c.weight + ' → ' + c.priority;
     }
 
     function weightNote(R, index) {
@@ -906,7 +904,7 @@ ${esc(tx('process.loopEnd'))}</pre>
       const changed = trials.filter(t => t.changes.length);
       const p1 = changed.filter(t => t.changes.some(c => (c.before.priority === 'P1') !== (c.after.priority === 'P1')));
       const label = t => Object.entries(t.update ?? { [t.key]: t.weight })
-        .map(([key, value]) => esc(WEIGHT_LABEL[key]) + '調至 ' + value).join('、');
+        .map(([key, value]) => esc(weightZh(key)) + '調至 ' + value).join('、');
       target.innerHTML = `每次調整${paired ? '兩項' : '一項'}權重，各 ±0.1，同分並列。共 ${trials.length} 次試算，其中 ${changed.length} 次改變優先級或名次，${p1.length} 次改變 P1 名單。<details><summary>查看變動明細</summary><ul>${changed.map(t =>
         `<li>${label(t)}，${t.changes.map(({ id, before, after }) =>
           `${esc(id)}（${before.priority} 第 ${before.rank} 名 → ${after.priority} 第 ${after.rank} 名）`).join('、')}</li>`).join('')}</ul></details>`;
@@ -1028,9 +1026,9 @@ ${esc(tx('process.loopEnd'))}</pre>
         ${comparisonPanel(R)}
         <div class="card"><h2 class="card-h">${esc(tx('case.o4.title'))}</h2>
         <div class="table-wrap"><table><thead><tr><th>#</th>${th(['hypothesis', 'method', 'authorization', 'exclusions', 'success'])}</tr></thead><tbody${R.validation.length ? z : ''}>${rows(R.validation, tx('case.o4'), v => `<tr><td>${v.id}</td><td>${esc(v.hypothesis)}</td><td>${esc(v.method)}</td><td>${esc(v.requires)}</td><td class="small">${v.scope_exclusions.map(esc).join('；') || '—'}</td><td>${esc(v.success)}</td></tr>`) || `<tr><td colspan="6">${esc(tx('case.noValidation'))}</td></tr>`}</tbody></table></div></div>
-        <div class="card"><h2 class="card-h">${esc(tx('case.o6title'))}</h2><ol class="steps"${z}>${R.reviewPoints.map(p => `<li><strong>${esc(p.stage)}</strong>（${esc(p.who)}）：${esc(p.what)}</li>`).join('')}</ol></div>
-        <div class="card"><h2 class="card-h">${esc(tx('case.o5title'))}</h2>${zhDoc(`${md(R.summary.header)}<p>${esc(R.report.executive_summary.decision_note)}</p>${md(R.summary.text)}`)}<p class="small">${R.summary.masked ? esc(tx('case.maskedNote')) : ''}${esc(tx('case.summaryLength', { n: R.summary.length }))}</p></div>
-        <div class="card"><h2 class="card-h">${esc(tx('case.o8title'))}</h2><div class="table-wrap"><table><thead><tr>${th(['metric', 'current', 'target', 'judgement'])}</tr></thead><tbody${z}>${R.metrics.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.value)}</td><td>${esc(m.target)}</td><td>${esc(m.status)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.s6.title'))}</h2><ol class="steps"${z}>${R.reviewPoints.map(p => `<li><strong>${esc(p.stage)}</strong>（${esc(p.who)}）：${esc(p.what)}</li>`).join('')}</ol></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.s7.title'))}</h2>${zhDoc(`${md(R.summary.header)}<p>${esc(R.report.executive_summary.decision_note)}</p>${md(R.summary.text)}`)}<p class="small">${R.summary.masked ? esc(tx('case.maskedNote')) : ''}${esc(tx('case.summaryLength', { n: R.summary.length }))}</p></div>
+        <div class="card"><h2 class="card-h">${esc(tx('case.s8.title'))}</h2><div class="table-wrap"><table><thead><tr>${th(['metric', 'current', 'target', 'judgement'])}</tr></thead><tbody${z}>${R.metrics.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.value)}</td><td>${esc(m.target)}</td><td>${esc(m.status)}</td></tr>`).join('')}</tbody></table></div>
         <h3>${esc(tx('case.timeline'))}</h3><div class="timeline">${[['T+0', 'case.t0'], [tx('case.days2'), 'case.t2'], [tx('case.days7'), 'case.t7'], [tx('case.days14'), 'case.t14'], [tx('case.weekly'), 'case.tWeekly']].map(([t, d]) => `<div class="ev"><strong>${esc(t)}</strong> ${esc(tx(d))}</div>`).join('')}</div></div>`;
       const tables = $$('.table-wrap', output);
       for (const wrap of tables) {
@@ -1172,8 +1170,6 @@ ${esc(tx('process.loopEnd'))}</pre>
       ${D.extra.verifyReport ? docDetails(tx('deploy.verifyReport'), D.extra.verifyReport, { shift: 2, zhOnly: true }) : ''}
       ${D.extra.readme ? docDetails(tx('deploy.readme'), D.extra.readme, { shift: 2, zhOnly: true }) : ''}`;
   }
-  // 已經改用字串表的頁面；其他頁面在中英雙語的後續議題完成前照舊中文
-  const TRANSLATED_VIEWS = new Set([viewHome, viewNotFound, viewProcess, viewIO, viewPlatforms, viewSources, viewMethodology, viewSkills, viewGuides, viewProtection, viewDeploy, viewCase]);
   function viewNotFound(el) { el.innerHTML = `<h1>${esc(tx('notFound.title'))}</h1><p><a href="#/">${esc(tx('notFound.home'))}</a></p>`; }
 
   // ---------- 全站搜尋 ----------

@@ -542,7 +542,8 @@ const SCENARIOS = [
     // 在指定區塊裡找沒有標 lang="zh-Hant" 的中文字：文字節點，以及 placeholder、aria-label、title 屬性
     const leaks = (selectors) => page.evaluate(sels => {
       const CJK = window.I18N.CJK;   // 網站唯一的中文字元範圍（assets/i18n.js），跟 app.js 標 lang 用的是同一份
-      const zhOnly = (el) => el?.closest('[lang="zh-Hant"]');
+      // 看最近一層的 lang：標成 zh-Hant 的區塊裡，另外標 lang="en" 的元素（例如決策依據的 summary）裡的中文也算沒標示
+      const zhOnly = (el) => el?.closest('[lang]')?.getAttribute('lang') === 'zh-Hant';
       const out = [];
       for (const sel of sels) for (const root of document.querySelectorAll(sel)) {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
