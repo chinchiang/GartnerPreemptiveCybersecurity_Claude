@@ -5,6 +5,7 @@
 // 每次 browser 的 run 與 runner image（那個 job 的 log 裡的 Image: 那一行），並以子行程執行 screenshot-crosscheck.mjs，原樣附上它的輸出。
 // OPEN、沒有 pending 與失敗的檢查、browser 出現 2 次而且每次都 pass、mergeStateStatus 是 CLEAN 都成立，才印出照 workflow.md 格式組好的合併指令；
 // 截圖的結論不擋（雜訊由人判斷）。只回報：這支程式不合併。--wait 每 30 秒查一次，最多 30 分鐘；進度印到 stderr。
+// PR 還開著而 mergeStateStatus 是 UNKNOWN（GitHub 還在計算）時，不論有沒有 --wait，都每 5 秒重讀一次、最多 6 次（readSettledView）。
 // 結束碼：0 印出了合併指令；3 還不能合併（含已經合併、已經關閉、--wait 逾時）；1 gh 失敗或找不到 PR；2 參數有誤。
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -19,9 +20,10 @@ const shellArg = (s) => /["$`\\]/.test(s) ? `'${s.replace(/'/g, `'\\''`)}'` : `"
 const BROWSER_RUNS = 2;
 const browserChecks = (checks) => checks.filter(c => c.name === 'browser');
 
-// view：gh pr view --json number,title,state,mergeStateStatus,headRefOid；checks：gh pr checks --json name,bucket。
+// view：gh pr view --json number,title,state,mergeStateStatus,headRefOid；checks：gh pr checks --json name,bucket；
+// unknownRetries：readSettledView 重讀了幾次（還是 UNKNOWN 時寫進原因），沒給是 0。
 // 回傳 { reasons, command }：reasons 是還不能合併的原因，空的時候 command 是照 docs/agents/workflow.md 格式組好的合併指令，否則是 null
-export function mergeReadiness({ view, checks }) {
+export function mergeReadiness({ view, checks, unknownRetries = 0 }) {
   if (view.state === 'MERGED') return { reasons: ['已經合併'], command: null };
   if (view.state !== 'OPEN') return { reasons: ['已經關閉，沒有合併'], command: null };
   const reasons = [];
@@ -37,6 +39,7 @@ export function mergeReadiness({ view, checks }) {
   const skipped = browser.filter(c => c.bucket === 'skipping');
   if (skipped.length) reasons.push(`browser 有 ${skipped.length} 次是 skipping，每次都要 pass`);
   if (view.mergeStateStatus === 'BEHIND') reasons.push('mergeStateStatus 是 BEHIND：先 git merge main 再 push，等 CI 重跑');
+  else if (view.mergeStateStatus === 'UNKNOWN' && unknownRetries) reasons.push(`mergeStateStatus 重查了 ${unknownRetries} 次仍是 UNKNOWN（GitHub 還沒算出能不能合併），要是 CLEAN；過一會兒再跑一次`);
   else if (view.mergeStateStatus !== 'CLEAN') reasons.push(`mergeStateStatus 是 ${view.mergeStateStatus}，要是 CLEAN`);
   const command = `gh pr merge ${view.number} --merge --subject ${shellArg(`Merge pull request #${view.number}: ${view.title}`)} --body ${shellArg(view.title)} --match-head-commit ${view.headRefOid}`;
   return { reasons, command: reasons.length ? null : command };
@@ -62,10 +65,33 @@ export function keepWaiting(checks) {
   return checks.some(c => c.bucket === 'pending') || browserChecks(checks).length < BROWSER_RUNS;
 }
 
+// 別的 PR 剛合併或剛 push 時，GitHub 會先回報 mergeStateStatus 是 UNKNOWN，過幾秒才算出 BEHIND、CLEAN 等真正的值。
+// PR 還開著、讀到 UNKNOWN 就每 5 秒重讀一次，最多 6 次，讀到別的值就停；已經合併或關閉的 PR 本來就是 UNKNOWN，不重讀。
+// read 回傳 gh pr view 的 JSON，sleep(ms) 等待，log(msg) 印進度到 stderr；回傳最後一次讀到的 view 與重讀的次數
+const UNKNOWN_RETRY_MS = 5_000, UNKNOWN_RETRIES = 6;
+export function readSettledView(read, { sleep, log }) {
+  let view = read(), retries = 0;
+  while (view.state === 'OPEN' && view.mergeStateStatus === 'UNKNOWN' && retries < UNKNOWN_RETRIES) {
+    log(`mergeStateStatus 是 UNKNOWN（GitHub 還在計算）：${UNKNOWN_RETRY_MS / 1000} 秒後重讀（第 ${retries + 1}/${UNKNOWN_RETRIES} 次）`);
+    sleep(UNKNOWN_RETRY_MS);
+    view = read();
+    retries++;
+  }
+  return { view, retries };
+}
+
+// 讀到 GitHub 算出結果的 view（readSettledView），再判斷能不能合併：重讀的次數照實交給 mergeReadiness，還是 UNKNOWN 時原因才寫得出重查了幾次。
+// 回傳 { view, reasons, command }；CLI 用這一份，重讀與判斷之間的接線才有測試
+export function settledReadiness(read, checks, { sleep, log }) {
+  const { view, retries } = readSettledView(read, { sleep, log });
+  return { view, ...mergeReadiness({ view, checks, unknownRetries: retries }) };
+}
+
 // ---------- CLI：gh 的呼叫都在這裡 ----------
 const USAGE = `用法：node scripts/pr-status.mjs --pr <n> [--wait]
   --pr <n>   PR 編號（正整數）
   --wait     每 30 秒查一次，等到沒有 pending 而且 browser 出現 2 次（最多 30 分鐘），再印出狀態
+PR 還開著而 mergeStateStatus 是 UNKNOWN（GitHub 還在計算）時，每 ${UNKNOWN_RETRY_MS / 1000} 秒重讀一次，最多 ${UNKNOWN_RETRIES} 次
 只回報、不合併；合併指令照 docs/agents/workflow.md 的格式組好，由人或代理在使用者明說之後執行`;
 
 function parseArgs(argv) {
@@ -113,7 +139,8 @@ function cli(argv) {
     if (keepWaiting(checks)) log('等了 30 分鐘還沒跑完，印出目前的狀態');
   }
 
-  const view = JSON.parse(gh('pr', 'view', String(args.pr), '--json', 'number,title,state,mergeStateStatus,headRefOid'));
+  const { view, reasons, command } = settledReadiness(
+    () => JSON.parse(gh('pr', 'view', String(args.pr), '--json', 'number,title,state,mergeStateStatus,headRefOid')), checks, { sleep, log });
   const repo = JSON.parse(gh('repo', 'view', '--json', 'owner,name'));
   const closing = JSON.parse(gh('api', 'graphql', '-f', `query={repository(owner:"${repo.owner.login}",name:"${repo.name}"){pullRequest(number:${args.pr}){closingIssuesReferences(first:20){nodes{number}}}}}`))
     .data.repository.pullRequest.closingIssuesReferences.nodes.map(n => `#${n.number}`);
@@ -131,7 +158,6 @@ function cli(argv) {
   // 截圖交叉比對的判定只有 screenshot-crosscheck.mjs 一份：原樣附上它的輸出，它失敗時附上完整的 stderr
   const crosscheck = crosscheckSection(spawnSync(process.execPath, [fileURLToPath(new URL('./screenshot-crosscheck.mjs', import.meta.url)), '--pr', String(args.pr)], { encoding: 'utf8' }));
 
-  const { reasons, command } = mergeReadiness({ view, checks });
   const buckets = Object.entries(checks.reduce((m, c) => ({ ...m, [c.bucket]: (m[c.bucket] || 0) + 1 }), {})).map(([b, n]) => `${b} ${n}`).join(', ') || '（還沒有檢查）';
   const lines = [
     `## PR #${view.number}：${view.title}`,

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mergeReadiness, keepWaiting, runnerImage, crosscheckSection } from './pr-status.mjs';
+import { mergeReadiness, keepWaiting, runnerImage, crosscheckSection, readSettledView, settledReadiness } from './pr-status.mjs';
 
 // gh pr view --json number,title,state,mergeStateStatus,headRefOid 與 gh pr checks --json name,bucket 的手寫輸入
 const SHA = '52205a52ca7e83e20b70f5049443854f1cf2e02a';
@@ -53,6 +53,13 @@ test('mergeReadiness：mergeStateStatus 是其他不是 CLEAN 的值時，寫出
     { reasons: ['mergeStateStatus 是 BLOCKED，要是 CLEAN'], command: null });
 });
 
+test('mergeReadiness：重讀過 UNKNOWN 還是 UNKNOWN 時，原因寫明重查了幾次；沒給 unknownRetries 時跟原本一樣', () => {
+  assert.deepEqual(mergeReadiness({ view: view({ mergeStateStatus: 'UNKNOWN' }), checks: allPass(), unknownRetries: 6 }),
+    { reasons: ['mergeStateStatus 重查了 6 次仍是 UNKNOWN（GitHub 還沒算出能不能合併），要是 CLEAN；過一會兒再跑一次'], command: null });
+  assert.deepEqual(mergeReadiness({ view: view({ mergeStateStatus: 'UNKNOWN' }), checks: allPass() }),
+    { reasons: ['mergeStateStatus 是 UNKNOWN，要是 CLEAN'], command: null });
+});
+
 test('mergeReadiness：已經合併或已經關閉的 PR 不印合併指令，也不再檢查 mergeStateStatus（合併後是 UNKNOWN）', () => {
   assert.deepEqual(mergeReadiness({ view: view({ state: 'MERGED', mergeStateStatus: 'UNKNOWN' }), checks: allPass() }),
     { reasons: ['已經合併'], command: null });
@@ -71,7 +78,7 @@ test('keepWaiting：還有檢查在跑，或 browser 不到 2 次時要再等；
 // 參數有誤時以 2 結束，不呼叫 gh 或 git（PATH 清空：真的去呼叫就會以 1 結束，跟 2 分得開）
 const CLI = fileURLToPath(new URL('./pr-status.mjs', import.meta.url));
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { PATH: '' } });
-test('pr-status CLI：缺 --pr、--pr 不是正整數、不認得的參數時以 2 結束並印出用法；--help 以 0 結束', () => {
+test('pr-status CLI：缺 --pr、--pr 不是正整數、不認得的參數時以 2 結束並印出用法；--help 以 0 結束，並說明 UNKNOWN 的重讀', () => {
   for (const args of [[], ['--pr'], ['--pr', '0'], ['--pr', 'abc'], ['--pr', '314', '--bogus'], ['--wait']]) {
     const r = cli(...args);
     assert.equal(r.status, 2, `${JSON.stringify(args)}：${r.stderr}`);
@@ -80,6 +87,7 @@ test('pr-status CLI：缺 --pr、--pr 不是正整數、不認得的參數時以
   const help = cli('--help');
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /用法：node scripts\/pr-status\.mjs --pr <n>/);
+  assert.match(help.stdout, /UNKNOWN.*每 5 秒重讀.*最多 6 次/);
 });
 
 test('mergeReadiness：標題有反引號、雙引號、$ 或單引號時，合併指令用單引號包住，貼進 shell 不會被展開或斷掉', () => {
@@ -118,4 +126,69 @@ test('crosscheckSection：失敗時附上結束碼與完整的多行 stderr（�
 });
 test('crosscheckSection：被訊號結束時寫出訊號；stderr 沒有輸出時照實寫', () => {
   assert.equal(crosscheckSection({ status: null, signal: 'SIGTERM', stdout: '', stderr: '' }), '- **截圖交叉比對**：沒有完成（訊號 SIGTERM），stderr 沒有輸出');
+});
+
+// readSettledView 用的假讀取：依序回傳手寫的 mergeStateStatus（state 預設 OPEN），記下讀了幾次、等了哪些毫秒數、印了哪些進度
+function fakeReads(statuses, state = 'OPEN') {
+  const calls = { reads: 0, sleeps: [], logs: [] };
+  const read = () => view({ state, mergeStateStatus: statuses[Math.min(calls.reads++, statuses.length - 1)] });
+  return { calls, read, sleep: (ms) => calls.sleeps.push(ms), log: (msg) => calls.logs.push(msg) };
+}
+
+test('readSettledView：OPEN 而 mergeStateStatus 是 UNKNOWN 時等 5 秒重讀，讀到別的值就停', () => {
+  const { calls, read, sleep, log } = fakeReads(['UNKNOWN', 'BEHIND']);
+  const { view: settled, retries } = readSettledView(read, { sleep, log });
+  assert.equal(settled.mergeStateStatus, 'BEHIND');
+  assert.equal(retries, 1);
+  assert.equal(calls.reads, 2);
+  assert.deepEqual(calls.sleeps, [5000]);
+  assert.deepEqual(calls.logs, ['mergeStateStatus 是 UNKNOWN（GitHub 還在計算）：5 秒後重讀（第 1/6 次）']);
+});
+
+test('readSettledView：一直是 UNKNOWN 時重讀 6 次就停（讀 7 次、等 6 次），回傳最後一次的 view', () => {
+  const { calls, read, sleep, log } = fakeReads(['UNKNOWN']);
+  const { view: settled, retries } = readSettledView(read, { sleep, log });
+  assert.equal(settled.mergeStateStatus, 'UNKNOWN');
+  assert.equal(retries, 6);
+  assert.equal(calls.reads, 7);
+  assert.deepEqual(calls.sleeps, [5000, 5000, 5000, 5000, 5000, 5000]);
+  assert.deepEqual(calls.logs, [1, 2, 3, 4, 5, 6].map(n => `mergeStateStatus 是 UNKNOWN（GitHub 還在計算）：5 秒後重讀（第 ${n}/6 次）`));
+});
+
+test('readSettledView：已經合併或關閉的 PR 是 UNKNOWN 也不重讀；OPEN 而不是 UNKNOWN（例如 BLOCKED）也不重讀', () => {
+  for (const [state, status] of [['MERGED', 'UNKNOWN'], ['CLOSED', 'UNKNOWN'], ['OPEN', 'BLOCKED'], ['OPEN', 'CLEAN']]) {
+    const { calls, read, sleep, log } = fakeReads([status], state);
+    assert.equal(readSettledView(read, { sleep, log }).retries, 0, `${state} ${status}`);
+    assert.equal(calls.reads, 1, `${state} ${status}`);
+    assert.deepEqual(calls.sleeps, [], `${state} ${status}`);
+    assert.deepEqual(calls.logs, [], `${state} ${status}`);
+  }
+});
+
+// 呼叫 fn 期間攔下 process.stdout.write，回傳 fn 的結果與攔到的內容：重讀的進度只能走注入的 log（stderr），不能寫進 stdout 的報告
+function captureStdout(fn) {
+  const written = [], original = process.stdout.write;
+  process.stdout.write = (chunk, ...rest) => { written.push(String(chunk)); const cb = rest.find(a => typeof a === 'function'); if (cb) cb(); return true; };
+  try { return { result: fn(), written }; } finally { process.stdout.write = original; }
+}
+
+test('settledReadiness：UNKNOWN 重讀後是 BEHIND 時，原因是 BEHIND 那一條；進度只印到注入的 log，不寫 stdout', () => {
+  const { calls, read, sleep, log } = fakeReads(['UNKNOWN', 'BEHIND']);
+  const { result, written } = captureStdout(() => settledReadiness(read, allPass(), { sleep, log }));
+  assert.equal(result.view.mergeStateStatus, 'BEHIND');
+  assert.deepEqual(result.reasons, ['mergeStateStatus 是 BEHIND：先 git merge main 再 push，等 CI 重跑']);
+  assert.equal(result.command, null);
+  assert.deepEqual(calls.sleeps, [5000]);
+  assert.equal(calls.logs.length, 1);
+  assert.deepEqual(written, []);
+});
+
+test('settledReadiness：重讀 6 次仍是 UNKNOWN 時，原因寫明重查了 6 次；UNKNOWN 之後是 CLEAN 就印合併指令', () => {
+  const stuck = fakeReads(['UNKNOWN']);
+  assert.deepEqual(settledReadiness(stuck.read, allPass(), stuck).reasons,
+    ['mergeStateStatus 重查了 6 次仍是 UNKNOWN（GitHub 還沒算出能不能合併），要是 CLEAN；過一會兒再跑一次']);
+  const settles = fakeReads(['UNKNOWN', 'CLEAN']);
+  const ready = settledReadiness(settles.read, allPass(), settles);
+  assert.deepEqual(ready.reasons, []);
+  assert.match(ready.command, /^gh pr merge 314 --merge /);
 });
