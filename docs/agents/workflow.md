@@ -173,6 +173,7 @@ node.exe scripts/mutate.mjs scratch/<清單>.json --test "pushd $(wslpath -w .) 
 - **更新 PR 說明**：用 `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<檔>`。`gh pr edit` 在本 repo 會因 Projects classic 的 GraphQL 錯誤而失敗。
 - **確認會關閉哪些 issue**：用 GraphQL 查 `pullRequest.closingIssuesReferences`。它只認 PR 說明裡的 `Closes #<n>`，不認 commit 訊息裡的（commit 訊息的 `Closes` 合併後仍會關閉 issue，只是合併前查不到），所以 PR 說明也要寫 `Closes #<n>`。開 PR 或更新說明後要等幾秒再查，馬上查可能還是空的。
 - **分支保護**：規則、套用方式與狀態以部署指南第 3 節為準（設定檔 `.github/rulesets/main.json`），`gh pr merge --admin` 也不能略過。第 3 節的核准設定套用後，每次 push 之後請使用者找作者以外的協作者核准，再跑 `pr-status.mjs`。`mergeStateStatus` 是 `BEHIND` 時，先 `git merge main` 再 push，等 CI 重跑。
+- **在 Dependabot 的 PR 分支上補 commit**（例如部署指南第 5 節「升級 CI 相依」那一列要求的 `npm run build`）：push 前先 `git fetch origin <分支>`，確認 `origin/<分支>` 還是本機分支的祖先。分支上只有 Dependabot 自己的 commit 時，別的 PR 合併進 `main` 後，它會自動把這個 PR rebase 到新的 `main`，原本的 head 就不在分支上了。遠端變了時，用 `git reset --hard origin/<分支>` 把本機分支改到遠端的 head，重做重建與複查，再一般 push；強制 push 會蓋掉 Dependabot 的 rebase，所以不用。2026-12-24 的 #435 在 #433、#434 合併後各被 rebase 一次，push 被拒兩次。
 - **合併前的確認**：跑 `node scripts/pr-status.mjs --pr <n>`。它一次印出這些狀態：
   - `state`、`mergeStateStatus`、head 的完整 SHA、`closingIssuesReferences`。
   - checks 的摘要，以及每次 `browser` 的 run 與 runner image。
