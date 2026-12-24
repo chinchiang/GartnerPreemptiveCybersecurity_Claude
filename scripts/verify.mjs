@@ -115,6 +115,10 @@ const lum = (c) => { const [r, g, b] = c.match(/\d+/g).map(Number).map(v => { v 
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const colorsOf = (pg, selectors) => pg.evaluate(sels => sels.map(sel => { const cs = getComputedStyle(document.querySelector(sel)); return { color: cs.color, bg: cs.backgroundColor }; }), selectors);
 
+// 語言切換情境判斷「文字裡有沒有漢字」（標題是不是中文、種類標籤是不是英文）只看漢字，用這一份；
+// 「有沒有未標示的中文」（leaks()）連全形標點也算，用網站的 window.I18N.CJK
+const HAN = /[\u3400-\u9fff]/;
+
 const SCENARIOS = [
   { name: '導覽', run: async ({ open, ok, shot }) => {
     const page = await open('#/', DESK);
@@ -458,6 +462,16 @@ const SCENARIOS = [
     await mp.click('#menu-btn'); await mp.waitForTimeout(100);
     ok('行動裝置：漢堡選單開啟', await mp.$eval('.sidebar', s => s.classList.contains('open')));
     await shot(mp, 'mobile-platforms');
+    // dock 的標籤只在 401–900px 顯示（400px 以下只有圖示，見 assets/styles.css）：最窄的 401px 時，中英每個標籤都只占一行、不超出自己的格子（#442）
+    const dockFit = async (pg) => pg.$$eval('#mobile-dock a', links => links.map(a => {
+      const label = a.querySelector('small'), range = document.createRange(); range.selectNodeContents(label);
+      return { text: label.textContent, lines: range.getClientRects().length, fits: label.scrollWidth <= a.clientWidth };
+    }).filter(d => d.lines !== 1 || !d.fits).map(d => `${d.text}（${d.lines} 行${d.fits ? '' : '、超出格子'}）`));
+    const narrow = await open('#/', { width: 401, height: 844 });
+    const zhBad = await dockFit(narrow);
+    await narrow.click('#lang-btn'); await narrow.waitForTimeout(150);
+    const enBad = await dockFit(narrow);
+    ok('行動裝置 401px：dock 的中英標籤都只占一行、不超出格子', !zhBad.length && !enBad.length, [...zhBad, ...enBad].join('、'));
   } },
   { name: '無障礙', run: async ({ open, ok }) => {
     const page = await open('#/', DESK); await page.waitForTimeout(100);
@@ -518,6 +532,145 @@ const SCENARIOS = [
     const widePass = Math.abs(wideBar.rightGap) < 1 && Math.abs(wideBar.searchW - parseFloat(wideBar.maxWidth)) < 1;
     ok('topbar：1920px 時搜尋框到了 max-width，右側按鈕仍靠右', widePass,
       widePass ? '' : `右側差 ${Math.round(wideBar.rightGap)}px；搜尋框 ${Math.round(wideBar.searchW)}px，max-width ${wideBar.maxWidth}`);
+  } },
+  { name: '語言切換', run: async ({ open, ok }) => {
+    // 預設中文；切到英文後網站外框（頁首、側欄、行動版 dock、頁尾）與首頁不留中文字，
+    // 只有中文內容的區塊要標 lang="zh-Hant"（長篇文件與示範引擎報告維持中文，#420）。不拍新的基準截圖。
+    const page = await open('#/process', DESK);
+    const state = () => page.evaluate(() => ({ lang: document.documentElement.lang, first: document.querySelector('.sidebar nav a')?.textContent.trim(),
+      footer: document.querySelector('.site-footer')?.textContent || '', title: document.title, hash: location.hash, y: Math.round(scrollY) }));
+    // 在指定區塊裡找沒有標 lang="zh-Hant" 的中文字：文字節點，以及 placeholder、aria-label、title 屬性
+    const leaks = (selectors) => page.evaluate(sels => {
+      const CJK = window.I18N.CJK;   // 網站唯一的中文字元範圍（assets/i18n.js），跟 app.js 標 lang 用的是同一份
+      // 看最近一層的 lang：標成 zh-Hant 的區塊裡，另外標 lang="en" 的元素（例如決策依據的 summary）裡的中文也算沒標示
+      const zhOnly = (el) => el?.closest('[lang]')?.getAttribute('lang') === 'zh-Hant';
+      const out = [];
+      for (const sel of sels) for (const root of document.querySelectorAll(sel)) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) if (CJK.test(n.data) && !zhOnly(n.parentElement)) out.push(`${sel}：${n.data.trim().slice(0, 20)}`);
+        for (const el of [root, ...root.querySelectorAll('*')]) for (const attr of ['placeholder', 'aria-label', 'title'])
+          if (CJK.test(el.getAttribute(attr) || '') && !zhOnly(el)) out.push(`${sel} [${attr}]：${el.getAttribute(attr).slice(0, 20)}`);
+      }
+      return out;
+    }, selectors);
+    const SHELL = ['.topbar', '.sidebar', '#mobile-dock', '.site-footer'];
+    const zh = await state();
+    ok('語言切換：預設中文（<html lang="zh-Hant">、側欄第一項是首頁）', zh.lang === 'zh-Hant' && zh.first === '首頁', `${zh.lang}｜${zh.first}`);
+    // 先在中文模式搜尋一次：索引建好之後切到英文，種類標籤也要跟著變
+    await page.fill('#search', '先制'); await page.waitForTimeout(150);
+    const zhKinds = await page.$$eval('#search-results .kind', ns => ns.map(n => n.textContent));
+    ok('語言切換：中文模式下搜尋結果的種類標籤是中文', zhKinds.length > 0 && zhKinds.some(k => HAN.test(k)), zhKinds.slice(0, 3).join('、'));
+    await page.fill('#search', '');
+    await page.evaluate(() => scrollTo(0, 400));
+    const before = await state();
+    const btn = await page.$('#lang-btn');
+    ok('語言切換：頁首有 #lang-btn', !!btn);
+    if (!btn) return;
+    const zhLabel = await btn.getAttribute('aria-label');
+    // 用 DOM 的 click()：Playwright 的 click 會先把按鈕捲進畫面，量不到切換本身有沒有保留捲動位置
+    await btn.evaluate(b => b.click()); await page.waitForTimeout(150);
+    const en = await state();
+    ok('語言切換：按下後 <html lang="en">、側欄第一項是 Home、頁尾含 Gartner, Inc.', en.lang === 'en' && en.first === 'Home' && en.footer.includes('Gartner, Inc.'), `${en.lang}｜${en.first}`);
+    ok('語言切換：路由與捲動位置不變，<title> 改成英文', before.y > 0 && en.hash === before.hash && en.y === before.y && !HAN.test(en.title), `${en.hash}｜${before.y}→${en.y}｜${en.title}`);
+    // aria-label 寫出目前語言與切換後的語言；英文模式下用英文寫「Chinese」，頁首才不留未標示的中文
+    const enLabel = await page.$eval('#lang-btn', b => b.getAttribute('aria-label'));
+    ok('語言切換：切換鈕的 aria-label 寫出目前語言與切換後的語言', /中文/.test(zhLabel) && /English/.test(zhLabel) && /English/.test(enLabel) && /Chinese/.test(enLabel), `${zhLabel}｜${enLabel}`);
+    const shell = await leaks(SHELL);
+    ok('語言切換：英文模式下頁首、側欄、行動版 dock、頁尾沒有未標示的中文', !shell.length, shell.slice(0, 3).join('；'));
+    await page.goto('#/'); await page.waitForSelector('h1');
+    const home = await leaks(['main']);
+    // 首頁已翻譯：main 不能整個標成 zh-Hant（那樣 leaks() 會把整頁都當成已標示的中文）
+    const homeLang = await page.$eval('main', m => m.getAttribute('lang'));
+    ok('語言切換：英文模式下首頁沒有未標示的中文（只有中文的內容標 lang="zh-Hant"）', !home.length && homeLang === null, `${homeLang ?? ''}${home.slice(0, 3).join('；')}`);
+    // 已翻譯的四頁（#421）：英文標題、英文的內容標記，main 不標 zh-Hant，整頁沒有未標示的中文
+    for (const [route, title, marker] of [['#/process', 'Executable process', 'Project inference'], ['#/io', 'Inputs / Outputs', 'Project inference'],
+      ['#/platforms', 'Platform comparison', 'Partially verified'], ['#/sources', 'Evidence & sources', 'Verbatim excerpts from multiple sources']]) {
+      await page.goto(route); await page.waitForSelector('h1'); await page.waitForTimeout(100);
+      const view = await page.evaluate(() => ({ h1: document.querySelector('main h1')?.textContent || '', lang: document.querySelector('main').getAttribute('lang'),
+        pills: [...document.querySelectorAll('main .pill')].map(p => p.textContent) }));
+      const pageLeaks = await leaks(['main']);
+      ok(`語言切換：英文模式下 ${route} 的標題與內容標記是英文，沒有未標示的中文`,
+        view.h1.includes(title) && view.pills.includes(marker) && view.lang === null && !pageLeaks.length,
+        `${view.h1.slice(0, 40)}${view.lang ? `｜lang=${view.lang}` : ''}${pageLeaks.length ? `｜${pageLeaks.length} 處：${pageLeaks.slice(0, 2).join('；')}` : ''}`);
+    }
+    // 文件類五頁（#422）：外框是英文，長篇內文維持中文並標 lang="zh-Hant"，上方有「僅中文」標示；main 不標 zh-Hant，整頁沒有未標示的中文
+    for (const [route, title] of [['#/methodology', 'Methodology'], ['#/skills', 'Skills library'], ['#/guides', 'Setup guides'],
+      ['#/data-protection', 'Data protection'], ['#/deploy', 'Deployment']]) {
+      await page.goto(route); await page.waitForSelector('h1'); await page.waitForTimeout(100);
+      const view = await page.evaluate(() => ({ h1: document.querySelector('main h1')?.textContent || '', lang: document.querySelector('main').getAttribute('lang'),
+        notice: document.querySelectorAll('main .lang-note').length }));
+      const pageLeaks = await leaks(['main']);
+      // 方法論的章節選單取 frontmatter 的 title_en（退回中文時也會標 lang，leaks() 看不出來，所以另外比對字面值）
+      if (route === '#/methodology') {
+        const firstTab = (await page.textContent('[role="tablist"] [role="tab"]'))?.trim();
+        ok('語言切換：英文模式下方法論的章節選單是英文（title_en）', firstTab === '0. Research method, evidence grading and limitations', firstTab);
+      }
+      ok(`語言切換：英文模式下 ${route} 的標題是英文、有「僅中文」標示，沒有未標示的中文`,
+        view.h1.includes(title) && view.notice > 0 && view.lang === null && !pageLeaks.length,
+        `${view.h1.slice(0, 40)}｜標示 ${view.notice}${view.lang ? `｜lang=${view.lang}` : ''}${pageLeaks.length ? `｜${pageLeaks.length} 處：${pageLeaks.slice(0, 2).join('；')}` : ''}`);
+    }
+    // 案例頁（#423）：介面是英文；示範引擎產生的報告維持中文，標 lang="zh-Hant"，上方有「僅中文」標示
+    const caseReady = (pg) => pg.waitForFunction(() => { const o = document.querySelector('#case-output'); return o?.getAttribute('aria-busy') === 'false' && o.children.length > 0; });
+    await page.goto('#/case'); await page.waitForSelector('h1'); await caseReady(page);
+    const caseView = await page.evaluate(() => ({ h1: document.querySelector('main h1')?.textContent || '', lang: document.querySelector('main').getAttribute('lang'),
+      section: document.querySelector('main .case-title')?.textContent || '', button: document.querySelector('#dl-json')?.textContent || '',
+      notice: document.querySelectorAll('#case-output > .lang-note').length }));
+    const caseLeaks = await leaks(['main']);
+    ok('語言切換：英文模式下 #/case 的標題、區段標題與按鈕是英文，報告有「僅中文」標示，沒有未標示的中文',
+      caseView.h1.includes('Interactive case') && caseView.section.startsWith('1. Input data') && caseView.button.startsWith('Download full JSON')
+        && caseView.notice > 0 && caseView.lang === null && !caseLeaks.length,
+      `${caseView.h1.slice(0, 30)}｜${caseView.section.slice(0, 30)}｜${caseView.button.slice(0, 30)}｜標示 ${caseView.notice}${caseView.lang ? `｜lang=${caseView.lang}` : ''}${caseLeaks.length ? `｜${caseLeaks.length} 處：${caseLeaks.slice(0, 2).join('；')}` : ''}`);
+    // 調整權重滑桿後照樣重算（報告內容改變）
+    const reportBefore = await page.textContent('#case-output');
+    await page.click('#weights > summary');
+    await page.fill('#w-exposure', '0'); await page.dispatchEvent('#w-exposure', 'input'); await caseReady(page); await page.waitForTimeout(150);
+    ok('語言切換：英文模式下調整權重滑桿後，案例報告照樣重算', (await page.textContent('#case-output')) !== reportBefore);
+    // 改善試算與決策依據（選了改善項目才出現）：介面是英文，試算結果整段標 zh-Hant
+    await page.check('[data-remedy][value="F001"]'); await page.fill('[data-id="F001"] [data-hours]', '4'); await page.fill('#plan-rate', '800');
+    await page.waitForSelector('#comparison-result .callout'); await page.click('#decision-toggle');
+    const planLeaks = await leaks(['main']);
+    ok('語言切換：英文模式下改善試算與決策依據沒有未標示的中文', !planLeaks.length, planLeaks.length ? `${planLeaks.length} 處：${planLeaks.slice(0, 2).join('；')}` : '');
+    // 下載的完整 JSON 跟中文模式逐位元組相同（匯出內容不因語言改變）
+    const downloadJson = async (lang) => {
+      const pg = await open('#/case', { ...DESK, downloads: true });
+      pg.on('dialog', dialog => dialog.accept());   // 下載前的確認對話框
+      if (lang === 'en') { await pg.click('#lang-btn'); await pg.waitForTimeout(150); }
+      await caseReady(pg);
+      const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#dl-json')]);
+      return { name: dl.suggestedFilename(), body: readFileSync(await dl.path()) };
+    };
+    const [zhJson, enJson] = [await downloadJson('zh'), await downloadJson('en')];
+    ok('語言切換：英文模式下載的完整 JSON 與中文模式檔名相同、逐位元組相同', zhJson.name === enJson.name && zhJson.body.equals(enJson.body),
+      `${enJson.name}｜${zhJson.body.length} / ${enJson.body.length} 位元組`);
+    await page.goto('#/no-such-page'); await page.waitForSelector('h1');
+    ok('語言切換：英文模式下找不到頁面是英文', !(await leaks(['main'])).length && (await page.textContent('h1')).includes('not found'));
+    await page.fill('#search', '先制'); await page.waitForTimeout(150);
+    const results = await page.$$eval('#search-results .kind', ns => ns.map(n => n.textContent));
+    const resultLeaks = await leaks(['#search-results']);
+    ok('語言切換：英文模式下中文內容照樣可以用中文搜到，種類標籤是英文，中文的標題與片段標 lang="zh-Hant"',
+      results.length > 0 && results.every(k => !HAN.test(k)) && !resultLeaks.length, `${results.slice(0, 3).join('、')}${resultLeaks.length ? `｜${resultLeaks[0]}` : ''}`);
+    await page.fill('#search', 'zzzqqqxxx'); await page.waitForTimeout(150);
+    ok('語言切換：英文模式下沒有結果時顯示英文', (await page.textContent('#search-results')).trim() === 'No results');
+    await page.fill('#search', '');
+    await page.reload(); await page.waitForSelector('h1');
+    const again = await state();
+    ok('語言切換：重新整理後仍是英文', again.lang === 'en' && again.first === 'Home', `${again.lang}｜${again.first}`);
+    // 填了最後更新時間時（?stamped），英文的時區寫成半形括號，外框照樣沒有未標示的中文
+    await page.goto('?stamped#/'); await page.waitForSelector('h1');
+    const stamp = await page.$eval('#last-updated', n => n.textContent.trim()).catch(() => '');
+    const stampLeaks = await leaks(SHELL);
+    ok('語言切換：英文模式下最後更新時間是英文（Last updated、半形括號）', stamp === 'Last updated: 2026-10-18 00:30 (UTC+8)' && !stampLeaks.length, `${stamp}${stampLeaks.length ? `｜${stampLeaks[0]}` : ''}`);
+    const skills = await open('#/skills?platform=claude', { ...DESK, clipboard: true });
+    await skills.click('#lang-btn'); await skills.waitForTimeout(150);
+    await skills.click('#copy-file');
+    const clip = (await skills.evaluate(() => navigator.clipboard.readText()).catch(() => '')).replace(/\r\n/g, '\n');
+    // 預期值是磁碟上的原檔（不是頁面複製時讀的 SKILL_FILES），換行比照剪貼簿正規化成 LF
+    const original = readFileSync(join(ROOT, 'skills/claude/preemptive-exposure-analysis/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+    ok('語言切換：英文模式下 Skills 專區的「複製」照樣複製原檔內容', (await skills.textContent('#copy-file')).trim() === 'Copy contents' && clip === original,
+      `${(await skills.textContent('#copy-file')).trim()}｜${clip.length} / ${original.length} 字元`);
+    await page.click('#lang-btn'); await page.waitForTimeout(150);
+    const back = await state();
+    ok('語言切換：再按一次回到中文', back.lang === 'zh-Hant' && back.first === '首頁' && back.footer.includes('本站與 Gartner 無關'), `${back.lang}｜${back.first}`);
   } },
 ];
 

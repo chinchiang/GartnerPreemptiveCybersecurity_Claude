@@ -122,8 +122,8 @@ def fake_xai_sdk(replies):
             return types.SimpleNamespace(content=content, finish_reason=finish_reason)
 
     class Client:
-        def __init__(self, api_key=None):
-            record["clients"].append({"api_key": api_key})
+        def __init__(self, api_key=None, **options):  # 正式模式另傳 channel_options、timeout，一併記下
+            record["clients"].append({"api_key": api_key, **options})
             self.chat = types.SimpleNamespace(create=lambda **kwargs: Chat(kwargs))
 
     chat = types.SimpleNamespace(system=lambda text: ("system", text), user=lambda text: ("user", text),

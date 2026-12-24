@@ -181,12 +181,18 @@ jobs:
           check-latest: true
       - name: Verify Node.js runtime
         run: node scripts/node-policy.mjs 24
-      - name: Verify signed Pages navigation and mobile layout
+      - name: Install Playwright (from package-lock.json) and ${{ matrix.engine }}
+        timeout-minutes: 20
         env:
           PEA_BROWSER: ${{ matrix.engine }}
         run: |
           npm ci
           npx playwright install --with-deps "$PEA_BROWSER"
+      - name: Verify signed Pages navigation and mobile layout
+        timeout-minutes: 5
+        env:
+          PEA_BROWSER: ${{ matrix.engine }}
+        run: |
           npm run build
           node scripts/check-static-site.mjs
       - name: Verify large case interaction and download against the same digest

@@ -2,6 +2,8 @@
 title: 0. 研究方法、證據分級與限制
 order: 0
 summary: 先讀這一章：說明資料如何取得、哪些內容能被驗證、以及本研究採用的四種內容標記。
+title_en: 0. Research method, evidence grading and limitations
+summary_en: Read this chapter first: how the data was obtained, what can be verified, and the four content labels this research uses.
 ---
 
 ## 0.1 研究目的

@@ -69,7 +69,7 @@ export function renderSite(iso, base, signed, read) {
   for (const path of paths) {
     let data = read(path);
     if (path === 'index.html') data = Buffer.from(stampLastUpdated(data.toString(), iso));
-    if (path === '404.html') data = Buffer.from(data.toString().replace('src="assets/', 'src="' + base + 'assets/')
+    if (path === '404.html') data = Buffer.from(data.toString().replaceAll('src="assets/', 'src="' + base + 'assets/')
       .replace('href="index.html"', 'href="' + base + 'index.html"'));
     if (signed && path === 'index.html') data = Buffer.from(data.toString()
       .replace('</head>', '<meta name="release-proof" content="ed25519">\n</head>'));

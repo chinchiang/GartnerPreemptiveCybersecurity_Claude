@@ -2,6 +2,8 @@
 title: 4. 必要與選用的 Inputs
 order: 4
 summary: 逐項說明每個輸入的用途與必要性、資料來源與格式、更新頻率、品質要求、敏感程度與缺漏替代方案。
+title_en: 4. Required and optional inputs
+summary_en: For each input: purpose and necessity, data sources and format, update frequency, quality requirements, sensitivity, and the fallback when it is missing.
 ---
 
 > 本章為本專案推論。分類依據：Gartner 對 discovery 與 prioritization 的描述 [G8]、ASCA 結合資產脈絡、弱點資料與威脅情資的描述 [G-IR]、preemptive exposure assessment 的「deep business context」[G32]。網站「Inputs／Outputs 對照」頁提供可篩選版本。

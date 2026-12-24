@@ -36,6 +36,8 @@ test('發布清單逐一核對九包大小與 SHA-256，子目錄路徑正確，
   const expected = assemble(dir, '2026-10-10T01:00:00+08:00', '/project/');
   const read = p => readFileSync(join(dir, p));
   assert.match(read('404.html').toString(), /src="\/project\/assets\/redirect.js"/);
+  assert.match(read('404.html').toString(), /src="\/project\/assets\/i18n.js"/);   // 404 頁的每支腳本都要換成子目錄路徑（#420）
+  assert.doesNotMatch(read('404.html').toString(), /src="assets\//);
   const list = JSON.parse(read('downloads/manifest.json'));
   assert.equal(list.packages.length, 9);
   const sums = read('downloads/SHA256SUMS.txt').toString().trimEnd().split('\n');

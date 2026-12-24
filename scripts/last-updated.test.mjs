@@ -1,6 +1,6 @@
 // last-updated.test.mjs — assets/last-updated.js 的單元測試
 // 最後更新時間的顯示格式（assets/last-updated.js，瀏覽器與 Node 共用）：固定換算成臺北時間（UTC+8），
-// 「YYYY-MM-DD HH:mm（UTC+8）」；時間是空的或不合法時回 null，畫面上就整個不顯示。預期值都是手算的字面值。
+// 「YYYY-MM-DD HH:mm（UTC+8）」（英文介面是「 (UTC+8)」）；時間是空的或不合法時回 null，畫面上就整個不顯示。預期值都是手算的字面值。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -32,4 +32,11 @@ test('秒數直接捨去，不四捨五入：14:32:59 還是 14:32', () => {
 
 test('空字串、沒有值或不是時間：回 null（畫面上整個不顯示）', () => {
   for (const empty of ['', undefined, null, 'yesterday', '2026', '2026-02-30T00:00:00+00:00']) assert.equal(formatLastUpdated(empty), null, `應該回 null：${empty}`);
+});
+
+test('英文介面（lang 為 en）：同一個時間，時區寫成半形括號「 (UTC+8)」；沒給或給 zh 是全形「（UTC+8）」', () => {
+  assert.equal(formatLastUpdated('2026-10-17T16:30:00+00:00', 'en'), '2026-10-18 00:30 (UTC+8)');
+  assert.equal(formatLastUpdated('2026-10-17T16:30:00+00:00', 'zh'), '2026-10-18 00:30（UTC+8）');
+  assert.equal(formatLastUpdated('2026-10-17T16:30:00+00:00'), '2026-10-18 00:30（UTC+8）');
+  assert.equal(formatLastUpdated('', 'en'), null);
 });
